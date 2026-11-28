@@ -36,7 +36,7 @@ std::filesystem::path bundledWallpaperPath() {
        ++directory)
     roots.emplace_back(*directory);
   const auto fallback =
-      std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) / "florist.png";
+      std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) / "bocchi.jpg";
   std::error_code error;
   return std::filesystem::is_regular_file(fallback, error) ? fallback
                                                             : std::filesystem::path{};
