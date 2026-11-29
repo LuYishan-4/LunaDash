@@ -287,14 +287,9 @@ add_custom_command(
     DEPENDS ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML}
     VERBATIM)
 
-# wlroots has no ext-background-effect-v1 implementation; LunaDash implements
-# the global itself, so it also compiles the scanner's interface code.
+
 set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML
-    ${WAYLAND_PROTOCOLS_DATADIR}/staging/ext-background-effect/ext-background-effect-v1.xml)
-if(NOT EXISTS "${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}")
-    message(FATAL_ERROR
-        "wayland-protocols ext-background-effect XML not found (a wayland-protocols release that ships staging/ext-background-effect is required): ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}")
-endif()
+    ${CMAKE_CURRENT_SOURCE_DIR}/protocols/ext-background-effect-v1.xml)
 set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_HEADER
     ${CMAKE_CURRENT_BINARY_DIR}/ext-background-effect-v1-protocol.h)
 set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_CODE
