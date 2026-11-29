@@ -122,7 +122,7 @@ case "$manager" in
         run "${elevate[@]}" dnf install -y \
             gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-qtwayland \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
@@ -142,7 +142,7 @@ case "$manager" in
         run "${elevate[@]}" zypper --non-interactive install \
             gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-wayland gdk-pixbuf-devel \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
@@ -152,7 +152,7 @@ case "$manager" in
         run "${elevate[@]}" apk add \
             build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
-            glib-dev wlroots-dev qt6-qtwayland gdk-pixbuf-dev \
+            glib-dev linux-pam-dev wlroots-dev qt6-qtwayland gdk-pixbuf-dev \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt

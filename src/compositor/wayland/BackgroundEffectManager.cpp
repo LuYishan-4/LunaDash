@@ -47,6 +47,9 @@ struct BackgroundEffectManager::Attachment {
   BlurState current{};
   bool blurred = false;
   wl_listener surfaceDestroy{};
+#if WLR_VERSION_MINOR == 18
+  wl_listener surfaceCommit{};
+#endif
 };
 
 struct BackgroundEffectManager::Callbacks {
@@ -54,12 +57,30 @@ struct BackgroundEffectManager::Callbacks {
     return static_cast<Attachment *>(wl_resource_get_user_data(resource));
   }
 
-  static void committed(wlr_surface_synced *synced) {
-    Attachment *attachment = wl_container_of(synced, attachment, synced);
+  static void updateBlurred(Attachment *attachment) {
     const bool blurred = pixman_region32_not_empty(&attachment->current.region);
     if (std::exchange(attachment->blurred, blurred) != blurred &&
         attachment->manager->changed_)
       attachment->manager->changed_();
+  }
+
+#if WLR_VERSION_MINOR == 18
+  static void surfaceCommitted(wl_listener *listener, void *) {
+    Attachment *attachment =
+        wl_container_of(listener, attachment, surfaceCommit);
+    updateBlurred(attachment);
+  }
+
+  static constexpr wlr_surface_synced_impl syncedImpl = {
+      .state_size = sizeof(BlurState),
+      .init_state = initBlurState,
+      .finish_state = finishBlurState,
+      .move_state = moveBlurState,
+  };
+#else
+  static void committed(wlr_surface_synced *synced) {
+    Attachment *attachment = wl_container_of(synced, attachment, synced);
+    updateBlurred(attachment);
   }
 
   static constexpr wlr_surface_synced_impl syncedImpl = {
@@ -69,6 +90,7 @@ struct BackgroundEffectManager::Callbacks {
       .move_state = moveBlurState,
       .commit = committed,
   };
+#endif
 
   static void destroyRequest(wl_client *, wl_resource *resource) {
     wl_resource_destroy(resource);
@@ -113,6 +135,9 @@ struct BackgroundEffectManager::Callbacks {
     if (attachment->resource)
       wl_resource_set_user_data(attachment->resource, nullptr);
     wlr_surface_synced_finish(&attachment->synced);
+#if WLR_VERSION_MINOR == 18
+    wl_list_remove(&attachment->surfaceCommit.link);
+#endif
     wl_list_remove(&attachment->surfaceDestroy.link);
     manager->attachments_.erase(attachment->surface);
     const bool blurred = attachment->blurred;
@@ -154,6 +179,10 @@ struct BackgroundEffectManager::Callbacks {
         wl_client_post_no_memory(client);
         return;
       }
+#if WLR_VERSION_MINOR == 18
+      attachment->surfaceCommit.notify = surfaceCommitted;
+      wl_signal_add(&surface->events.commit, &attachment->surfaceCommit);
+#endif
       attachment->surfaceDestroy.notify = surfaceDestroyed;
       wl_signal_add(&surface->events.destroy, &attachment->surfaceDestroy);
       manager->attachments_.emplace(surface, attachment);
