@@ -12,7 +12,7 @@
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "core/templates/LunaClint.hpp"
 
-#if __has_include(<wlr/render/drm_syncobj.h>)
+#if WLR_VERSION_MINOR >= 19 && __has_include(<wlr/render/drm_syncobj.h>)
 extern "C" {
 #include <wlr/render/drm_syncobj.h>
 }
