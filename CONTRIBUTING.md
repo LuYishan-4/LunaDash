@@ -1,62 +1,41 @@
 # Contributing to LunaDash
 
-LunaDash uses `dev` as the integration branch. All normal pull requests must target `dev`; do not open feature or fix pull requests directly against `main`.
+LunaDash uses `dev` as its development branch. **Every contribution pull request must target `dev`.** Do not open pull requests against `main` or any other branch. A contribution PR with another base branch fails the `PR policy gate` and is not reviewed until it is retargeted to `dev`. 
 
-Our goal is a useful desktop from the first login, with room for personal customization. Contributions should make the default experience approachable or give users a clear, optional way to adapt it.
 
-## Titles and descriptions
+## Pull request titles
 
-Describe the final change for someone who has not read the discussion. Use a specific title such as `Restore region screenshots after cancellation` or `Match file chooser controls to the desktop theme`; avoid titles such as `Dev`, `Update`, or `Fix bugs`.
+The title is the patch name. It must say what the change does and carry tags that match the change types checked in the PR description:
+
+```
+[Category] Specific summary of the change
+```
+
+Use `[Source]`, `[Script]` and `[Other]`, in that order, for every change type the PR contains:
+
+- `[Source] Fix compositor hang when parsing audio device names`
+- `[Script] Report missing packages in install-dependencies.sh`
+- `[Other] Pin LunaDash-Shell to the frosted overlay revision`
+- `[Source][Other] Add video wallpapers and document the setting`
+
+The summary must describe the final change for someone who has not read the discussion. Titles such as `Dev`, `Update`, `Fix bugs` or `[Source] Fix` are not accepted. If later commits change what the PR does or which types it touches, update the title.
+
+## AI assistance disclosure
+
+Every PR must state honestly whether AI tools helped produce it. This covers chat assistants, coding agents that edit files, run commands or open pull requests, and AI code completion, whenever they generated or changed any part of the PR: code, scripts, tests, documentation, translations, commit messages, or the PR description itself. Conventional spell checkers, formatters and linters that do not generate content do not need to be listed.
+
+If AI tools were used, name each tool, state which parts it generated or changed, and explain how you checked the result. If an agent created the branch, pushed commits or opened the PR on your behalf, say so.
+
+Using AI tools is not by itself a reason to reject a PR. You remain responsible for the whole change: read and understand every line, be ready to explain it in review, and list only validation you ran yourself, not results reported by a tool. If a reviewer finds that the disclosure is missing or inaccurate, you will be asked to correct it. Deliberate or repeated misreporting can lead to the PR being closed.
+
+## Descriptions
+
+Every PR must use the [PR template](.github/pull_request_template.md) and answer every question in it. Simple PRs can answer briefly; for larger changes, group related changes. Do not mark checks complete unless they were performed. Report failed or skipped checks explicitly, including policy failures.
 
 Start the description with the problem and the observable result. Include:
 
 - **Behavior:** what triggers the problem, what happened before, and what happens after the change.
 - **Defaults and customization:** how the change improves the first-login experience or an optional setting, shortcut, module, or plugin. Omit this when unrelated.
 - **Scope:** the affected features and source areas. Mention documentation or website changes only when they are actually part of the PR.
-- **Validation:** commands or checks actually run, their results, and the platforms or hardware covered. For visual changes, include before/after screenshots when useful and check long translations and smaller windows.
-- **Limitations and release impact:** behavior still unverified, required dependencies, configuration changes, and whether users must log in again or restart.
-
-Keep simple PRs short. For larger changes, use the [PR template](.github/pull_request_template.md) and group related changes. Remove unused placeholders and do not mark checks complete unless they were performed. Report failed or skipped checks explicitly, including policy failures; a successful build does not mean every CI check passed.
-
-## Pull request requirements
-
-Every pull request must:
-
-1. Target the `dev` branch.
-2. Keep the PR focused on the implementation being changed. Documentation and website updates are optional and should only be included when they are genuinely needed for that change.
-3. Do not add, edit, delete or rename files under `.github/workflows/`, release Markdown under `site/src/pages/releases/` (`.md` or `.mdx`), or `site/src/data/releases.json`.
-4. Describe the observable behavior before and after the change.
-5. List the validation actually run and any unverified platform or hardware scope.
-6. Review security-sensitive input, process execution, file paths, permissions, QObject lifetimes, and Wayland client lifetime when applicable.
-
-The `PR policy gate` workflow enforces the target branch and the protected paths above. Same-repository `dev` → `main` promotion PRs are exempt from those contribution restrictions; forks and other source branches are not. It does **not** require every PR to modify `docs/` or `site/`. It runs the policy script from the base commit and inspects the proposed diff without checking out or running PR code. Dev CI selects shared suites from the complete diff; Main CI and full runs include every suite. Expensive analyzer builds run on full checks or CI/security changes. See [CI policy](docs/en/CI.md) and [NixOS packaging](docs/en/NIXOS.md).
-
-## Branch flow
-
-- Feature/fix branch -> pull request -> `dev`
-- `dev` -> stabilization / merge queue -> `main`
-- Release tags are created from the intended release commit.
-
-`main` is the release branch. Do not bypass `dev` for ordinary contribution pull requests. Maintainers handle release integration separately; the current PR policy gate requires `dev` as the target and does not exempt `dev → main` release PRs.
-
-## Documentation and website
-
-Documentation and website updates are **not mandatory for every pull request**. Add them when the change alters public behavior, user-facing configuration, installation steps, compatibility requirements, APIs, plugin contracts, or other information users need to understand.
-
-Technical documentation belongs in `docs/en/` and its Traditional Chinese translation in `docs/zh/`. Keep matching filenames in both language directories when those documents are updated. Shared screenshots/branding stay under `docs/image/` and `docs/brand/`. Public-facing summaries, guides, API changes, screenshots, navigation, or release-facing copy belong in `site/`.
-
-README translations live in `docs/readme/`: Traditional Chinese (`README.zh-TW.md`), Simplified Chinese (`README.zh-CN.md`) and Japanese (`README.ja.md`). When README content is changed, use the Traditional Chinese README as the content reference and synchronize the root English README, Simplified Chinese and Japanese editions with it.
-
-Do not make empty, unrelated, or mechanical documentation/website edits just to satisfy CI.
-
-## Release notes
-
-Workflow maintenance is handled separately by the maintainer, outside normal contribution PRs.
-
-GitHub Release Markdown is the source of truth for release notes. Describe release impact in the PR body; do not edit the generated website release Markdown or index. The Pages deployment workflow copies published release bodies into the Astro website under `/releases/<tag>/` and updates the release index. Release events trigger this workflow, but deployment must also satisfy the `github-pages` environment rules. If a release tag is blocked, maintainers can run the workflow from the permitted `main` branch. Verify the deployment and the live release page before reporting that the website is updated; do not bypass environment protections or hand-edit generated release files.
-
-See `docs/en/RELEASE_PROCESS.md` for the release-note format and automation details.
-
-## Native architecture
-
-Follow [the source architecture](docs/en/ARCHITECTURE.md): lowercase domains, PascalCase C++ files, `LunaDash` namespace, small domain-local `Main.cpp`, and explicit CMake sources. Keep OpenGL implementation/resources under `compositor/renderer/opengl`. Run `python3 scripts/check-source-layout.py` and its fixture regressions before submitting. Preserve remote `dev` behavior when resolving a structural move.
+- **Validation:** the commands actually run, their results, and the platforms or hardware covered. For visible UI changes, include before/after screenshots from a real session and check smaller windows.
+- **Limitations and release impact:** behavior still unverified, required dependencies, configuration changes, updated `shell-revision` or `slintlu-revision` pins, and whether users must log in again or restart.

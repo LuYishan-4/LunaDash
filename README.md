@@ -23,22 +23,16 @@ A Wayland desktop that brings everyday essentials together, with room to make it
 
 </div>
 
-[English](README.md) · [Traditional Chinese](docs/readme/README.zh-TW.md) · [Simplified Chinese](docs/readme/README.zh-CN.md) · [Japanese](docs/readme/README.ja.md)
 
 ## LunaDash
 
-- **Everyday essentials, together.** A panel, launcher, card-based dashboard, resizable settings center, notifications and LunaDash-styled file/portal pickers are part of the desktop.
-- **A workspace that moves with you.** Tiles contained within one screen, groups of up to eight windows, Alt dragging, a ten-workspace thumbnail overview and a taskbar spanning all workspaces.
-- **Make the defaults yours.** Change wallpaper, colors, spacing, shortcuts and default applications from Settings.
-- **Go further when you want.** Arrange shell modules, customize Quickshell/QML and use the local control interface for your own workflow.
+- **Everyday essentials, together.** A panel, a launcher that lists applications with their descriptions, a card-based dashboard, resizable settings center, notifications and LunaDash-styled file/portal pickers are part of the desktop.
+- **A workspace that moves with you.** Tiles contained within one screen, groups of up to eight windows, Alt dragging, workspaces that grow and shrink with your windows, sliding workspace switches, an Alt+Tab box listing every window and a taskbar spanning all workspaces.
+- **Make the defaults yours.** Change wallpaper, colors, spacing, shortcuts and default applications from Settings, and choose what right-clicking the desktop offers: built-in entries in your order, plus commands of your own (started without a shell).
+- **Go further when you want.** Customize the Slint shell and use the local control interface for your own workflow.
 
-Built with **C++20 · C11 · wlroots · OpenGL · Qt 6 · Quickshell/QML**. The current development version is **1.0.1a**. LunaDash is an active development preview, with Arch Linux as its primary platform.
+Built with **C++20 · C11 · wlroots · OpenGL · Slint** (the shell runs on [SlintLu](https://github.com/LunaDashWM/SlintLu)). The current development version is **1.0.1a**. LunaDash is an active development preview, with Arch Linux as its primary platform.
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=KfPCAeAzKik">
-    <img src="https://img.youtube.com/vi/KfPCAeAzKik/maxresdefault.jpg" alt="Watch the LunaDash desktop demo" width="880">
-  </a>
-</p>
 
 
 <a id="install"></a>
@@ -47,17 +41,19 @@ Built with **C++20 · C11 · wlroots · OpenGL · Qt 6 · Quickshell/QML**. The 
 
 **NixOS:** use the [flake and NixOS module](docs/en/NIXOS.md), with `programs.lunadash.enable = true`. Installation, updates and rollback use NixOS generations.
 
-On Arch Linux, the guided installer offers Traditional Chinese / English,
-optional applications and a separate system-locale choice. Review the script
-before executing downloaded code. See the [English guide](docs/en/GUIDED_INSTALL.md)
+On Arch Linux, the guided installer fetches the source into `~/.cache/lunadash`
+(falling back to a GitHub mirror), follows your locale for Traditional Chinese /
+English and only asks for optional applications, the system locale and, without
+a login manager, SDDM. Afterwards `lunadash update` rebuilds from the newest
+source. Review the script before executing downloaded code. See the [English guide](docs/en/GUIDED_INSTALL.md)
 or the [Traditional Chinese guide](docs/zh/GUIDED_INSTALL.md).
 
 ```bash
 curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/LuYishan-4/LunaDash/dev/install.sh | bash
 ```
 
-For developer/testing installs or other distributions, the existing session
-installer remains available and unchanged:
+For developer/testing installs or other distributions, use the session
+installer. It fetches the pinned LunaDash-Shell source automatically:
 
 ```sh
 git clone --branch dev https://github.com/LuYishan-4/LunaDash.git
@@ -65,44 +61,6 @@ cd LunaDash
 ./scripts/install-session.sh
 ```
 
-The installer handles distribution dependencies, builds LunaDash and installs the login session. Log out and choose **LunaDash** in your display manager. The first launch opens the 1.0.1a Welcome experience with system cards and quick actions. Use the resizable Settings center to choose your language and personalize the desktop.
-
-Use `./scripts/install-session.sh --dry-run` to preview the steps. The shell requires **Quickshell 0.3+**; if your distribution does not package it, the installer reports the missing dependency. See the [installation guide](docs/en/LOGIN_SESSION.md) for options and recovery, or [build and testing](docs/en/TESTING_AND_FILES.md) for manual builds and nested sessions.
-
-## A few shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Super` + `Return` / `E` / `D` | Terminal / Files / launcher |
-| `Super` + `T` | Open Kitty (default terminal) |
-| `Super` + `H` / `L` | Focus the window to the left / right |
-| `Super` + `K` / `J` | Focus the window above / below |
-| `Super` + `F` | Maximize one window / restore all workspace tiles |
-| `Alt` + `Tab` | Preview windows in the current workspace; release Alt to select |
-| `Super` + `Tab` | Workspace previews; release Super to switch |
-| `Super` + `W` | Toggle the directory-based wallpaper gallery |
-| `Alt` + drag | Move or swap slots; add Shift to resize |
-| `Super` + `Shift` + `S` | Select a screenshot region |
-| `Super` + `1`–`9` / `0` | Switch workspace |
-
-`Super` is the Meta key. Change bindings in **Settings → Keyboard shortcuts**. See [settings](docs/en/SETTINGS.md) for grouping, resizing and control commands.
-
-<a id="documentation"></a>
-
-## Documentation
-
-[English docs](docs/en/README.md) · [Traditional Chinese docs](docs/zh/README.md) · [NixOS](docs/en/NIXOS.md) · [CI policy](docs/en/CI.md)
-
-
-| Start here | Make it yours |
-| --- | --- |
-| [Install and run](docs/en/LOGIN_SESSION.md) | [Appearance and configuration](docs/en/CONFIGURATION.md) |
-| [Build and test](docs/en/TESTING_AND_FILES.md) | [Settings and shortcuts](docs/en/SETTINGS.md) |
-| [Display, DDC/CI and startup](docs/en/DISPLAY_AND_STARTUP.md) | [Shell modules](docs/en/MODULES.md) |
-| [Region screenshots](docs/en/SCREEN_CAPTURE.md) | [Default apps and Files](docs/en/DEFAULT_APPS_AND_FILES.md) |
-| [Source architecture](docs/en/ARCHITECTURE.md) | [Plugin interfaces](docs/en/PLUGINS.md) |
-
-<a id="contribute"></a>
 
 ## Contribute
 
@@ -110,12 +68,4 @@ Help make the default experience useful and customization approachable. Bug repo
 
 Send contribution pull requests to **`dev`**. Same-repository `dev` → `main` promotion PRs are allowed. Use a clear title describing the change, and explain the user-visible result, the checks you actually ran, and whether the change affects default behavior or optional customization. Update the relevant **`docs/` documentation and website content**.
 
-**Contribution PRs must not add, modify, delete, or rename files under `.github/workflows/`, release Markdown (`.md`/`.mdx`) under `site/src/pages/releases/`, or `site/src/data/releases.json`.** Describe release impact in the PR body; website release notes are generated from GitHub Releases. See the [contribution guide](CONTRIBUTING.md) and [PR template](.github/pull_request_template.md).
-
----
-
-<p align="center"><img src="docs/brand/icon.svg" alt="" width="32"><br><strong>LunaDash</strong> · This project is still immature. Issue reports and PRs are welcome.<br><a href="LICENSE">GPL-3.0-only</a></p>
-
-### Build your own desktop features
-
-[Plugin SDK 2](docs/en/PLUGINS.md) provides C/C++ hooks, Quickshell components and OpenGL shader templates, with categorized settings and live replacement or augmentation. Start with the [target reference](docs/en/PLUGIN_TARGETS.md) or the disabled-by-default [stacking windows example](examples/plugins/stacking-windows/README.md).
+**Contribution PRs must not add, modify, delete, or rename files under `.github/workflows/`.** Website release pages and their index are generated from GitHub Releases during deployment; keep generated release files out of LunaDash-docs commits. Describe release impact in the PR body. See the [contribution guide](CONTRIBUTING.md) and [PR template](.github/pull_request_template.md).

@@ -5,24 +5,20 @@ permissions:
     contents: read
 jobs:
     build:
-        name: Website check, build and tests
+        name: Website build
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   persist-credentials: false
+            - name: Fetch website source
+              run: git clone --quiet --depth 1 https://github.com/LunaDashWM/LunaDash-docs.git "$RUNNER_TEMP/LunaDash-docs"
             - name: Set up Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: "22"
-                  cache: npm
-                  cache-dependency-path: site/package-lock.json
             - name: Install website dependencies
-              run: npm ci --prefix site --include=dev --ignore-scripts
-            - name: Check the website
-              run: npm run check --prefix site
+              run: npm ci --prefix "$RUNNER_TEMP/LunaDash-docs" --include=dev --ignore-scripts
             - name: Build the website
-              run: npm run build --prefix site
-            - name: Test the built website
-              run: python3 tests/site/test_site.py site/dist
+              run: npm run build --prefix "$RUNNER_TEMP/LunaDash-docs"

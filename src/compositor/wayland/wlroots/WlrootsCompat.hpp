@@ -4,22 +4,23 @@
 
 namespace LunaDash::WlrootsCompat {
 
-inline wlr_backend *createBackend(wl_display *display) {
-#if WLR_VERSION_MINOR < 18
-  return wlr_backend_autocreate(display, nullptr);
-#else
-  return wlr_backend_autocreate(wl_display_get_event_loop(display), nullptr);
+
+
+inline int nestedModeRefresh(wlr_output *output, int fallbackMilliHz) {
+  if (!output)
+    return fallbackMilliHz;
+#if LUDASH_WLR_HAS_X11_BACKEND
+  if (wlr_output_is_x11(output))
+    return 0;
 #endif
+#if LUDASH_WLR_HAS_WAYLAND_BACKEND
+  if (wlr_output_is_wl(output))
+    return 0;
+#endif
+  return fallbackMilliHz;
 }
 
-inline wlr_output_layout *createOutputLayout(wl_display *display) {
-#if WLR_VERSION_MINOR < 18
-  (void)display;
-  return wlr_output_layout_create();
-#else
-  return wlr_output_layout_create(display);
-#endif
-}
+
 
 inline void notifyPointerAxis(wlr_seat *seat,
                               const wlr_pointer_axis_event *event) {
@@ -31,6 +32,22 @@ inline void notifyPointerAxis(wlr_seat *seat,
   wlr_seat_pointer_notify_axis(seat, event->time_msec, event->orientation,
                                event->delta, event->delta_discrete,
                                event->source, event->relative_direction);
+#endif
+}
+
+inline bool buttonPressed(const wlr_pointer_button_event *event) {
+#if WLR_VERSION_MINOR < 18
+  return event->state == WLR_BUTTON_PRESSED;
+#else
+  return event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+#endif
+}
+
+inline bool verticalAxis(const wlr_pointer_axis_event *event) {
+#if WLR_VERSION_MINOR < 18
+  return event->orientation == WLR_AXIS_ORIENTATION_VERTICAL;
+#else
+  return event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL;
 #endif
 }
 
@@ -79,23 +96,30 @@ inline void destroyRuntimeObjects(wlr_cursor *cursor, wlr_allocator *allocator,
                                   wlr_renderer *renderer,
                                   wlr_backend *backend) {
 #if WLR_VERSION_MINOR < 18
-  // wlroots 0.17 ties these objects into display/backend destruction. Its
-  // reference compositor does not destroy them individually at shutdown.
   (void)cursor;
   (void)allocator;
   (void)renderer;
   (void)backend;
 #else
-  if (cursor)
+  if (cursor){
     wlr_cursor_destroy(cursor);
-  if (allocator)
+    cursor = nullptr;
+  }
+  if (allocator){
     wlr_allocator_destroy(allocator);
-  if (renderer)
+    allocator = nullptr;
+  }
+  if (renderer){
     wlr_renderer_destroy(renderer);
-  if (backend)
+    renderer = nullptr;
+  }
+  if (backend){
     wlr_backend_destroy(backend);
+    backend = nullptr;
+  }
 #endif
 }
+
 
 inline int expectedSeatProtocolVersion() {
 #if WLR_VERSION_MINOR < 20
@@ -104,5 +128,7 @@ inline int expectedSeatProtocolVersion() {
   return 9;
 #endif
 }
+
+inline constexpr int dataDeviceProtocolVersion = 3;
 
 } // namespace LunaDash::WlrootsCompat

@@ -1,33 +1,33 @@
 #pragma once
-#include <QJsonObject>
-#include <QList>
-#include <QRect>
-#include <QPoint>
-#include <QSize>
-#include <QString>
-#include <QtGlobal>
+#include "core/geometry/Geometry.hpp"
+#include "core/json/JsonAccess.hpp"
+
+#include <cstdint>
+#include <string>
 #include <functional>
+#include <vector>
 
 namespace LunaDash {
 
-using LayoutWindowId = quint64;
-using LayoutWorkspaceId = quint64;
+using LayoutWindowId = std::uint64_t;
+using LayoutWorkspaceId = std::uint64_t;
 
 struct WindowPlacement {
   LayoutWindowId window = 0;
   int width = 0;
   bool minimized = false;
   bool focused = false;
-  QRect geometry;
-  QJsonObject metadata;
+  Rect geometry;
+  Json metadata = Json::object();
   bool hiddenByMaximize = false;
   bool newWindow = false;
+  bool maximized = false;
 };
 
 struct WorkspaceLayoutSnapshot {
   LayoutWorkspaceId workspace = 0;
   LayoutWindowId focusedWindow = 0;
-  QList<WindowPlacement> columns;
+  std::vector<WindowPlacement> columns;
   LayoutWindowId maximizedWindow = 0;
 };
 
@@ -36,13 +36,13 @@ struct WorkspaceLayoutSnapshot {
 class WindowLayout {
 public:
   virtual ~WindowLayout();
-  using PlacementFilter = std::function<QList<WindowPlacement>(
-      LayoutWorkspaceId, QRect, const QList<WindowPlacement> &)>;
+  using PlacementFilter = std::function<std::vector<WindowPlacement>(
+      LayoutWorkspaceId, Rect, const std::vector<WindowPlacement> &)>;
   void setPlacementFilter(PlacementFilter filter);
 
-  virtual void configure(const QJsonObject &settings) = 0;
+  virtual void configure(const Json &settings) = 0;
   virtual bool insert(LayoutWorkspaceId workspace, LayoutWindowId window,
-                      QSize preferredSize = {}) = 0;
+                      Size preferredSize = {}) = 0;
   virtual bool remove(LayoutWindowId window) = 0;
   virtual bool setMinimized(LayoutWindowId window, bool minimized) = 0;
   virtual bool setMaximized(LayoutWindowId window, bool maximized) = 0;
@@ -53,20 +53,20 @@ public:
   // Strategy-specific interaction is dispatched by action ID. The generic
   // layout contract intentionally does not encode tiling concepts such as
   // directional focus, groups, columns or resize directions.
-  virtual bool performAction(const QString &action,
-                             const QJsonObject &payload) = 0;
+  virtual bool performAction(const std::string &action,
+                             const Json &payload) = 0;
 
-  virtual QList<WindowPlacement> layout(LayoutWorkspaceId workspace,
-                                        QRect area) = 0;
-  virtual QList<WindowPlacement> presentation(LayoutWorkspaceId workspace,
-                                              QRect area) = 0;
+  virtual std::vector<WindowPlacement> layout(LayoutWorkspaceId workspace,
+                                              Rect area) = 0;
+  virtual std::vector<WindowPlacement> presentation(
+      LayoutWorkspaceId workspace, Rect area) = 0;
   virtual WorkspaceLayoutSnapshot
   snapshot(LayoutWorkspaceId workspace) const = 0;
 
 protected:
-  QList<WindowPlacement> filterPlacements(
-      LayoutWorkspaceId workspace, QRect area,
-      const QList<WindowPlacement> &placements) const;
+  std::vector<WindowPlacement> filterPlacements(
+      LayoutWorkspaceId workspace, Rect area,
+      const std::vector<WindowPlacement> &placements) const;
 
 private:
   PlacementFilter placementFilter_;

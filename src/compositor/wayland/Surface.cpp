@@ -1,164 +1,183 @@
-#include "compositor/window/animation/WindowAnimation.hpp"
-#include "compositor/client/ClientWindow.hpp"
+#include "compositor/capture/ScreenCapture.hpp"
+#include "compositor/client/ClientSurface.hpp"
 #include "compositor/plugins/ExtensionHooks.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/SurfaceText.hpp"
 #include "compositor/wayland/wlroots/WlrootsCompat.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTemplate.hpp"
+#include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include <QTimer>
+#include "core/log/StallTrace.hpp"
+#include "core/text/Text.hpp"
+#include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
 #include <algorithm>
 
 namespace LunaDash {
-using Templates::attachListener;
-using Templates::detachListener;
-using Templates::listenerOwner;
 
-QString safeUtf8(const char *text) {
-  return QString::fromUtf8(text ? text : "");
+namespace {
+    struct LayerSlideOffset {
+      int dx = 0;
+      int dy = 0;
+    };
+
+
+    LayerSlideOffset layerSlide(const wlr_layer_surface_v1 *surface) {
+      constexpr int distance = 18;
+      const auto anchor = surface->current.anchor;
+      const bool top = anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+      const bool bottom = anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+      const bool left = anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+      const bool right = anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+      if (top != bottom)
+        return {0, top ? -distance : distance};
+      if (left != right)
+        return {left ? -distance : distance, 0};
+      return {};
+    }
+} // namespace
+
+SceneAnimationRectangle
+WaylandCompositor::Impl::layerRectangle(const LayerState *state) {
+  const auto *tree = state->sceneLayer->tree;
+  return {tree->node.x, tree->node.y,
+          static_cast<int>(state->surface->current.actual_width),
+          static_cast<int>(state->surface->current.actual_height)};
 }
+
+bool WaylandCompositor::Impl::animatesLayer(const LayerState *state) const {
+  return q->windowAnimations_ && state && state->surface && state->sceneLayer &&
+         state->surface->current.layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND &&
+         !(state->surface->namespace_ &&
+           std::string_view(state->surface->namespace_) == "selection") &&
+         !(q->screenCapture_ && q->screenCapture_->busy());
+}
+
+std::string safeUtf8(const char *text) {
+  // Keep metadata from clients valid UTF-8 for JSON state and IPC.
+  return text ? sanitizedUtf8(text) : std::string();
+}
+
 
 #if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-void WaylandCompositor::Impl::updateForeignToplevel(ToplevelState *state) {
-  if (!state || !state->foreignHandle || !state->client)
+void WaylandCompositor::Impl::ToplevelState::updateForeignToplevel() {
+  if (!foreignHandle)
     return;
-  const QByteArray title = state->client->title.toUtf8();
-  const QByteArray appId = state->client->appId.toUtf8();
+  const std::string title = client->title;
+  const std::string appId = client->appId;
   const wlr_ext_foreign_toplevel_handle_v1_state foreignState{
-      .title = title.constData(),
-      .app_id = appId.constData(),
+      .title = title.c_str(),
+      .app_id = appId.c_str(),
   };
-  wlr_ext_foreign_toplevel_handle_v1_update_state(state->foreignHandle,
-                                                   &foreignState);
+  wlr_ext_foreign_toplevel_handle_v1_update_state(foreignHandle, &foreignState);
 }
 
-void WaylandCompositor::Impl::createForeignToplevel(ToplevelState *state) {
-  if (!state || state->foreignHandle || !state->client ||
-      !state->client->mapped || !state->impl->foreignToplevelList)
+void WaylandCompositor::Impl::ToplevelState::createForeignToplevel() {
+  if (foreignHandle || !client->state.mapped || !impl->foreignToplevelList)
     return;
-  const QByteArray title = state->client->title.toUtf8();
-  const QByteArray appId = state->client->appId.toUtf8();
+  const std::string title = client->title;
+  const std::string appId = client->appId;
   const wlr_ext_foreign_toplevel_handle_v1_state foreignState{
-      .title = title.constData(),
-      .app_id = appId.constData(),
+      .title = title.c_str(),
+      .app_id = appId.c_str(),
   };
-  state->foreignHandle = wlr_ext_foreign_toplevel_handle_v1_create(
-      state->impl->foreignToplevelList, &foreignState);
-  if (state->foreignHandle)
-    state->foreignHandle->data = state;
+  foreignHandle = wlr_ext_foreign_toplevel_handle_v1_create(
+      impl->foreignToplevelList, &foreignState);
+  if (foreignHandle)
+    foreignHandle->data = this;
 }
 
-void WaylandCompositor::Impl::destroyForeignToplevel(ToplevelState *state) {
-  if (!state || !state->foreignHandle)
+void WaylandCompositor::Impl::ToplevelState::destroyForeignToplevel() {
+  if (!foreignHandle)
     return;
-  state->foreignHandle->data = nullptr;
-  wlr_ext_foreign_toplevel_handle_v1_destroy(state->foreignHandle);
-  state->foreignHandle = nullptr;
+  foreignHandle->data = nullptr;
+  wlr_ext_foreign_toplevel_handle_v1_destroy(foreignHandle);
+  foreignHandle = nullptr;
 }
 #endif
-
 
 #if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
 void WaylandCompositor::Impl::updateClientLegacyForeignToplevel(
     ClientWindow *client) {
-  // nativeState holds XWaylandState for X11 clients. Its listener pointers
-  // must never be interpreted as ToplevelState's foreign protocol handles.
-  if (!client || client->x11 || !client->nativeState)
-    return;
-  updateLegacyForeignToplevel(static_cast<ToplevelState *>(client->nativeState));
+  // Every window, Wayland or X11 (ForeignToplevels).
+  if (client && foreignToplevels)
+    foreignToplevels->update(*client, q->focused_ == client);
 }
 
-void WaylandCompositor::Impl::updateLegacyForeignToplevel(
-    ToplevelState *state) {
-  if (!state || !state->legacyForeignHandle || !state->client)
-    return;
-  const QByteArray title = state->client->title.toUtf8();
-  const QByteArray appId = state->client->appId.toUtf8();
-  wlr_foreign_toplevel_handle_v1_set_title(state->legacyForeignHandle,
-                                            title.constData());
-  wlr_foreign_toplevel_handle_v1_set_app_id(state->legacyForeignHandle,
-                                             appId.constData());
-  wlr_foreign_toplevel_handle_v1_set_activated(
-      state->legacyForeignHandle,
-      state->client->mapped && !state->client->minimized &&
-          state->impl->q->focused_ == state->client);
-  wlr_foreign_toplevel_handle_v1_set_minimized(state->legacyForeignHandle,
-                                                state->client->minimized);
-  wlr_foreign_toplevel_handle_v1_set_maximized(state->legacyForeignHandle,
-                                                state->client->maximized);
-  wlr_foreign_toplevel_handle_v1_set_fullscreen(state->legacyForeignHandle,
-                                                 state->client->fullscreen);
+void WaylandCompositor::Impl::ToplevelState::updateLegacyForeignToplevel() {
+  impl->updateClientLegacyForeignToplevel(client);
 }
 
-void WaylandCompositor::Impl::createLegacyForeignToplevel(
-    ToplevelState *state) {
-  if (!state || state->legacyForeignHandle || !state->client ||
-      !state->client->mapped || !state->impl->foreignToplevelManager)
-    return;
-  state->legacyForeignHandle = wlr_foreign_toplevel_handle_v1_create(
-      state->impl->foreignToplevelManager);
-  if (!state->legacyForeignHandle)
-    return;
-  state->legacyForeignHandle->data = state;
-  updateLegacyForeignToplevel(state);
+void WaylandCompositor::Impl::ToplevelState::createLegacyForeignToplevel() {
+  impl->updateClientLegacyForeignToplevel(client);
 }
 
-void WaylandCompositor::Impl::destroyLegacyForeignToplevel(
-    ToplevelState *state) {
-  if (!state || !state->legacyForeignHandle)
-    return;
-  state->legacyForeignHandle->data = nullptr;
-  wlr_foreign_toplevel_handle_v1_destroy(state->legacyForeignHandle);
-  state->legacyForeignHandle = nullptr;
+void WaylandCompositor::Impl::ToplevelState::destroyLegacyForeignToplevel() {
+  if (impl->foreignToplevels)
+    impl->foreignToplevels->remove(client->id);
 }
 #endif
+
+void WaylandCompositor::Impl::ToplevelState::releaseProtocolObjects() {
+#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
+  destroyLegacyForeignToplevel();
+#endif
+#if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
+  destroyForeignToplevel();
+  if (imageCaptureScene) {
+    // Destroying the scene node tears down the scene-backed source and any
+    // resources bound to it; wlroots 0.20 has no public source *_finish API.
+    wlr_scene_node_destroy(&imageCaptureScene->tree.node);
+    imageCaptureScene = nullptr;
+    client->scene.capture = nullptr;
+    imageCaptureSource = nullptr;
+  }
+#endif
+}
+
 void WaylandCompositor::Impl::configureInitialToplevel(ClientWindow *client) {
-  if (!client || !client->surface || !client->toplevel ||
-      !client->surface->initialized)
+  auto *xdg = client ? clientXdg(*client) : nullptr;
+  if (!xdg || !xdg->toplevel || !xdg->initialized)
     return;
+  auto *toplevel = xdg->toplevel;
+  applyDecorationMode(client);
   q->updateClientMetadata(client);
   q->arrange();
-  client->fullscreen = client->toplevel->requested.fullscreen;
-  client->maximized = client->toplevel->requested.maximized;
-  if (!client->initialRuleApplied && !client->utility && !client->floating) {
+  client->state.fullscreen = toplevel->requested.fullscreen;
+  client->state.maximized = toplevel->requested.maximized;
+  if (!client->layout.initialRuleApplied && !client->utility &&
+      !client->state.floating) {
     const auto rule = initialWindowRule(
         *q->pluginManager_,
-        {{"appId", client->appId}, {"title", client->title}, {"id", client->id}},
-        client->workspace, client->maximized,
-        desktopPreferences().value("workspaceCount").toInt());
-    client->workspace = rule.value("workspace").toInt();
-    client->maximized = rule.value("maximized").toBool();
+        {{"appId", client->appId},
+         {"title", client->title},
+         {"id", client->id}},
+        client->state.workspace, client->state.maximized, q->workspaceCount());
+    client->state.workspace = jsonInt(rule, "workspace");
+    client->state.maximized = jsonBool(rule, "maximized");
   }
-  client->initialRuleApplied = true;
-  client->lastSize = {};
-  client->layoutPending = q->windowTemplate_ &&
-                          !q->windowTemplate_->allowOverlap &&
-                          !client->floating && !client->utility &&
-                          !client->fullscreen && !client->maximized;
-  if (client->layoutPending) {
-    // Use the real template membership, including other pending windows, so
-    // mapping the first buffer cannot insert the window a second time. A 0x0
-    // configure followed by tiling at map time reflows startup terminal output
-    // and needlessly rebuilds other clients' freshly drawn layouts.
-    for (const auto &peer : q->clients_)
-      if (peer.get() != client && peer->workspace == client->workspace &&
-          !peer->floating && peer->maximized)
-        q->setMaximized(peer.get(), false);
+  client->layout.initialRuleApplied = true;
+  client->layout.lastSize = {};
+  client->layout.pending =
+      q->windowTemplate_ && !q->windowTemplate_->allowOverlap &&
+      !client->state.floating && !client->utility &&
+      !client->state.fullscreen && !client->state.maximized;
+  if (client->layout.pending) {
     q->arrange();
-    if (client->lastSize.isValid())
+    if (client->layout.lastSize.isValid())
       return;
   } else {
     // A pre-map maximize/fullscreen request can replace a reserved tile.
     q->arrange();
   }
-  const QSize size = client->fullscreen ? outputSize() : q->workArea().size();
-  const bool constrained = client->fullscreen || client->maximized;
-  wlr_xdg_toplevel_set_size(client->toplevel,
+  const Size size =
+      client->state.fullscreen ? outputSize() : q->workArea().size();
+  const bool constrained = client->state.fullscreen || client->state.maximized;
+  wlr_xdg_toplevel_set_size(toplevel,
                             constrained ? std::max(1, size.width()) : 0,
                             constrained ? std::max(1, size.height()) : 0);
-  wlr_xdg_toplevel_set_maximized(client->toplevel, client->maximized);
-  wlr_xdg_toplevel_set_fullscreen(client->toplevel, client->fullscreen);
+  wlr_xdg_toplevel_set_maximized(toplevel, client->state.maximized);
+  wlr_xdg_toplevel_set_fullscreen(toplevel, client->state.fullscreen);
 }
 
 void WaylandCompositor::Impl::addXdgToplevel(wlr_xdg_surface *surface,
@@ -168,88 +187,34 @@ void WaylandCompositor::Impl::addXdgToplevel(wlr_xdg_surface *surface,
 
   auto client = std::make_unique<ClientWindow>();
   client->id = q->nextWindowId_++;
-  client->surface = surface;
-  client->toplevel = toplevel;
-  client->wlSurface = surface->surface;
-  client->workspace = q->workspace_;
-  client->sceneTree = wlr_scene_tree_create(normalLayer);
-  if (!client->sceneTree)
+  client->surface.xdg = surface;
+  client->state.workspace = q->workspace_;
+  client->scene.tree = wlr_scene_tree_create(normalLayer);
+  if (!client->scene.tree)
     return;
-  client->sceneContent = wlr_scene_xdg_surface_create(client->sceneTree, surface);
-  if (!client->sceneContent) {
-    wlr_scene_node_destroy(&client->sceneTree->node);
+  client->scene.content =
+      wlr_scene_xdg_surface_create(client->scene.tree, surface);
+  if (!client->scene.content) {
+    wlr_scene_node_destroy(&client->scene.tree->node);
     return;
   }
 
-  client->sceneTree->node.data = client.get();
-  surface->data = client->sceneTree;
+  client->scene.tree->node.data = client.get();
+  surface->data = client->scene.tree;
   if (surface->client && surface->client->client) {
     pid_t pid = 0;
     uid_t uid = 0;
     gid_t gid = 0;
     wl_client_get_credentials(surface->client->client, &pid, &uid, &gid);
-    client->processId = static_cast<qint64>(pid);
+    client->processId = static_cast<std::int64_t>(pid);
   }
 
   auto *current = client.get();
-  auto *state = new ToplevelState;
-  state->impl = this;
-  state->client = current;
-  current->nativeState = state;
-  attachListener(
-      &current->sceneContent->node.events.destroy, state->sceneContentDestroy,
-      state, [](wl_listener *listener, void *) {
-        auto *state = listenerOwner<ToplevelState>(listener);
-        detachListener(state->sceneContentDestroy);
-        if (state->client)
-          state->client->sceneContent = nullptr;
-      });
-#if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-  // Window capture gets a private scene so the stream does not inherit
-  // workspace transforms, tiling clips or visibility of the desktop scene.
-  state->imageCaptureScene = wlr_scene_create();
-  if (state->imageCaptureScene) {
-    state->imageCaptureTree = wlr_scene_xdg_surface_create(
-        &state->imageCaptureScene->tree, surface);
-    if (!state->imageCaptureTree) {
-      wlr_scene_node_destroy(&state->imageCaptureScene->tree.node);
-      state->imageCaptureScene = nullptr;
-    }
-  }
-#endif
+  auto *state = new ToplevelState(this, current);
   q->clients_.push_back(std::move(client));
   q->updateClientMetadata(current);
-
-  attachListener(&surface->surface->events.map, state->map, state,
-                 handleToplevelMap);
-  attachListener(&surface->surface->events.unmap, state->unmap, state,
-                 handleToplevelUnmap);
-  // Capture the last mapped frame before wlroots disables the subsurface
-  // tree. The surface still owns its buffer at the start of the unmap signal.
-  wl_list_remove(&state->unmap.listener.link);
-  wl_list_insert(&surface->surface->events.unmap.listener_list,
-                 &state->unmap.listener.link);
-  attachListener(&surface->surface->events.commit, state->commit, state,
-                 handleToplevelCommit);
-  attachListener(WlrootsCompat::xdgToplevelDestroySignal(surface, toplevel),
-                 state->destroy, state, handleToplevelDestroy);
-  attachListener(&toplevel->events.set_title, state->setTitle, state,
-                 handleToplevelMetadata);
-  attachListener(&toplevel->events.set_app_id, state->setAppId, state,
-                 handleToplevelMetadata);
-  attachListener(&toplevel->events.set_parent, state->setParent, state,
-                 handleToplevelParent);
-  attachListener(&toplevel->events.request_minimize, state->requestMinimize,
-                 state, handleToplevelMinimize);
-  attachListener(&toplevel->events.request_maximize, state->requestMaximize,
-                 state, handleToplevelMaximize);
-  attachListener(&toplevel->events.request_fullscreen, state->requestFullscreen,
-                 state, handleToplevelFullscreen);
-  attachListener(&toplevel->events.request_move, state->requestMove, state,
-                 handleToplevelMove);
-  attachListener(&toplevel->events.request_resize, state->requestResize, state,
-                 handleToplevelResize);
-  wlr_scene_node_set_enabled(&current->sceneTree->node, false);
+  state->listenTo(surface, toplevel);
+  wlr_scene_node_set_enabled(&current->scene.tree->node, false);
 #if WLR_VERSION_MINOR < 18
   // wlroots 0.17 emits xdg_shell.new_surface from the role's first commit.
   // The commit listener is installed too late for that commit, so configure
@@ -259,411 +224,401 @@ void WaylandCompositor::Impl::addXdgToplevel(wlr_xdg_surface *surface,
 #endif
 }
 
-#if WLR_VERSION_MINOR < 18
-void WaylandCompositor::Impl::handleNewXdgSurface(wl_listener *listener,
-                                                  void *data) {
-  auto *self = listenerOwner<Impl>(listener);
-  auto *surface = static_cast<wlr_xdg_surface *>(data);
-  if (!self || !surface)
-    return;
-  if (surface->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && surface->toplevel)
-    self->addXdgToplevel(surface, surface->toplevel);
-  else if (surface->role == WLR_XDG_SURFACE_ROLE_POPUP && surface->popup)
-    self->addXdgPopup(surface->popup);
-}
-#endif
-
-#if WLR_VERSION_MINOR >= 18
-void WaylandCompositor::Impl::handleNewXdgToplevel(wl_listener *listener,
-                                                   void *data) {
-  auto *self = listenerOwner<Impl>(listener);
-  auto *toplevel = static_cast<wlr_xdg_toplevel *>(data);
-  if (!self || !toplevel || !toplevel->base)
-    return;
-  self->addXdgToplevel(toplevel->base, toplevel);
-}
-#endif
-
-void WaylandCompositor::Impl::handleToplevelMap(wl_listener *listener, void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
-    return;
-  auto *client = state->client;
-  client->mapped = true;
-  client->layoutPending = false;
-  state->impl->q->updateClientMetadata(client);
+WaylandCompositor::Impl::ToplevelState::ToplevelState(Impl *owner,
+                                                      ClientWindow *window)
+    : impl(owner), client(window) {
+  listen<&ToplevelState::onSceneContentDestroy,
+         &ToplevelState::sceneContentDestroy>(
+      &client->scene.content->node.events.destroy);
 #if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-  // Only mapped windows belong in the portal's selectable toplevel list.
-  createForeignToplevel(state);
+  // Window capture gets a private scene so the stream does not inherit
+  // workspace transforms, tiling clips or visibility of the desktop scene.
+  imageCaptureScene = wlr_scene_create();
+  if (imageCaptureScene) {
+    client->scene.capture = wlr_scene_xdg_surface_create(
+        &imageCaptureScene->tree, client->surface.xdg);
+    if (!client->scene.capture) {
+      wlr_scene_node_destroy(&imageCaptureScene->tree.node);
+      imageCaptureScene = nullptr;
+    }
+  }
+#endif
+}
+
+WaylandCompositor::Impl::ToplevelState::~ToplevelState() {
+  releaseProtocolObjects();
+}
+
+void WaylandCompositor::Impl::ToplevelState::listenTo(
+    wlr_xdg_surface *surface, wlr_xdg_toplevel *toplevel) {
+  auto &surfaceEvents = surface->surface->events;
+  listen<&ToplevelState::onMap, &ToplevelState::map>(&surfaceEvents.map);
+  // Capture the last mapped frame before wlroots disables the subsurface
+  // tree. The surface still owns its buffer at the start of the unmap signal.
+  listenFirst<&ToplevelState::onUnmap, &ToplevelState::unmap>(
+      &surfaceEvents.unmap);
+  listen<&ToplevelState::onCommit, &ToplevelState::commit>(
+      &surfaceEvents.commit);
+  listen<&ToplevelState::onDestroy, &ToplevelState::destroy>(
+      WlrootsCompat::xdgToplevelDestroySignal(surface, toplevel));
+
+  auto &events = toplevel->events;
+  listen<&ToplevelState::onMetadata, &ToplevelState::setTitle>(
+      &events.set_title);
+  listen<&ToplevelState::onMetadata, &ToplevelState::setAppId>(
+      &events.set_app_id);
+  listen<&ToplevelState::onParent, &ToplevelState::setParent>(
+      &events.set_parent);
+  listen<&ToplevelState::onMinimize, &ToplevelState::requestMinimize>(
+      &events.request_minimize);
+  listen<&ToplevelState::onMaximize, &ToplevelState::requestMaximize>(
+      &events.request_maximize);
+  listen<&ToplevelState::onFullscreen, &ToplevelState::requestFullscreen>(
+      &events.request_fullscreen);
+  listen<&ToplevelState::onMove, &ToplevelState::requestMove>(
+      &events.request_move);
+  listen<&ToplevelState::onResize, &ToplevelState::requestResize>(
+      &events.request_resize);
+}
+
+void WaylandCompositor::Impl::ToplevelState::onMap() {
+  StallTrace::Section trace("window map", client ? client->appId : std::string());
+  auto *desktop = impl->q;
+  client->state.mapped = true;
+  impl->finishSplash();
+  client->layout.pending = false;
+  desktop->updateClientMetadata(client);
+  impl->adoptShellDialog(client);
+#if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
+  createForeignToplevel();
 #endif
 #if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  createLegacyForeignToplevel(state);
+  createLegacyForeignToplevel();
 #endif
-  // A new ordinary window joins the visible layout instead of inheriting zoom.
-  if (state->impl->q->windowTemplate_ &&
-      !state->impl->q->windowTemplate_->allowOverlap && !client->floating &&
-      !client->utility)
-    for (const auto &peer : state->impl->q->clients_)
-      if (peer.get() != client && peer->workspace == client->workspace &&
-          !peer->floating && peer->maximized)
-        state->impl->q->setMaximized(peer.get(), false);
-  state->impl->q->arrange();
+  // A new ordinary window joins the visible layout without inheriting zoom.
+  desktop->arrange();
   if (!client->utility)
-    state->impl->q->focus(client);
-  if (state->impl->q->windowAnimations_ && client->sceneTree &&
-      !client->utility)
-    state->impl->q->windowAnimations_->open(client->sceneTree,
-                                            client->geometry);
+    desktop->focus(client);
+  // The window fades in to its steady opacity (what the glass gives it every
+  // frame), not to opaque and then a sudden step down when the fade ends.
+  if (client->scene.tree && !client->state.fullscreen && !client->utility) {
+    float opacity = impl->eyeCareActive ? 1.0f : impl->steadyWindowOpacity;
+    wlr_scene_node_for_each_buffer(
+        &client->scene.tree->node,
+        [](wlr_scene_buffer *buffer, int, int, void *data) {
+          wlr_scene_buffer_set_opacity(buffer, *static_cast<float *>(data));
+        },
+        &opacity);
+  }
+  if (desktop->windowAnimations_ && client->scene.tree && !client->utility)
+    desktop->windowAnimations_->open(
+        client->scene.tree,
+        SceneAnimationRectangle{
+            client->layout.geometry.x(), client->layout.geometry.y(),
+            client->layout.geometry.width(), client->layout.geometry.height()});
 }
 
-void WaylandCompositor::Impl::handleToplevelUnmap(wl_listener *listener,
-                                                  void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
-    return;
-  if (state->impl->q->windowAnimations_ && state->client->sceneTree)
-    state->impl->q->windowAnimations_->close(
-        state->client->sceneTree, state->impl->animationLayer);
-  if (state->impl->q->windowAnimations_ && state->client->sceneTree)
-    state->impl->q->windowAnimations_->cancel(state->client->sceneTree);
-  if (state->impl->seat->keyboard_state.focused_surface ==
-      state->client->wlSurface)
-    wlr_seat_keyboard_notify_clear_focus(state->impl->seat);
+void WaylandCompositor::Impl::ToplevelState::onUnmap() {
+  StallTrace::Section trace("window unmap");
+  auto *desktop = impl->q;
+  if (desktop->windowAnimations_ && client->scene.tree) {
+    desktop->windowAnimations_->close(client->scene.tree, impl->animationLayer);
+    desktop->windowAnimations_->cancel(client->scene.tree);
+  }
+  if (impl->seat->keyboard_state.focused_surface ==
+      client->surface.xdg->surface)
+    wlr_seat_keyboard_notify_clear_focus(impl->seat);
 #if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-  destroyForeignToplevel(state);
+  destroyForeignToplevel();
 #endif
 #if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  destroyLegacyForeignToplevel(state);
+  destroyLegacyForeignToplevel();
 #endif
-  state->client->mapped = false;
-  state->client->layoutPending = false;
-  state->client->initialRuleApplied = false;
-  state->client->preferredFloatingSize = {};
-  state->impl->q->windowSwitcher_->remove(state->client->id);
-  if (state->impl->pointerWindow == state->client->id)
-    state->impl->finishWindowPointer(false);
-  state->impl->q->windowLayout_->remove(state->client->id);
-  if (state->impl->q->focused_ == state->client)
-    state->impl->q->focused_ = nullptr;
-  state->impl->q->arrange();
-  state->impl->q->synchronizeWindowFocus();
+  client->state.mapped = false;
+  client->layout.pending = false;
+  client->layout.initialRuleApplied = false;
+  client->layout.preferredFloatingSize = {};
+  desktop->windowSwitcher_->remove(client->id);
+  if (impl->pointerWindow == client->id)
+    impl->finishWindowPointer(false);
+  desktop->windowLayout_->remove(client->id);
+  if (desktop->focused_ == client)
+    desktop->focused_ = nullptr;
+  desktop->arrange();
+  desktop->synchronizeWindowFocus();
 }
 
-void WaylandCompositor::Impl::handleToplevelCommit(wl_listener *listener,
-                                                   void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client || !state->client->surface ||
-      !state->client->toplevel)
+void WaylandCompositor::Impl::ToplevelState::onCommit() {
+  auto *xdg = client->surface.xdg;
+  if (!xdg->toplevel)
     return;
+  StallTrace::Section trace("window commit", client->appId);
   wlr_box geometry{};
 #if WLR_VERSION_MINOR >= 19
-  geometry = state->client->surface->geometry;
+  geometry = xdg->geometry;
 #else
-  wlr_xdg_surface_get_geometry(state->client->surface, &geometry);
+  wlr_xdg_surface_get_geometry(xdg, &geometry);
 #endif
   const bool geometryChanged =
-      !state->hasSurfaceGeometry ||
-      state->lastSurfaceGeometry.x != geometry.x ||
-      state->lastSurfaceGeometry.y != geometry.y ||
-      state->lastSurfaceGeometry.width != geometry.width ||
-      state->lastSurfaceGeometry.height != geometry.height;
-  state->lastSurfaceGeometry = geometry;
-  state->hasSurfaceGeometry = true;
+      !hasSurfaceGeometry || lastSurfaceGeometry.x != geometry.x ||
+      lastSurfaceGeometry.y != geometry.y ||
+      lastSurfaceGeometry.width != geometry.width ||
+      lastSurfaceGeometry.height != geometry.height;
+  lastSurfaceGeometry = geometry;
+  hasSurfaceGeometry = true;
 
-  if (state->client->surface->initial_commit) {
+  if (xdg->initial_commit) {
     // Requests such as set_maximized can arrive before the first surface
     // commit. Apply them only after wlroots marks the role initialized.
-    state->impl->configureInitialToplevel(state->client);
+    impl->configureInitialToplevel(client);
     return;
   }
 
   // Content-only commits (video, browser animation, terminal cursor) do not
   // change clipping geometry. Rebuild rounded views only when the xdg surface
   // geometry itself changes.
-  if (geometryChanged && state->client->mapped)
-    state->impl->updateWindowCorners();
+  if (geometryChanged && client->state.mapped)
+    impl->updateWindowCorners();
 }
 
-void WaylandCompositor::Impl::handleToplevelMetadata(wl_listener *listener,
-                                                     void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
-    return;
-  state->impl->q->updateClientMetadata(state->client);
+void WaylandCompositor::Impl::ToplevelState::onMetadata() {
+  impl->q->updateClientMetadata(client);
 #if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-  updateForeignToplevel(state);
+  updateForeignToplevel();
 #endif
 #if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  updateLegacyForeignToplevel(state);
+  updateLegacyForeignToplevel();
 #endif
-  state->impl->q->arrange();
+  impl->q->arrange();
 }
 
-void WaylandCompositor::Impl::handleToplevelParent(wl_listener *listener,
-                                                   void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
-    return;
-  state->impl->q->updateClientMetadata(state->client);
-  if (state->client->floating)
-    state->impl->q->windowLayout_->remove(state->client->id);
-  state->impl->q->arrange();
+void WaylandCompositor::Impl::ToplevelState::onParent() {
+  impl->q->updateClientMetadata(client);
+  if (client->state.floating)
+    impl->q->windowLayout_->remove(client->id);
+  impl->q->arrange();
 }
 
-void WaylandCompositor::Impl::handleToplevelMinimize(wl_listener *listener,
-                                                     void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
+void WaylandCompositor::Impl::ToplevelState::onMinimize() {
+  if (impl->q->refusesMinimize(*client, true))
     return;
-  state->client->minimized = true;
-  state->impl->q->windowLayout_->setMinimized(state->client->id, true);
+  client->state.minimized = true;
+  impl->q->windowLayout_->setMinimized(client->id, true);
 #if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  updateLegacyForeignToplevel(state);
+  updateLegacyForeignToplevel();
 #endif
-  state->impl->q->arrange();
-  state->impl->q->synchronizeWindowFocus();
+  impl->q->arrange();
+  impl->q->synchronizeWindowFocus();
 }
 
-void WaylandCompositor::Impl::handleToplevelMaximize(wl_listener *listener,
-                                                     void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client || !state->client->surface ||
-      !state->client->surface->initialized)
+void WaylandCompositor::Impl::ToplevelState::onMaximize() {
+  auto *xdg = client->surface.xdg;
+  if (!xdg->initialized)
     return;
-  if (!state->client->mapped) {
-    state->impl->configureInitialToplevel(state->client);
+  if (!client->state.mapped) {
+    impl->configureInitialToplevel(client);
     return;
   }
-  state->impl->q->setMaximized(state->client,
-                               state->client->toplevel->requested.maximized);
-  state->impl->q->arrange();
-  if (state->client->maximized)
-    state->impl->q->focus(state->client);
+  impl->q->setMaximized(client, xdg->toplevel->requested.maximized);
+  impl->q->arrange();
+  if (client->state.maximized)
+    impl->q->focus(client);
 }
 
-void WaylandCompositor::Impl::handleToplevelFullscreen(wl_listener *listener,
-                                                       void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client || !state->client->surface ||
-      !state->client->surface->initialized)
+void WaylandCompositor::Impl::ToplevelState::onFullscreen() {
+  auto *xdg = client->surface.xdg;
+  if (!xdg->initialized)
     return;
-  if (!state->client->mapped) {
-    state->impl->configureInitialToplevel(state->client);
+  if (!client->state.mapped) {
+    impl->configureInitialToplevel(client);
     return;
   }
-  const bool fullscreen = state->client->toplevel->requested.fullscreen;
-  state->impl->q->setFullscreen(state->client, fullscreen);
+  impl->q->setFullscreen(client, xdg->toplevel->requested.fullscreen);
 }
 
-void WaylandCompositor::Impl::handleToplevelMove(wl_listener *listener,
-                                                 void *data) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  auto *event = static_cast<wlr_xdg_toplevel_move_event *>(data);
-  if (state && event && event->seat && event->seat->seat == state->impl->seat)
-    state->impl->beginClientWindowPointer(state->client, event->serial, 0);
-}
-void WaylandCompositor::Impl::handleToplevelResize(wl_listener *listener,
-                                                   void *data) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  auto *event = static_cast<wlr_xdg_toplevel_resize_event *>(data);
-  if (state && event && event->seat && event->seat->seat == state->impl->seat &&
-      event->edges)
-    state->impl->beginClientWindowPointer(state->client, event->serial,
-                                      event->edges);
+void WaylandCompositor::Impl::ToplevelState::onMove(
+    wlr_xdg_toplevel_move_event *event) {
+  if (event && event->seat && event->seat->seat == impl->seat)
+    impl->beginClientWindowPointer(client, event->serial, 0);
 }
 
-void WaylandCompositor::Impl::handleToplevelDestroy(wl_listener *listener,
-                                                    void *) {
-  auto *state = listenerOwner<ToplevelState>(listener);
-  if (!state || !state->client)
-    return;
-  auto *self = state->impl;
-  ClientWindow *client = state->client;
-  detachListener(state->map);
-  detachListener(state->unmap);
-  detachListener(state->commit);
-  detachListener(state->destroy);
-  detachListener(state->sceneContentDestroy);
-  detachListener(state->setTitle);
-  detachListener(state->setAppId);
-  detachListener(state->setParent);
-  detachListener(state->requestMinimize);
-  detachListener(state->requestMaximize);
-  detachListener(state->requestFullscreen);
-  detachListener(state->requestMove);
-  detachListener(state->requestResize);
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  destroyLegacyForeignToplevel(state);
-#endif
-#if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-  destroyForeignToplevel(state);
-  if (state->imageCaptureScene) {
-    // Destroying the scene node tears down the scene-backed source and any
-    // resources bound to it; wlroots 0.20 has no public source *_finish API.
-    wlr_scene_node_destroy(&state->imageCaptureScene->tree.node);
-    state->imageCaptureScene = nullptr;
-    state->imageCaptureTree = nullptr;
-    state->imageCaptureSource = nullptr;
+void WaylandCompositor::Impl::ToplevelState::onResize(
+    wlr_xdg_toplevel_resize_event *event) {
+  if (event && event->seat && event->seat->seat == impl->seat && event->edges)
+    impl->beginClientWindowPointer(client, event->serial, event->edges);
+}
+
+void WaylandCompositor::Impl::ToplevelState::onSceneContentDestroy() {
+  Templates::detachListener(sceneContentDestroy);
+  client->scene.content = nullptr;
+}
+
+void WaylandCompositor::Impl::ToplevelState::onDestroy() {
+  StallTrace::Section trace("window destroy");
+  Impl *owner = impl;
+  ClientWindow *window = client;
+  // Disconnects every listener and releases the protocol objects first.
+  delete this;
+  if (window->scene.tree)
+    wlr_scene_node_destroy(&window->scene.tree->node);
+  window->scene.tree = nullptr;
+  window->scene.content = nullptr;
+  window->surface.xdg->data = nullptr;
+  owner->q->removeClient(window);
+}
+
+bool WaylandCompositor::videoWallpaperSurface(
+    const wlr_layer_surface_v1 *surface) const {
+  const pid_t player = videoWallpaper_ ? videoWallpaper_->processId() : -1;
+  if (player <= 0 || !surface || !surface->resource)
+    return false;
+  pid_t pid = 0;
+  wl_client_get_credentials(wl_resource_get_client(surface->resource), &pid,
+                            nullptr, nullptr);
+  return pid == player;
+}
+
+
+WaylandCompositor::Impl::LayerState::LayerState(
+    Impl *owner, wlr_layer_surface_v1 *layerSurface,
+    wlr_scene_layer_surface_v1 *scene)
+    : impl(owner), surface(layerSurface), sceneLayer(scene) {
+  listen<&LayerState::onMap, &LayerState::map>(&surface->surface->events.map);
+  listen<&LayerState::onUnmap, &LayerState::unmap>(
+      &surface->surface->events.unmap);
+  // The first surface commit marks the role initialized; onCommit performs the
+  // initial configure and layout at that point.
+  listen<&LayerState::onCommit, &LayerState::commit>(
+      &surface->surface->events.commit);
+  listen<&LayerState::onDestroy, &LayerState::destroy>(
+      &surface->events.destroy);
+}
+
+void WaylandCompositor::Impl::LayerState::onMap() {
+  StallTrace::Section trace("layer map", surface && surface->namespace_ ? surface->namespace_ : "");
+  mapped = true;
+  if (surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+    impl->finishSplash();
+  impl->arrangeLayers();
+  impl->q->arrange();
+  if (impl->animatesLayer(this)) {
+    const auto [dx, dy] = layerSlide(surface);
+    impl->q->windowAnimations_->open(sceneLayer->tree, layerRectangle(this), dx,
+                                     dy);
   }
-#endif
-  client->nativeState = nullptr;
-  if (client->sceneTree)
-    wlr_scene_node_destroy(&client->sceneTree->node);
-  client->sceneTree = nullptr;
-  client->sceneContent = nullptr;
-  if (client->surface)
-    client->surface->data = nullptr;
-  self->q->removeClient(client);
-  delete state;
+  if (surface->current.keyboard_interactive !=
+      ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE)
+    impl->focusSurface(surface->surface);
 }
 
-#if LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE
-void WaylandCompositor::Impl::handleForeignToplevelCaptureRequest(
-    wl_listener *listener, void *data) {
-  auto *self = listenerOwner<Impl>(listener);
-  auto *request = static_cast<
-      wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request *>(data);
-  if (!self || !request || !request->toplevel_handle)
-    return;
-  auto *state =
-      static_cast<ToplevelState *>(request->toplevel_handle->data);
-  if (!state || state->impl != self || !state->client ||
-      !state->client->mapped || !state->imageCaptureScene)
-    return;
-  if (!state->imageCaptureSource) {
-    state->imageCaptureSource =
-        wlr_ext_image_capture_source_v1_create_with_scene_node(
-            &state->imageCaptureScene->tree.node, self->eventLoop,
-            self->allocator, self->renderer);
+void WaylandCompositor::Impl::LayerState::onUnmap() {
+  StallTrace::Section trace("layer unmap");
+  if (impl->animatesLayer(this)) {
+    // wlroots disables the layer's tree before this listener runs; the snapshot needs its
+    // buffers, which stay attached until the surface commit completes.
+    auto *tree = sceneLayer->tree;
+    const bool enabled = tree->node.enabled;
+    wlr_scene_node_set_enabled(&tree->node, true);
+    const auto [dx, dy] = layerSlide(surface);
+    impl->q->windowAnimations_->close(tree, tree->node.parent, dx, dy);
+    wlr_scene_node_set_enabled(&tree->node, enabled);
+    impl->q->windowAnimations_->cancel(tree);
   }
-  if (state->imageCaptureSource)
-    wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_accept(
-        request, state->imageCaptureSource);
-}
-#endif
-
-void WaylandCompositor::Impl::handleNewLayerSurface(wl_listener *listener,
-                                                    void *data) {
-  auto *self = listenerOwner<Impl>(listener);
-  auto *surface = static_cast<wlr_layer_surface_v1 *>(data);
-  if (!self || !surface)
-    return;
-  if (!surface->output)
-    surface->output = self->primaryOutput;
-
-  wlr_scene_tree *parent = self->topLayer;
-  switch (surface->pending.layer) {
-  case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
-    parent = self->backgroundLayer;
-    break;
-  case ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM:
-    parent = self->bottomLayer;
-    break;
-  case ZWLR_LAYER_SHELL_V1_LAYER_TOP:
-    parent = self->topLayer;
-    break;
-  case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY:
-    parent = self->overlayLayer;
-    break;
-  }
-
-  auto *state = new LayerState;
-  state->impl = self;
-  state->surface = surface;
-  state->sceneLayer = wlr_scene_layer_surface_v1_create(parent, surface);
-  if (!state->sceneLayer) {
-    delete state;
-    return;
-  }
-  self->layers.append(state);
-  attachListener(&surface->surface->events.map, state->map, state,
-                 handleLayerMap);
-  attachListener(&surface->surface->events.unmap, state->unmap, state,
-                 handleLayerUnmap);
-  attachListener(&surface->surface->events.commit, state->commit, state,
-                 handleLayerCommit);
-  attachListener(&surface->events.destroy, state->destroy, state,
-                 handleLayerDestroy);
-  // The first surface commit marks the role initialized; handleLayerCommit
-  // will perform the initial configure/layout at that point.
+  mapped = false;
+  configured = false;
+  impl->releaseShellDialogs();
+  impl->arrangeLayers();
+  impl->q->arrange();
+  impl->restoreLayerFocus();
 }
 
-void WaylandCompositor::Impl::handleLayerMap(wl_listener *listener, void *) {
-  auto *state = listenerOwner<LayerState>(listener);
-  if (!state)
+void WaylandCompositor::Impl::LayerState::onCommit() {
+  if (!surface->initialized)
     return;
-  state->mapped = true;
-  state->impl->arrangeLayers();
-  state->impl->q->arrange();
-  if (state->surface && state->surface->current.keyboard_interactive !=
-                            ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE)
-    state->impl->focusSurface(state->surface->surface);
-}
-
-void WaylandCompositor::Impl::handleLayerUnmap(wl_listener *listener, void *) {
-  auto *state = listenerOwner<LayerState>(listener);
-  if (!state)
-    return;
-  state->mapped = false;
-  state->configured = false;
-  state->impl->arrangeLayers();
-  state->impl->q->arrange();
-  state->impl->restoreLayerFocus();
-}
-
-void WaylandCompositor::Impl::handleLayerCommit(wl_listener *listener, void *) {
-  auto *state = listenerOwner<LayerState>(listener);
-  if (!state || !state->surface || !state->surface->initialized)
-    return;
-  const auto &current = state->surface->current;
+  StallTrace::Section trace("layer commit", surface->namespace_ ? surface->namespace_ : "");
+  const auto &current = surface->current;
   // Buffer-only commits (including every animated shell frame) do not change
   // the work area. Reconfiguring all windows here caused continuous relayout.
-  if (!state->configured ||
-      (current.committed &
-       ~WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY)) {
-    wlr_scene_tree *parent = state->impl->topLayer;
+  if (!configured ||
+      (current.committed & ~WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY)) {
+    wlr_scene_tree *parent = impl->topLayer;
     switch (current.layer) {
     case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
-      parent = state->impl->backgroundLayer;
+      parent = impl->backgroundLayer;
       break;
     case ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM:
-      parent = state->impl->bottomLayer;
+      parent = impl->bottomLayer;
       break;
     case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY:
-      parent = state->impl->overlayLayer;
+      parent = impl->overlayLayer;
       break;
     default:
       break;
     }
-    wlr_scene_node_reparent(&state->sceneLayer->tree->node, parent);
-    state->impl->arrangeLayers();
-    state->impl->q->arrange();
-    state->configured = true;
+    wlr_scene_node_reparent(&sceneLayer->tree->node, parent);
+    // Reparenting raises the surface. The video wallpaper plays beneath the
+    // shell's (then transparent) wallpaper and its desktop clock.
+    if (impl->q->videoWallpaperSurface(surface)) {
+      // Just above the compositor's neutral fallback colour.
+      if (impl->background && impl->background->node.parent == parent)
+        wlr_scene_node_place_above(&sceneLayer->tree->node,
+                                   &impl->background->node);
+      else
+        wlr_scene_node_lower_to_bottom(&sceneLayer->tree->node);
+    }
+    impl->arrangeLayers();
+    impl->q->arrange();
+    configured = true;
   }
-  if (state->mapped &&
+  if (mapped &&
       (current.committed & WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY))
-    state->impl->restoreLayerFocus();
+    impl->restoreLayerFocus();
 }
 
-void WaylandCompositor::Impl::handleLayerDestroy(wl_listener *listener,
-                                                 void *) {
-  auto *state = listenerOwner<LayerState>(listener);
-  if (!state)
-    return;
-  auto *self = state->impl;
-  detachListener(state->map);
-  detachListener(state->unmap);
-  detachListener(state->commit);
-  detachListener(state->destroy);
-  self->layers.removeAll(state);
-  delete state;
-  self->arrangeLayers();
-  self->q->arrange();
-  self->restoreLayerFocus();
+void WaylandCompositor::Impl::LayerState::onDestroy() {
+  StallTrace::Section trace("layer destroy");
+  Impl *owner = impl;
+  std::erase(owner->layers, this);
+  delete this;
+  owner->arrangeLayers();
+  owner->q->arrange();
+  owner->restoreLayerFocus();
 }
-void WaylandCompositor::Impl::restoreLayerFocus() {
-  if (q->shuttingDown_ || q->testStopping_)
+
+bool WaylandCompositor::Impl::shellOverlayHasKeyboard() const {
+  return std::any_of(layers.begin(), layers.end(), [](const LayerState *layer) {
+    return layer->mapped && layer->surface &&
+           layer->surface->current.keyboard_interactive ==
+               ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;
+  });
+}
+
+void WaylandCompositor::Impl::adoptShellDialog(ClientWindow *client) {
+  if (!client || client->utility || !shellOverlayHasKeyboard())
     return;
+  client->shellDialog = true;
+  client->state.floating = true;
+}
+
+void WaylandCompositor::Impl::releaseShellDialogs() {
+  if (shellOverlayHasKeyboard())
+    return;
+  for (const auto &client : q->clients_)
+    if (client->shellDialog) {
+      client->shellDialog = false;
+      client->state.floating = false;
+    }
+}
+
+void WaylandCompositor::Impl::restoreLayerFocus() {
+  if (q->lifecycle_.shuttingDown || q->lifecycle_.testStopping)
+    return;
+  // A dialog the shell opened keeps the keyboard over the overlay that opened it.
+  for (auto it = q->clients_.rbegin(); it != q->clients_.rend(); ++it)
+    if ((*it)->shellDialog && (*it)->state.mapped && clientSurface(**it)) {
+      focusSurface(clientSurface(**it));
+      return;
+    }
   LayerState *target = nullptr;
   for (auto *layer : layers) {
     if (!layer->mapped || !layer->surface ||
@@ -676,9 +631,9 @@ void WaylandCompositor::Impl::restoreLayerFocus() {
   }
   if (target)
     focusSurface(target->surface->surface);
-  else if (q->focused_ && q->focused_->mapped && !q->focused_->minimized &&
-           q->focused_->wlSurface)
-    focusSurface(q->focused_->wlSurface);
+  else if (q->focused_ && q->focused_->state.mapped &&
+           !q->focused_->state.minimized && clientSurface(*q->focused_))
+    focusSurface(clientSurface(*q->focused_));
   else if (seat)
     wlr_seat_keyboard_notify_clear_focus(seat);
 }
@@ -695,7 +650,7 @@ WaylandCompositor::Impl::clientForSurface(wlr_surface *surface) const {
     xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
   }
   for (const auto &client : q->clients_) {
-    if (client->wlSurface == surface)
+    if (clientSurface(*client) == surface)
       return client.get();
   }
   return nullptr;

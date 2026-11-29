@@ -14,8 +14,10 @@ progress_file=${LUDASH_INSTALL_PROGRESS_FILE:-}
 guide_mode=auto
 setup_apps=''
 setup_author=false
-setup_desktop=false
 setup_requested=false
+# Desktop shell for LunaDash sessions (session.json): lunadash, custom or none.
+shell_choice=''
+shell_command=''
 # Keep first-install choices separate from the established update/build path.
 source "$project_dir/scripts/setup-guide.sh"
 
@@ -30,7 +32,8 @@ report_progress() {
 usage() {
     cat <<'EOF'
 Usage: ./scripts/install-session.sh [--guided|--skip-guide] [--apps GROUPS]
-       [--author-config] [--desktop-profile] [--enable-sddm] [--autologin USER]
+       [--author-config] [--shell lunadash|custom|none]
+       [--shell-command CMD] [--enable-sddm] [--autologin USER]
        [--skip-deps] [--non-interactive] [--dry-run]
 
 Supported installation paths:
@@ -52,8 +55,14 @@ Options:
   --author-config
                   Seed editable, portable Kitty/Fish/Starship/Fastfetch templates
                   inspired by the author's settings. Existing files are preserved.
-  --desktop-profile
-                  Seed the LunaDash top-panel profile only if no profile exists.
+  --shell MODE    Desktop shell for LunaDash sessions, like Hyprland's exec-once:
+                  lunadash (the LunaDash shell, default), custom (your own bar or
+                  shell, see --shell-command) or none. Written to
+                  ~/.config/LunaDash/session.json; other keys there are kept.
+                  With custom or none the CMake path skips the LunaDash shell and
+                  SlintLu; the Arch package always contains them.
+  --shell-command CMD
+                  The custom shell's command line, for example 'waybar'.
   --enable-sddm   Install/enable SDDM on systemd systems; never restart a desktop.
   --autologin USER
                   Opt into passwordless SDDM login for this user on boot.
@@ -89,7 +98,16 @@ while (($#)); do
             shift
             ;;
         --author-config) setup_author=true; setup_requested=true ;;
-        --desktop-profile) setup_desktop=true; setup_requested=true ;;
+        --shell)
+            (($# >= 2)) && [[ $2 == lunadash || $2 == custom || $2 == none ]] || { usage >&2; exit 2; }
+            shell_choice=$2
+            shift
+            ;;
+        --shell-command)
+            (($# >= 2)) && [[ -n $2 ]] || { usage >&2; exit 2; }
+            shell_command=$2
+            shift
+            ;;
         --non-interactive) non_interactive=true ;;
         --dry-run) dry_run=true ;;
         --help|-h) usage; exit 0 ;;
@@ -104,6 +122,15 @@ if $non_interactive && { ! $skip_deps || $enable_sddm || [[ -n $autologin ]]; };
 fi
 if $non_interactive && { [[ $guide_mode == always ]] || $setup_requested; }; then
     echo 'First-install choices are unavailable during non-interactive updates.' >&2
+    exit 2
+fi
+
+if [[ -n $shell_command && $shell_choice != custom ]]; then
+    echo '--shell-command needs --shell custom.' >&2
+    exit 2
+fi
+if [[ $shell_choice == custom && -z $shell_command ]]; then
+    echo '--shell custom needs --shell-command.' >&2
     exit 2
 fi
 
@@ -213,11 +240,13 @@ $non_interactive && exec </dev/null
 # An already registered session agent remains authoritative; duplicate agents
 # exit on registration failure. Only the child started here is cleaned up.
 auth_agent_pid=0
+shell_work=''
 cleanup_auth_agent() {
     if (( auth_agent_pid > 0 )); then
         kill "$auth_agent_pid" 2>/dev/null || true
         wait "$auth_agent_pid" 2>/dev/null || true
     fi
+    [[ -z $shell_work ]] || rm -rf -- "$shell_work"
 }
 if [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]] && ! $dry_run; then
     if "$project_dir/scripts/lunadash-polkit-agent" --print >/dev/null 2>&1; then
@@ -227,6 +256,7 @@ if [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]] && ! $dry_run; then
         trap 'exit 130' HUP INT TERM
     fi
 fi
+trap 'cleanup_auth_agent' EXIT
 
 report_progress 36 prepare "Preparing the LunaDash installation script."
 
@@ -265,15 +295,65 @@ else
     for tool in cmake ninja; do
         command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required. Run bash scripts/install-dependencies.sh first." >&2; exit 1; }
     done
+    command -v cargo >/dev/null 2>&1 || { echo 'cargo is required to build Slint and SlintLu. Run bash scripts/install-dependencies.sh first.' >&2; exit 1; }
+    shell_override=${LUDASH_SHELL_SOURCE_DIR:-${LUDASH_QML_SOURCE_DIR:-}}
+    install_shell=ON
+    [[ ${shell_choice:-lunadash} == lunadash ]] || install_shell=OFF
+    if [[ $install_shell == OFF ]]; then
+        # A custom shell or none: neither the LunaDash shell nor SlintLu is built.
+        shell_source_dir=''
+    elif [[ -n $shell_override ]]; then
+        shell_source_dir=$(cd -- "$shell_override" && pwd)
+        [[ -f $shell_source_dir/shell.slint ]] || {
+            printf 'LUDASH_SHELL_SOURCE_DIR does not contain shell.slint: %s\n' "$shell_source_dir" >&2
+            exit 1
+        }
+    elif $dry_run; then
+        shell_source_dir="${TMPDIR:-/tmp}/lunadash-shell-pinned"
+        printf '+ Fetch the pinned LunaDash-Shell revision into %s\n' "$shell_source_dir"
+    else
+        shell_work=$(mktemp -d "${TMPDIR:-/tmp}/lunadash-shell-install.XXXXXXXX")
+        shell_source_dir="$shell_work/source"
+        run bash "$project_dir/scripts/fetch-shell.sh" "$shell_source_dir"
+    fi
+    if [[ $install_shell == OFF ]]; then
+        slintlu_source_dir=''
+    elif [[ -n ${LUDASH_SLINTLU_SOURCE_DIR:-} ]]; then
+        slintlu_source_dir=$(cd -- "$LUDASH_SLINTLU_SOURCE_DIR" && pwd)
+    elif $dry_run; then
+        slintlu_source_dir="${TMPDIR:-/tmp}/lunadash-slintlu-pinned"
+        printf '+ Fetch the pinned SlintLu revision into %s\n' "$slintlu_source_dir"
+    else
+        slintlu_work=$(mktemp -d "${TMPDIR:-/tmp}/lunadash-slintlu-install.XXXXXXXX")
+        slintlu_source_dir="$slintlu_work/source"
+        run bash "$project_dir/scripts/fetch-slintlu.sh" "$slintlu_source_dir"
+    fi
     report_progress 44 configure "Configuring the LunaDash release build."
     run cmake -S "$project_dir" -B "$build_dir" -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DLUDASH_INSTALL_SHELL="$install_shell" \
+        -DLUDASH_SHELL_SOURCE_DIR="$shell_source_dir" \
+        -DLUDASH_SLINTLU_SOURCE_DIR="$slintlu_source_dir"
     report_progress 58 build "Building LunaDash."
     run cmake --build "$build_dir" --parallel
     install_system "Installing LunaDash system files." cmake --install "$build_dir"
+    install_system "Removing the obsolete compatibility session entry." \
+        rm -f /usr/share/wayland-sessions/ludash.desktop
 fi
 
 report_progress 96 finalize "Finalizing the LunaDash installation."
+
+# A former `cmake --install` to /usr/local shadows the packaged session: login managers list
+# its session entry, and D-Bus and systemd prefer its portal backend.
+if [[ $package_manager == pacman && -e /usr/local/bin/lunadash-compositor ]]; then
+    cat >&2 <<'EOF'
+Warning: an older LunaDash is installed under /usr/local (a manual CMake install). Its login
+entry and portal backend take precedence over the package just installed. Remove it, for
+example with `sudo xargs rm -rf < build/install_manifest.txt` from that build, or delete the
+LunaDash files under /usr/local (bin, lib/libludash-*, libexec, share/lunadash, share/ludash,
+share/wayland-sessions, share/dbus-1/services, share/xdg-desktop-portal, lib/systemd/user).
+EOF
+fi
 
 install_sddm() {
     case "$package_manager" in
@@ -301,29 +381,26 @@ fi
 
 if [[ -n $autologin ]]; then
     if $dry_run; then
-        printf 'Would create /etc/sddm.conf.d/90-ludash-autologin.conf for %s, session ludash.desktop (Relogin=false).\n' "$autologin"
+        printf 'Would create /etc/sddm.conf.d/90-ludash-autologin.conf for %s, session lunadash.desktop (Relogin=false).\n' "$autologin"
     else
         config=$(mktemp)
         trap 'rm -f -- "$config"' EXIT
-        printf '[Autologin]\nUser=%s\nSession=ludash.desktop\nRelogin=false\n' "$autologin" > "$config"
+        printf '[Autologin]\nUser=%s\nSession=lunadash.desktop\nRelogin=false\n' "$autologin" > "$config"
         run "${elevate[@]}" install -d -m 755 /etc/sddm.conf.d
         run "${elevate[@]}" sh -c 'set -C; umask 022; cat "$1" > /etc/sddm.conf.d/90-ludash-autologin.conf' sh "$config"
     fi
 fi
 
 setup_write_profile
+if [[ -n $shell_choice ]]; then
+    shell_args=(python3 "$project_dir/scripts/setup-profile.py" --shell "$shell_choice")
+    [[ -z $shell_command ]] || shell_args+=(--shell-command "$shell_command")
+    run "${shell_args[@]}"
+fi
 
 if $dry_run; then
     echo "Dry run complete for installation path: $package_manager"
     exit 0
-fi
-
-if ! command -v quickshell >/dev/null 2>&1; then
-    cat <<'EOF'
-LunaDash was installed, but Quickshell is not in PATH.
-Install Quickshell 0.3 or newer before starting a LunaDash desktop session:
-  https://quickshell.org/docs/v0.3.0/guide/install-setup/
-EOF
 fi
 
 cat <<EOF

@@ -4,11 +4,18 @@ check_only=0
 if [ "${1:-}" = --check ]; then check_only=1; shift; fi
 session_bin=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 if [ "$(id -u)" = 0 ]; then echo 'LunaDash must run as a normal login user, not root.' >&2; exit 1; fi
-# Only these are required to bring up the desktop. A terminal (kitty) and a
-# shell are optional defaults: missing them must not block login.
-for program in quickshell; do
-    command -v "$program" >/dev/null || { echo "Missing session dependency: $program" >&2; exit 1; }
-done
+compositor="$session_bin/lunadash-compositor"
+if [ ! -x "$compositor" ]; then compositor="$session_bin/ludash-compositor"; fi
+if [ ! -x "$compositor" ]; then echo 'Install LunaDash before using lunadash-session.' >&2; exit 1; fi
+# Only the shell runtime is required to bring up the LunaDash desktop: SlintLu, installed with
+# LunaDash (libexec/lunadash/slintlu) or on PATH. A custom shell or none (session.json) needs
+# neither. A terminal (kitty) is an optional default: missing it must not block login.
+session_shell=$("$compositor" --session-shell 2>/dev/null || echo lunadash)
+if [ "$session_shell" = lunadash ] && [ ! -x "$session_bin/../libexec/lunadash/slintlu" ] &&
+    ! command -v slintlu >/dev/null; then
+    echo 'Missing session dependency: slintlu (the LunaDash shell runtime)' >&2
+    exit 1
+fi
 # A TTY/manual login may omit the address even though PAM already started
 # the systemd user bus. Reuse that bus instead of isolating portal clients.
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
@@ -23,9 +30,6 @@ fi
 for program in kitty; do
     command -v "$program" >/dev/null || echo "Note: optional default terminal '$program' is not installed." >&2
 done
-compositor="$session_bin/lunadash-compositor"
-if [ ! -x "$compositor" ]; then compositor="$session_bin/ludash-compositor"; fi
-if [ ! -x "$compositor" ]; then echo 'Install LunaDash before using lunadash-session.' >&2; exit 1; fi
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ] || [ ! -O "$XDG_RUNTIME_DIR" ]; then
     echo 'A user-owned XDG_RUNTIME_DIR from a PAM/logind login is required.' >&2; exit 1
 fi
@@ -34,13 +38,16 @@ if [ "$check_only" = 1 ]; then
     exit 0
 fi
 case "${LUDASH_GRAPHICS:-gles}" in auto|opengl|gles) ;; *) echo 'LUDASH_GRAPHICS must be auto, opengl or gles.' >&2; exit 2 ;; esac
+# The log is private, but the session itself keeps the login umask: applications and
+# screenshots must not all become owner-only files.
+session_umask=$(umask)
 umask 077
 state_dir=${XDG_STATE_HOME:-"$HOME/.local/state"}/lunadash
 mkdir -p -- "$state_dir"
 session_log=$(mktemp "$state_dir/session-XXXXXXXX")
 mv -- "$session_log" "$session_log.log"
 session_log="$session_log.log"
-echo "LunaDash session log: $session_log"
+umask "$session_umask"
 exec >>"$session_log" 2>&1
 # A user-level generic portals.conf from another desktop takes precedence
 # over /usr/share. Seed a LunaDash-only file without modifying that generic
@@ -90,10 +97,10 @@ export LUNADASH_PUBLISH_ACTIVATION_ENV=1
 # prevents ScreenCast from returning a PipeWire stream.
 if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     exec env QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION="$eglfs_integration" \
-        "$compositor" --fullscreen --graphics "${LUDASH_GRAPHICS:-gles}" "$@"
+        "$compositor" --graphics "${LUDASH_GRAPHICS:-gles}" "$@"
 fi
 
 # Minimal/manual launches without a PAM/systemd user bus still need a session
 # bus for portals and the rest of the desktop.
 exec dbus-run-session -- env QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION="$eglfs_integration" \
-    "$compositor" --fullscreen --graphics "${LUDASH_GRAPHICS:-gles}" "$@"
+    "$compositor" --graphics "${LUDASH_GRAPHICS:-gles}" "$@"

@@ -1,10 +1,14 @@
 #pragma once
-#include <QJsonObject>
-#include <QString>
+#include <nlohmann/json.hpp>
+#include <string>
 struct wlr_keyboard;
+struct wlr_seat;
 
 namespace LunaDash {
 bool applyKeyboardPreferences(wlr_keyboard *keyboard,
-                              const QJsonObject &preferences,
-                              QString *error = nullptr);
+                              const nlohmann::json &preferences,
+                              std::string *error = nullptr);
+
+bool sendEditingKeyChord(wlr_seat *seat, const std::string &action,
+                         std::string *error);
 } // namespace LunaDash

@@ -1,0 +1,2 @@
+{ "name": "lunadash-compositor", "type": "LowLatency_RT" }
+{ "name": "slintlu", "nice": -6 }

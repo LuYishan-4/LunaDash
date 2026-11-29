@@ -1,325 +1,590 @@
 #include "desktop/wallpaper/WallpaperSettings.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
-#include "config/desktop/DesktopPreferences.hpp"
 
-#include <QDir>
-#include <QDirIterator>
-#include <QFileInfo>
-#include <QImageReader>
-#include <QJsonObject>
-#include <QMimeDatabase>
-#include <QRandomGenerator>
-#include <QSettings>
-#include <QStandardPaths>
-#include <QStringList>
-#include <QUrl>
-#include <QUuid>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
+
+#include "config/desktop/DesktopPreferenceStore.hpp"
+#include "config/desktop/DesktopPreferences.hpp"
+#include "desktop/wallpaper/WallpaperPalette.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+#include <unistd.h>
 
 namespace LunaDash {
 namespace {
-constexpr int kWallpaperHistoryLimit = 12;
-constexpr int kWallpaperFavoriteLimit = 256;
+constexpr std::size_t kWallpaperHistoryLimit = 12;
+constexpr std::size_t kWallpaperFavoriteLimit = 256;
+using Json = nlohmann::json;
+using PathList = std::vector<std::filesystem::path>;
 
-QString bundledWallpaperPath() {
-  auto path = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
-                                     "ludash/wallpapers/florist.png");
-  if (path.isEmpty())
-    path = QStringLiteral(LUDASH_WALLPAPER_SOURCE_DIR) + "/florist.png";
-  return QFileInfo::exists(path) ? QFileInfo(path).canonicalFilePath()
-                                 : QString{};
+std::filesystem::path bundledWallpaperPath() {
+  std::vector<std::filesystem::path> roots;
+  roots.emplace_back(g_get_user_data_dir());
+  for (const auto *const *directory = g_get_system_data_dirs(); *directory;
+       ++directory)
+    roots.emplace_back(*directory);
+  const auto fallback =
+      std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) / "bocchi.jpg";
+  std::error_code error;
+  return std::filesystem::is_regular_file(fallback, error) ? fallback
+                                                            : std::filesystem::path{};
 }
 
-QString canonicalExistingFile(const QString &path) {
-  const QFileInfo file(path);
-  if (!file.isFile() || !file.isReadable())
+std::filesystem::path canonicalExistingFile(const std::filesystem::path &path) {
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(path, error) ||
+      ::access(path.c_str(), R_OK) != 0)
     return {};
-  return file.canonicalFilePath();
+  auto canonical = std::filesystem::canonical(path, error);
+  return error ? std::filesystem::path{} : canonical;
 }
 
-QString activeWallpaperPath(QSettings &settings) {
-  if (settings.value("appearance/wallpaperMode", "image").toString() ==
-      "shader")
+Json wallpaperSettings() {
+  ensureLegacyDesktopSettingsImported();
+  return loadWallpaperSettings();
+}
+
+std::string settingString(const Json &settings, std::string_view key) {
+  const auto value = settings.find(key);
+  return value != settings.end() && value->is_string()
+             ? value->get<std::string>()
+             : std::string{};
+}
+
+PathList settingPathList(const Json &settings, std::string_view key) {
+  PathList result;
+  const auto value = settings.find(key);
+  if (value == settings.end() || !value->is_array())
+    return result;
+  for (const auto &entry : *value)
+    if (entry.is_string())
+      result.emplace_back(entry.get<std::string>());
+  return result;
+}
+
+Json toJson(const PathList &values) {
+  auto result = Json::array();
+  for (const auto &value : values)
+    result.push_back(value.string());
+  return result;
+}
+
+std::filesystem::path activeWallpaperPath(const Json &settings) {
+  if (settings.value("mode", std::string("image")) == "shader")
     return {};
-  const QString configured = canonicalExistingFile(
-      settings.value("appearance/wallpaperImage").toString());
-  return configured.isEmpty() ? bundledWallpaperPath() : configured;
+  const auto configured =
+      canonicalExistingFile(settingString(settings, "image"));
+  return configured.empty() ? bundledWallpaperPath() : configured;
 }
 
-QStringList wallpaperHistory(QSettings &settings) {
-  const QStringList stored =
-      settings.value("appearance/wallpaperHistory").toStringList();
-  const QStringList legacy =
-      settings.value("desktop/wallpaperHistory").toStringList();
-  const QStringList source = stored.isEmpty() ? legacy : stored;
+std::string fileUrl(const std::filesystem::path &path) {
+  if (path.empty())
+    return {};
+  GError *error = nullptr;
+  gchar *uri = g_filename_to_uri(path.c_str(), nullptr, &error);
+  if (!uri) {
+    if (error)
+      g_error_free(error);
+    return {};
+  }
+  std::string result(uri);
+  g_free(uri);
+  return result;
+}
 
-  QStringList history;
-  for (const auto &entry : source) {
-    const QString canonical = canonicalExistingFile(entry);
-    if (!canonical.isEmpty() && !history.contains(canonical))
-      history.append(canonical);
+bool supportedImage(const std::filesystem::path &path) {
+  static const std::vector<std::string> extensions{
+      ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"};
+  auto extension = path.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char value) {
+                   return static_cast<char>(std::tolower(value));
+                 });
+  return std::find(extensions.begin(), extensions.end(), extension) !=
+         extensions.end();
+}
+
+// The size an image's header gives, read directly: gdk-pixbuf decodes through
+// glycin's sandboxed loaders, hundreds of milliseconds a call on the
+// compositor's thread. Formats it cannot read here go to gdk-pixbuf.
+std::optional<std::pair<std::uint64_t, std::uint64_t>>
+headerImageSize(const std::filesystem::path &path) {
+  std::ifstream input(path, std::ios::binary);
+  std::array<unsigned char, 32> head{};
+  input.read(reinterpret_cast<char *>(head.data()), head.size());
+  if (input.gcount() < static_cast<std::streamsize>(head.size()))
+    return std::nullopt;
+  const auto le = [&](std::size_t at, int bytes) {
+    std::uint64_t value = 0;
+    for (int i = bytes - 1; i >= 0; --i)
+      value = value << 8 | head[at + i];
+    return value;
+  };
+  const auto be = [&](std::size_t at, int bytes) {
+    std::uint64_t value = 0;
+    for (int i = 0; i < bytes; ++i)
+      value = value << 8 | head[at + i];
+    return value;
+  };
+  const auto is = [&](std::size_t at, std::string_view text) {
+    return std::equal(text.begin(), text.end(), head.begin() + at,
+                      [](char a, unsigned char b) {
+                        return static_cast<unsigned char>(a) == b;
+                      });
+  };
+  if (is(0, "\x89PNG\r\n\x1a\n") && is(12, "IHDR"))
+    return std::pair{be(16, 4), be(20, 4)};
+  if (is(0, "GIF8"))
+    return std::pair{le(6, 2), le(8, 2)};
+  if (is(0, "BM")) {
+    if (le(14, 4) == 12)
+      return std::pair{le(18, 2), le(20, 2)};
+    const auto height = static_cast<std::int32_t>(le(22, 4));
+    return std::pair{le(18, 4),
+                     static_cast<std::uint64_t>(height < 0 ? -std::int64_t{height}
+                                                           : height)};
+  }
+  if (is(0, "RIFF") && is(8, "WEBP")) {
+    if (is(12, "VP8 ") && head[23] == 0x9d && head[24] == 0x01 &&
+        head[25] == 0x2a)
+      return std::pair{le(26, 2) & 0x3fff, le(28, 2) & 0x3fff};
+    if (is(12, "VP8L") && head[20] == 0x2f) {
+      const auto bits = le(21, 4);
+      return std::pair{(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1};
+    }
+    if (is(12, "VP8X"))
+      return std::pair{le(24, 3) + 1, le(27, 3) + 1};
+    return std::nullopt;
+  }
+  if (head[0] != 0xff || head[1] != 0xd8)
+    return std::nullopt;
+  // JPEG: walk the segments to the first start of frame.
+  input.clear();
+  input.seekg(2);
+  for (;;) {
+    int marker = input.get();
+    if (marker != 0xff)
+      return std::nullopt;
+    while (marker == 0xff)
+      marker = input.get();
+    if (marker == EOF || marker == 0xda || marker == 0xd9)
+      return std::nullopt;
+    if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7))
+      continue;
+    std::array<unsigned char, 7> segment{};
+    input.read(reinterpret_cast<char *>(segment.data()), 2);
+    if (input.gcount() != 2)
+      return std::nullopt;
+    const int length = segment[0] << 8 | segment[1];
+    if (length < 2)
+      return std::nullopt;
+    const bool frame = marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 &&
+                       marker != 0xc8 && marker != 0xcc;
+    if (frame) {
+      input.read(reinterpret_cast<char *>(segment.data()), 5);
+      if (input.gcount() != 5)
+        return std::nullopt;
+      return std::pair{std::uint64_t(segment[3] << 8 | segment[4]),
+                       std::uint64_t(segment[1] << 8 | segment[2])};
+    }
+    input.seekg(length - 2, std::ios::cur);
+  }
+}
+
+std::optional<std::pair<std::uint64_t, std::uint64_t>>
+imageSize(const std::filesystem::path &path) {
+  if (auto size = headerImageSize(path))
+    return size;
+  int width = 0;
+  int height = 0;
+  if (!gdk_pixbuf_get_file_info(path.c_str(), &width, &height))
+    return std::nullopt;
+  return std::pair{static_cast<std::uint64_t>(std::max(width, 0)),
+                   static_cast<std::uint64_t>(std::max(height, 0))};
+}
+
+bool readableImage(const std::filesystem::path &path) {
+  const auto size = imageSize(path);
+  return size && size->first > 0 && size->second > 0;
+}
+
+bool isVideoContent(const std::filesystem::path &path) {
+  std::array<char, 8192> header{};
+  std::ifstream input(path, std::ios::binary);
+  input.read(header.data(), header.size());
+  const auto length = static_cast<gsize>(input.gcount());
+  gboolean uncertain = FALSE;
+  gchar *contentType =
+      g_content_type_guess(path.c_str(), reinterpret_cast<const guchar *>(
+                                                 header.data()),
+                           length, &uncertain);
+  if (!contentType)
+    return false;
+  gchar *mimeType = g_content_type_get_mime_type(contentType);
+  const bool video = mimeType && std::string_view(mimeType).starts_with("video/");
+  g_free(mimeType);
+  g_free(contentType);
+  return video;
+}
+
+bool supportedWallpaper(const std::filesystem::path &path) {
+  return wallpaperIsVideo(path) || supportedImage(path);
+}
+
+void rememberWallpaper(Json &settings, const std::filesystem::path &path) {
+  const auto canonical = canonicalExistingFile(path);
+  const auto bundled = bundledWallpaperPath();
+  if (canonical.empty() || canonical == bundled)
+    return;
+
+  PathList history;
+  for (const auto &entry : settingPathList(settings, "history")) {
+    const auto normalized = canonicalExistingFile(entry);
+    if (!normalized.empty() && normalized != canonical &&
+        std::find(history.begin(), history.end(), normalized) == history.end())
+      history.push_back(normalized);
     if (history.size() >= kWallpaperHistoryLimit)
       break;
   }
-
-  const bool migrate = !legacy.isEmpty();
-  const bool changed = history != stored;
-  if (changed)
-    settings.setValue("appearance/wallpaperHistory", history);
-  if (migrate)
-    settings.remove("desktop/wallpaperHistory");
-  if (changed || migrate)
-    settings.sync();
-  return history;
-}
-
-void rememberWallpaper(QSettings &settings, const QString &path) {
-  const QString canonical = canonicalExistingFile(path);
-  const QString bundled = bundledWallpaperPath();
-  if (canonical.isEmpty() || canonical == bundled)
-    return;
-
-  QStringList history = wallpaperHistory(settings);
-  history.removeAll(canonical);
-  history.prepend(canonical);
+  history.insert(history.begin(), canonical);
   while (history.size() > kWallpaperHistoryLimit)
-    history.removeLast();
-  settings.setValue("appearance/wallpaperHistory", history);
+    history.pop_back();
+  settings["history"] = toJson(history);
 }
 
-void bumpWallpaperRevision(QSettings &settings) {
-  const quint64 revision =
-      settings.value("appearance/wallpaperRevision", 0).toULongLong();
-  settings.setValue("appearance/wallpaperRevision", revision + 1);
+void bumpWallpaperRevision(Json &settings) {
+  auto revision = settings.value("revision", std::uint64_t{0});
+  if (revision < std::numeric_limits<std::uint64_t>::max())
+    ++revision;
+  settings["revision"] = revision;
 }
 
-QJsonObject wallpaperEntry(const QString &path, const QString &current,
-                           bool bundled) {
+Json wallpaperEntry(const std::filesystem::path &path,
+                    const std::filesystem::path &current, bool bundled) {
   const bool video = wallpaperIsVideo(path);
-  const QString poster = video ? wallpaperPoster(path) : path;
-  const QString playback = video ? wallpaperPlaybackPath(path) : path;
-  return QJsonObject{{"path", path},
-                     {"url", playback.isEmpty()
-                                 ? QString()
-                                 : QUrl::fromLocalFile(playback).toString()},
-                     {"preview", QFileInfo::exists(poster) ? QUrl::fromLocalFile(poster).toString() : QString{}},
-                     {"name", QFileInfo(path).completeBaseName()},
-                     {"category", bundled ? QStringLiteral("Bundled") : QFileInfo(path).dir().dirName()},
-                     {"type", video ? "video" : "image"},
-                     {"bundled", bundled},
-                     {"current", path == current}};
+  const auto poster = video ? wallpaperPoster(path) : path;
+  const auto playback = video ? wallpaperPlaybackPath(path) : path;
+  std::error_code error;
+  return {{"path", path.string()},
+          {"url", fileUrl(playback)},
+          {"preview", std::filesystem::is_regular_file(poster, error)
+                          ? fileUrl(poster)
+                          : std::string{}},
+          {"name", path.stem().string()},
+          {"category", bundled ? "Bundled" : path.parent_path().filename().string()},
+          {"type", video ? "video" : "image"},
+          {"bundled", bundled},
+          {"current", path == current}};
+}
+
+std::string pathSortKey(const std::filesystem::path &path) {
+  auto key = path.string();
+  std::transform(key.begin(), key.end(), key.begin(), [](unsigned char value) {
+    return static_cast<char>(std::tolower(value));
+  });
+  return key;
 }
 } // namespace
 
-bool wallpaperIsVideo(const QString &path) {
-  return QStringList{"mp4", "webm", "mkv", "mov", "m4v"}.contains(QFileInfo(path).suffix().toLower());
+bool wallpaperIsVideo(const std::filesystem::path &path) {
+  static const std::vector<std::string> extensions{
+      ".mp4", ".webm", ".mkv", ".mov", ".m4v"};
+  auto extension = path.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char value) {
+                   return static_cast<char>(std::tolower(value));
+                 });
+  return std::find(extensions.begin(), extensions.end(), extension) !=
+         extensions.end();
 }
 
-QString wallpaperImageUrl() {
-  QSettings settings;
-  const QString path = activeWallpaperPath(settings);
-  return path.isEmpty() ? QString{} : QUrl::fromLocalFile(path).toString();
+std::filesystem::path wallpaperImagePath() {
+  return activeWallpaperPath(wallpaperSettings());
 }
 
-QJsonArray wallpaperLibrarySnapshot() {
-  QSettings settings;
-  const QString current = activeWallpaperPath(settings);
-  const QString bundled = bundledWallpaperPath();
-  QStringList history = wallpaperHistory(settings);
+Json wallpaperLibrarySnapshot() {
+  auto settings = wallpaperSettings();
+  const auto current = activeWallpaperPath(settings);
+  const auto bundled = bundledWallpaperPath();
+  PathList history;
+  for (const auto &entry : settingPathList(settings, "history")) {
+    const auto normalized = canonicalExistingFile(entry);
+    if (!normalized.empty() &&
+        std::find(history.begin(), history.end(), normalized) == history.end())
+      history.push_back(normalized);
+    if (history.size() >= kWallpaperHistoryLimit)
+      break;
+  }
+  if (history != settingPathList(settings, "history")) {
+    std::string error;
+    if (saveWallpaperSettings({{"history", toJson(history)}}, &error))
+      settings["history"] = toJson(history);
+  }
 
-  QJsonArray result;
-  if (!bundled.isEmpty())
-    result.append(wallpaperEntry(bundled, current, true));
-
-  if (!current.isEmpty() && current != bundled)
-    result.append(wallpaperEntry(current, current, false));
-
+  Json result = Json::array();
+  if (!bundled.empty())
+    result.push_back(wallpaperEntry(bundled, current, true));
+  if (!current.empty() && current != bundled)
+    result.push_back(wallpaperEntry(current, current, false));
   for (const auto &path : history) {
-    if (path == bundled || path == current)
-      continue;
-    result.append(wallpaperEntry(path, current, false));
+    if (path != bundled && path != current)
+      result.push_back(wallpaperEntry(path, current, false));
   }
-  // Favorites remain reachable after switching libraries or rotating history.
-  // Ignore stale paths without ever making the shell open arbitrary file types.
-  const QStringList favorites =
-      settings.value("appearance/wallpaperFavorites").toStringList();
-  int favoriteCount = 0;
-  for (const auto &entry : favorites) {
-    if (++favoriteCount > kWallpaperFavoriteLimit) break;
-    const QString path = canonicalExistingFile(entry);
-    const auto suffix = QFileInfo(path).suffix().toLower();
-    const bool supported = wallpaperIsVideo(path) ||
-        QStringList{"png", "jpg", "jpeg", "webp", "gif", "bmp"}.contains(suffix);
-    if (path.isEmpty() || !supported || path == current || path == bundled ||
-        history.contains(path))
+
+  const auto favorites = settingPathList(settings, "favorites");
+  for (std::size_t index = 0; index < favorites.size() &&
+                               index < kWallpaperFavoriteLimit;
+       ++index) {
+    const auto path = canonicalExistingFile(favorites[index]);
+    if (path.empty() || !supportedWallpaper(path) || path == current ||
+        path == bundled ||
+        std::find(history.begin(), history.end(), path) != history.end())
       continue;
-    result.append(wallpaperEntry(path, current, false));
+    result.push_back(wallpaperEntry(path, current, false));
   }
-  // Bound discovery and cache it between shell polls. Categories are folders
-  // one level below the user-selected library; symlinks are not traversed.
-  static QString cachedDirectory;
-  static QStringList library;
-  static QString cachedRevision;
+
+  static std::filesystem::path cachedDirectory;
+  static PathList library;
+  static std::string cachedRevision;
   static bool initialized = false;
-  const QString libraryRevision = settings.value("appearance/wallpaperLibraryRefresh").toString();
-  const auto directory = desktopPreferences().value("wallpaperDirectory").toString();
+  const auto directory = std::filesystem::path(
+      desktopPreferences().value("wallpaperDirectory", std::string{}));
+  const auto libraryRevision = settingString(settings, "libraryRefresh");
   if (!initialized || directory != cachedDirectory ||
       cachedRevision != libraryRevision) {
     initialized = true;
     cachedRevision = libraryRevision;
     cachedDirectory = directory;
     library.clear();
-    const auto addDirectory = [](const QString &folder) {
-      if (!QDir::isAbsolutePath(folder) || !QFileInfo(folder).isDir()) return;
-      QDirIterator entries(folder, QDir::Files | QDir::Readable | QDir::NoSymLinks);
-      int inspected = 0;
-      while (entries.hasNext() && library.size() < 512 && ++inspected <= 2048) {
-        const auto entry = entries.next();
-        const auto suffix = QFileInfo(entry).suffix().toLower();
-        if (wallpaperIsVideo(entry) || QStringList{"png", "jpg", "jpeg", "webp", "gif", "bmp"}.contains(suffix))
-          library.append(QFileInfo(entry).canonicalFilePath());
+    const auto addDirectory = [](const std::filesystem::path &folder) {
+      std::error_code error;
+      if (!folder.is_absolute() ||
+          !std::filesystem::is_directory(folder, error))
+        return;
+      std::filesystem::directory_iterator entries(
+          folder, std::filesystem::directory_options::skip_permission_denied,
+          error);
+      std::size_t inspected = 0;
+      for (const auto &entry : entries) {
+        if (library.size() >= 512 || ++inspected > 2048)
+          break;
+        const auto status = entry.symlink_status(error);
+        if (error || std::filesystem::is_symlink(status) ||
+            !std::filesystem::is_regular_file(status) ||
+            ::access(entry.path().c_str(), R_OK) != 0 ||
+            !supportedWallpaper(entry.path()))
+          continue;
+        const auto canonical = canonicalExistingFile(entry.path());
+        if (!canonical.empty())
+          library.push_back(canonical);
       }
     };
+
     addDirectory(directory);
-    if (QDir::isAbsolutePath(directory) && QFileInfo(directory).isDir()) {
-      QDirIterator categories(directory, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
-      int count = 0;
-      while (categories.hasNext() && library.size() < 512 && ++count <= 64)
-        addDirectory(categories.next());
+    std::error_code error;
+    if (directory.is_absolute() &&
+        std::filesystem::is_directory(directory, error)) {
+      std::filesystem::directory_iterator categories(
+          directory, std::filesystem::directory_options::skip_permission_denied,
+          error);
+      std::size_t count = 0;
+      for (const auto &entry : categories) {
+        if (library.size() >= 512 || ++count > 64)
+          break;
+        const auto status = entry.symlink_status(error);
+        if (!error && std::filesystem::is_directory(status) &&
+            !std::filesystem::is_symlink(status))
+          addDirectory(entry.path());
+      }
     }
-    library.sort(Qt::CaseInsensitive);
+    std::sort(library.begin(), library.end(),
+              [](const auto &left, const auto &right) {
+                return pathSortKey(left) < pathSortKey(right);
+              });
   }
+
   for (const auto &path : library) {
-    if (path != bundled && path != current && !history.contains(path) && !favorites.contains(path))
-      result.append(wallpaperEntry(path, current, false));
+    if (path != bundled && path != current &&
+        std::find(history.begin(), history.end(), path) == history.end() &&
+        std::find(favorites.begin(), favorites.end(), path) == favorites.end())
+      result.push_back(wallpaperEntry(path, current, false));
   }
   return result;
 }
 
-QJsonObject wallpaperSnapshot() {
-  QSettings settings;
+Json wallpaperSnapshot() {
+  const auto settings = wallpaperSettings();
   const auto path = activeWallpaperPath(settings);
   auto result = wallpaperMediaStatus();
-  result["current"] = wallpaperEntry(path, path, path == bundledWallpaperPath());
+  result["current"] =
+      wallpaperEntry(path, path, path == bundledWallpaperPath());
   auto library = wallpaperLibrarySnapshot();
-  const QStringList favorites = settings.value("appearance/wallpaperFavorites").toStringList();
-  for (qsizetype i = 0; i < library.size(); ++i) {
-    auto entry = library[i].toObject();
-    entry["favorite"] = favorites.contains(entry.value("path").toString());
-    library[i] = entry;
-  }
-  result["library"] = library;
-  const QString directory = desktopPreferences().value("wallpaperDirectory").toString();
-  const QFileInfo info(directory);
-  result["directory"] = directory;
-  result["resolvedDirectory"] = info.exists() ? info.canonicalFilePath() : QDir::cleanPath(directory);
-  result["directoryExists"] = info.isDir();
-  result["directoryUrl"] = QUrl::fromLocalFile(directory).toString();
+  const auto favorites = settingPathList(settings, "favorites");
+  for (auto &entry : library)
+    entry["favorite"] =
+        std::find(favorites.begin(), favorites.end(),
+                  std::filesystem::path(entry.value("path", std::string{}))) !=
+        favorites.end();
+  result["library"] = std::move(library);
+
+  const auto directory = std::filesystem::path(
+      desktopPreferences().value("wallpaperDirectory", std::string{}));
+  std::error_code error;
+  const bool exists = std::filesystem::exists(directory, error);
+  result["directory"] = directory.string();
+  result["resolvedDirectory"] =
+      exists ? std::filesystem::canonical(directory, error).string()
+             : directory.lexically_normal().string();
+  result["directoryExists"] =
+      !error && std::filesystem::is_directory(directory, error);
+  result["directoryUrl"] = fileUrl(directory);
   return result;
 }
 
-bool refreshWallpaperLibrary(QString *error) {
-  QSettings settings;
-  settings.setValue("appearance/wallpaperLibraryRefresh", QUuid::createUuid().toString());
-  settings.sync();
-  if (settings.status() != QSettings::NoError) {
-    if (error) *error = "Could not refresh the wallpaper library.";
-    return false;
-  }
-  return true;
+bool refreshWallpaperLibrary(std::string *error) {
+  ensureLegacyDesktopSettingsImported();
+  gchar *uuid = g_uuid_string_random();
+  const bool saved = saveWallpaperSettings({{"libraryRefresh", uuid}}, error);
+  g_free(uuid);
+  return saved;
 }
 
-bool createWallpaperDirectory(QString *error) {
-  const QString directory = desktopPreferences().value("wallpaperDirectory").toString();
-  if (!QDir::isAbsolutePath(directory) || !QDir().mkpath(directory)) {
-    if (error) *error = "Could not create the wallpaper library directory.";
+bool createWallpaperDirectory(std::string *error) {
+  const auto directory = std::filesystem::path(
+      desktopPreferences().value("wallpaperDirectory", std::string{}));
+  std::error_code filesystemError;
+  if (!directory.is_absolute()) {
+    if (error)
+      *error = "Could not create the wallpaper library directory.";
+    return false;
+  }
+  std::filesystem::create_directories(directory, filesystemError);
+  if (filesystemError) {
+    if (error)
+      *error = "Could not create the wallpaper library directory.";
     return false;
   }
   return refreshWallpaperLibrary(error);
 }
 
-bool setWallpaperFavorite(const QString &path, bool favorite, QString *error) {
-  const QString canonical = canonicalExistingFile(path);
-  if (canonical.isEmpty() || (!wallpaperIsVideo(canonical) &&
-      !QImageReader(canonical).canRead())) {
-    if (error) *error = "The wallpaper is no longer readable.";
+bool setWallpaperFavorite(const std::filesystem::path &path, bool favorite,
+                          std::string *error) {
+  const auto canonical = canonicalExistingFile(path);
+  if (canonical.empty() ||
+      (!wallpaperIsVideo(canonical) && !readableImage(canonical))) {
+    if (error)
+      *error = "The wallpaper is no longer readable.";
     return false;
   }
-  QSettings settings;
-  QStringList favorites = settings.value("appearance/wallpaperFavorites").toStringList();
-  favorites.removeDuplicates();
-  favorites.removeAll(canonical);
-  if (favorite) favorites.prepend(canonical);
-  while (favorites.size() > kWallpaperFavoriteLimit) favorites.removeLast();
-  settings.setValue("appearance/wallpaperFavorites", favorites);
-  settings.sync();
-  if (settings.status() != QSettings::NoError) {
-    if (error) *error = "Could not save wallpaper favorites.";
+  auto settings = wallpaperSettings();
+  auto favorites = settingPathList(settings, "favorites");
+  PathList uniqueFavorites;
+  for (const auto &entry : favorites)
+    if (std::find(uniqueFavorites.begin(), uniqueFavorites.end(), entry) ==
+        uniqueFavorites.end())
+      uniqueFavorites.push_back(entry);
+  favorites = std::move(uniqueFavorites);
+  favorites.erase(std::remove(favorites.begin(), favorites.end(), canonical),
+                  favorites.end());
+  if (favorite)
+    favorites.insert(favorites.begin(), canonical);
+  if (favorites.size() > kWallpaperFavoriteLimit)
+    favorites.resize(kWallpaperFavoriteLimit);
+  if (!saveWallpaperSettings({{"favorites", toJson(favorites)}}, error))
     return false;
-  }
   return true;
 }
 
-bool selectRandomWallpaper(QString *error) {
+bool selectRandomWallpaper(std::string *error) {
   auto candidates = wallpaperLibrarySnapshot();
-  for (qsizetype index = candidates.size(); index-- > 0;)
-    if (candidates[index].toObject().value("current").toBool()) candidates.removeAt(index);
-  if (candidates.isEmpty()) {
-    if (error) *error = "Add another image or video to the wallpaper library first.";
-    return false;
-  }
-  const auto index = QRandomGenerator::global()->bounded(int(candidates.size()));
-  return setWallpaperImage(candidates[index].toObject().value("path").toString(), error);
-}
-
-quint64 wallpaperRevision() {
-  return QSettings().value("appearance/wallpaperRevision", 0).toULongLong();
-}
-
-bool setWallpaperImage(const QString &path, QString *error) {
-  const QFileInfo file(path);
-  QImageReader reader(file.canonicalFilePath());
-  const auto size = reader.size();
-  const bool video = wallpaperIsVideo(path);
-  const bool validVideo = video && file.size() <= qint64(2) * 1024 * 1024 * 1024 &&
-      QMimeDatabase().mimeTypeForFile(file, QMimeDatabase::MatchContent).name().startsWith("video/");
-  if (!file.isFile() || !file.isReadable() || (video ? !validVideo : (file.size() > 64 * 1024 * 1024 ||
-      !size.isValid() ||
-      static_cast<qint64>(size.width()) * size.height() > 32 * 1024 * 1024 ||
-      !reader.canRead()))) {
+  candidates.erase(
+      std::remove_if(candidates.begin(), candidates.end(),
+                     [](const Json &entry) { return entry.value("current", false); }),
+      candidates.end());
+  if (candidates.empty()) {
     if (error)
-      *error = "Choose an image below 64 MiB / 32 megapixels or a local video below 2 GiB.";
+      *error = "Add another image or video to the wallpaper library first.";
+    return false;
+  }
+  const auto index = static_cast<std::size_t>(g_random_int_range(
+      0, static_cast<gint>(candidates.size())));
+  return setWallpaperImage(candidates[index].value("path", std::string{}),
+                           error);
+}
+
+std::uint64_t wallpaperRevision() {
+  return wallpaperSettings().value("revision", std::uint64_t{0});
+}
+
+bool setWallpaperImage(const std::filesystem::path &path, std::string *error) {
+  const auto canonicalPath = canonicalExistingFile(path);
+  std::error_code filesystemError;
+  const auto fileSize = std::filesystem::file_size(canonicalPath,
+                                                   filesystemError);
+  const bool video = wallpaperIsVideo(canonicalPath);
+  bool validImage = false;
+  if (!video && !filesystemError && fileSize <= 64 * 1024 * 1024) {
+    const auto size = imageSize(canonicalPath);
+    validImage = size && size->first > 0 && size->second > 0 &&
+                 size->first * size->second <= 32 * 1024 * 1024;
+  }
+  const bool validVideo =
+      video && !filesystemError &&
+      fileSize <= 2ULL * 1024 * 1024 * 1024 &&
+      isVideoContent(canonicalPath);
+  if (canonicalPath.empty() || filesystemError ||
+      (video ? !validVideo : !validImage)) {
+    if (error)
+      *error = "Choose an image below 64 MiB / 32 megapixels or a local video "
+               "below 2 GiB.";
     return false;
   }
 
-  const QString canonicalPath = file.canonicalFilePath();
-  QSettings settings;
-  const QString previous = activeWallpaperPath(settings);
-  if (!previous.isEmpty() && previous != canonicalPath)
+  auto settings = wallpaperSettings();
+  const auto previous = activeWallpaperPath(settings);
+  if (!previous.empty() && previous != canonicalPath)
     rememberWallpaper(settings, previous);
-
-  settings.setValue("appearance/wallpaperImage", canonicalPath);
-  settings.setValue("appearance/wallpaperMode", "image");
+  settings["image"] = canonicalPath.string();
+  settings["mode"] = "image";
   rememberWallpaper(settings, canonicalPath);
   bumpWallpaperRevision(settings);
-  settings.sync();
-  if (settings.status() != QSettings::NoError) {
-    if (error) *error = "Could not save the wallpaper selection.";
+  if (!saveWallpaperSettings({{"image", settings["image"]},
+                              {"mode", settings["mode"]},
+                              {"history", settings["history"]},
+                              {"revision", settings["revision"]}},
+                             error)) {
+    if (error)
+      *error = "Could not save the wallpaper selection: " + *error;
     return false;
   }
-  refreshWallpaperPalette(canonicalPath, video);
   return true;
 }
 
-void resetWallpaperImage() {
-  QSettings settings;
-  const QString previous = activeWallpaperPath(settings);
-  const QString bundled = bundledWallpaperPath();
-  if (!previous.isEmpty() && previous != bundled)
+bool resetWallpaperImage(std::string *error) {
+  auto settings = wallpaperSettings();
+  const auto previous = activeWallpaperPath(settings);
+  const auto bundled = bundledWallpaperPath();
+  if (!previous.empty() && previous != bundled)
     rememberWallpaper(settings, previous);
-  settings.remove("appearance/wallpaperImage");
-  settings.setValue("appearance/wallpaperMode", "image");
+  settings["image"] = "";
+  settings["mode"] = "image";
   bumpWallpaperRevision(settings);
-  settings.sync();
-  refreshWallpaperPalette(bundled, false);
+  return saveWallpaperSettings({{"image", settings["image"]},
+                                {"mode", settings["mode"]},
+                                {"history", settings["history"]},
+                                {"revision", settings["revision"]}},
+                               error);
 }
 } // namespace LunaDash

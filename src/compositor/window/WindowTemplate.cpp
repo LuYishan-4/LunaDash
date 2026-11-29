@@ -1,147 +1,98 @@
 #include "compositor/window/WindowTemplate.hpp"
-#include "compositor/layout/FreeformLayout.hpp"
-#include "compositor/tiling/TilingLayout.hpp"
 
-#include <QJsonArray>
 #include "core/settings/SettingsSchema.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <deque>
+#include <mutex>
 
 namespace LunaDash {
 namespace {
-std::unique_ptr<WindowLayout> createTilingLayout() {
-  return std::make_unique<TilingLayout>();
-}
-std::unique_ptr<WindowLayout> createFreeformLayout() {
-  return std::make_unique<FreeformLayout>();
+
+struct WindowTemplateRegistry {
+  // A deque keeps references stable: the compositor holds the active template.
+  std::deque<WindowTemplate> templates;
+  const WindowTemplate *defaultTemplate = nullptr;
+};
+
+WindowTemplateRegistry &registryStorage() {
+  static WindowTemplateRegistry storage;
+  return storage;
 }
 
-QJsonObject defaults(const QJsonObject &schema) {
-  QJsonObject result;
-  for (auto it = schema.begin(); it != schema.end(); ++it)
-    result[it.key()] = it.value().toObject().value("default");
-  return result;
+// Lookups see the built-in templates even before anything else registered.
+WindowTemplateRegistry &registry() {
+  static std::once_flag builtins;
+  std::call_once(builtins, [] { registerBuiltinWindowTemplates(); });
+  return registryStorage();
 }
 
-QJsonObject defaultWindowAnimation() {
-  return {{"duration", -1},
-          {"enterOffset", 8},
-          {"focusOpacity", 0.88},
-          {"exitScale", 0.96},
-          {"easing", "outCubic"}};
+} // namespace
+
+bool registerWindowTemplate(WindowTemplate windowTemplate, bool makeDefault,
+                            std::string *error) {
+  auto &storage = registryStorage();
+  if (windowTemplate.key.empty() || !windowTemplate.createLayout) {
+    if (error)
+      *error = "A window template needs a key and a layout factory.";
+    return false;
+  }
+  if (std::any_of(storage.templates.begin(), storage.templates.end(),
+                  [&windowTemplate](const WindowTemplate &existing) {
+                    return existing.key == windowTemplate.key;
+                  })) {
+    if (error)
+      *error = "Window template " + windowTemplate.key + " is already registered.";
+    return false;
+  }
+  storage.templates.push_back(std::move(windowTemplate));
+  if (makeDefault && !storage.defaultTemplate)
+    storage.defaultTemplate = &storage.templates.back();
+  return true;
 }
 
-QJsonObject numberParameter(int minimum, int maximum, int value = 0) {
+std::vector<WindowTemplate> windowTemplates() {
+  const auto &storage = registry();
+  return {storage.templates.begin(), storage.templates.end()};
+}
+
+const WindowTemplate &defaultWindowTemplate() {
+  const auto &storage = registry();
+  if (storage.defaultTemplate)
+    return *storage.defaultTemplate;
+  if (!storage.templates.empty())
+    return storage.templates.front();
+  static const WindowTemplate empty;
+  return empty;
+}
+
+const WindowTemplate &windowTemplateForKey(std::string_view key) {
+  for (const auto &candidate : registry().templates)
+    if (candidate.key == key)
+      return candidate;
+  return defaultWindowTemplate();
+}
+
+Json windowLayoutIntegerParameter(int minimum, int maximum, int value) {
   return {{"type", "integer"}, {"minimum", minimum}, {"maximum", maximum},
           {"default", value}};
 }
-QJsonObject action(const QString &label, QJsonObject parameters, bool area = false,
-                   bool cardinal = false) {
-  QJsonArray required;
+
+Json windowLayoutAction(const std::string &label, Json parameters,
+                        bool requiresArea, bool cardinalDirection) {
+  Json required = Json::array();
   for (auto it = parameters.begin(); it != parameters.end(); ++it)
-    required.append(it.key());
+    required.push_back(it.key());
   return {{"label", label}, {"parameters", parameters}, {"required", required},
-          {"requiresArea", area}, {"cardinalDirection", cardinal}};
-}
-QJsonObject commonActions() {
-  const auto window = numberParameter(1, 2147483647, 1);
-  const auto workspace = numberParameter(0, 2147483647);
-  const auto delta = numberParameter(-32768, 32768);
-  const auto size = numberParameter(1, 32768, 1);
-  auto direction = numberParameter(-1, 1, 1);
-  direction["enum"] = QJsonArray{-1, 1};
-  return {
-      {"focus-direction", action("Directional focus", {{"workspace", workspace},
-          {"dx", numberParameter(-1, 1)}, {"dy", numberParameter(-1, 1)}}, false, true)},
-      {"swap", action("Swap windows", {{"window", window}, {"target", window}})},
-      {"reorder", action("Reorder window", {{"window", window}, {"direction", direction}})},
-      {"resize-width", action("Resize width", {{"window", window}, {"width", size}})},
-      {"resize-height", action("Resize height", {{"window", window}, {"height", size}})},
-      {"move-by", action("Move window", {{"window", window}, {"dx", delta}, {"dy", delta}}, true)},
-      {"center", action("Center window", {{"window", window}}, true)}};
-}
-QJsonObject tilingActions() {
-  auto actions = commonActions();
-  const auto window = numberParameter(1, 2147483647, 1);
-  actions["group-direction"] = action("Group in direction",
-      {{"window", window}, {"workspace", numberParameter(0, 2147483647)},
-       {"dx", numberParameter(-1, 1)}, {"dy", numberParameter(-1, 1)}}, false, true);
-  actions["group-with"] = action("Group with window", {{"window", window}, {"target", window}});
-  actions["expel"] = action("Expel from group", {{"window", window}});
-  actions["insert-beside"] = action("Insert beside window", {{"window", window}, {"target", window},
-      {"after", QJsonObject{{"type", "boolean"}, {"default", true}}}});
-  return actions;
+          {"requiresArea", requiresArea}, {"cardinalDirection", cardinalDirection}};
 }
 
-const WindowTemplate &tilingTemplate() {
-  static const QJsonObject schema{
-      {"gap", QJsonObject{{"type", "integer"},
-                           {"default", 12},
-                           {"minimum", 0},
-                           {"maximum", 64},
-                           {"label", "Window gaps"}}},
-      {"defaultWidth", QJsonObject{{"type", "integer"},
-                                    {"default", 1120},
-                                    {"minimum", 240},
-                                    {"maximum", 2400},
-                                    {"label", "Default window width"}}},
-      {"minimumTileWidth", QJsonObject{{"type", "integer"},
-                                        {"default", 320},
-                                        {"minimum", 1},
-                                        {"maximum", 1200},
-                                        {"label", "Preferred minimum tile width"},
-                                        {"description", "Use a larger tile when a new split would be too narrow. Crowded outputs may use smaller tiles."}}},
-      {"minimumTileHeight", QJsonObject{{"type", "integer"},
-                                         {"default", 300},
-                                         {"minimum", 1},
-                                         {"maximum", 900},
-                                         {"label", "Preferred minimum tile height"},
-                                         {"description", "Use a larger tile when a new split would be too short. Crowded outputs may use smaller tiles."}}},
-      {"splitTarget", QJsonObject{{"type", "string"},
-                                   {"default", "focused"},
-                                   {"enum", QJsonArray{"focused", "largest"}},
-                                   {"label", "Split new windows into"},
-                                   {"description", "Focused divides the active tile and alternates split direction. Largest divides the largest tile."},
-                                   {"control", "select"}}},
-      {"firstWindowSide", QJsonObject{{"type", "string"},
-                                       {"default", "right"},
-                                       {"enum", QJsonArray{"right", "left"}},
-                                       {"label", "First window side"},
-                                       {"description", "Keep the first window on this side when a second window opens. Changes apply to future splits."},
-                                       {"control", "select"}}}};
-  static const auto actions = tilingActions();
-  static const WindowTemplate value{
-      "tiling", &createTilingLayout, false, false, true, schema,
-      defaults(schema), actions, defaultWindowAnimation()};
-  return value;
-}
-
-const WindowTemplate &stackingTemplate() {
-  static const QJsonObject schema{
-      {"defaultWidth", QJsonObject{{"type", "integer"},
-                                    {"default", 900},
-                                    {"minimum", 240},
-                                    {"maximum", 2400},
-                                    {"label", "Default window width"}}},
-      {"defaultHeight", QJsonObject{{"type", "integer"},
-                                     {"default", 600},
-                                     {"minimum", 160},
-                                     {"maximum", 1600},
-                                     {"label", "Default window height"}}}};
-  static const auto actions = commonActions();
-  static const WindowTemplate value{
-      "stacking", &createFreeformLayout, true, true, false, schema,
-      defaults(schema), actions, defaultWindowAnimation()};
-  return value;
-}
-} // namespace
-
-QList<WindowTemplate> windowTemplates() {
-  return {tilingTemplate(), stackingTemplate()};
-}
-
-const WindowTemplate &windowTemplateForKey(const QString &key) {
-  if (key == "stacking")
-    return stackingTemplate();
-  return tilingTemplate();
+Json windowTemplateDefaults(const Json &schema) {
+  Json result = Json::object();
+  for (auto it = schema.begin(); it != schema.end(); ++it)
+    result[it.key()] = jsonValue(it.value(), "default");
+  return result;
 }
 
 std::unique_ptr<WindowLayout>
@@ -150,46 +101,46 @@ createWindowLayout(const WindowTemplate &windowTemplate) {
 }
 
 bool validateWindowLayoutSettings(const WindowTemplate &windowTemplate,
-                                  const QJsonObject &settings,
-                                  QString *error) {
+                                  const Json &settings,
+                                  std::string *error) {
   return Settings::validateSchema(windowTemplate.layoutSettingsSchema, error) &&
          Settings::validateValues(windowTemplate.layoutSettingsSchema, settings, error);
 }
 
 bool windowTemplateSupportsAction(const WindowTemplate &windowTemplate,
-                                  const QString &actionId) {
+                                  const std::string &actionId) {
   return windowTemplate.layoutActions.contains(actionId);
 }
 
 bool performWindowLayoutAction(WindowLayout &layout,
                                const WindowTemplate &windowTemplate,
-                               const QString &actionId,
-                               const QJsonObject &payload) {
+                               const std::string &actionId,
+                               const Json &payload) {
   if (!windowTemplateSupportsAction(windowTemplate, actionId))
     return false;
-  const auto descriptor = windowTemplate.layoutActions.value(actionId).toObject();
-  const auto schema = descriptor.value("parameters").toObject();
+  const auto descriptor = jsonObject(windowTemplate.layoutActions, actionId);
+  const auto schema = jsonObject(descriptor, "parameters");
   auto parameters = payload;
-  if (descriptor.value("requiresArea").toBool()) {
-    const auto area = parameters.take("area");
-    if (!area.isObject()) return false;
-    const QJsonObject rectangleSchema{
-        {"x", numberParameter(-32768, 32768)}, {"y", numberParameter(-32768, 32768)},
-        {"width", numberParameter(1, 32768, 1)}, {"height", numberParameter(1, 32768, 1)}};
-    if (area.toObject().size() != 4 ||
-        !Settings::validateValues(rectangleSchema, area.toObject())) return false;
+  if (jsonBool(descriptor, "requiresArea")) {
+    const auto area = jsonTake(parameters, "area");
+    if (!area.is_object()) return false;
+    const Json rectangleSchema{
+        {"x", windowLayoutIntegerParameter(-32768, 32768)}, {"y", windowLayoutIntegerParameter(-32768, 32768)},
+        {"width", windowLayoutIntegerParameter(1, 32768, 1)}, {"height", windowLayoutIntegerParameter(1, 32768, 1)}};
+    if (area.size() != 4 ||
+        !Settings::validateValues(rectangleSchema, area)) return false;
   }
-  for (const auto &key : descriptor.value("required").toArray())
-    if (!parameters.contains(key.toString())) return false;
+  for (const auto &key : jsonArray(descriptor, "required"))
+    if (!jsonContains(parameters, jsonAsString(key))) return false;
   if (!Settings::validateSchema(schema) || !Settings::validateValues(schema, parameters))
     return false;
-  if (descriptor.value("cardinalDirection").toBool()) {
-    if (qAbs(parameters.value("dx").toInt()) + qAbs(parameters.value("dy").toInt()) != 1)
+  if (jsonBool(descriptor, "cardinalDirection")) {
+    if (std::abs(jsonInt(parameters, "dx")) + std::abs(jsonInt(parameters, "dy")) != 1)
       return false;
     // Grouping must not move focus in a different workspace supplied by IPC.
     if (parameters.contains("window")) {
-      const auto inventory = layout.snapshot(parameters.value("workspace").toInteger()).columns;
-      const auto id = parameters.value("window").toInteger();
+      const auto inventory = layout.snapshot(jsonInteger(parameters, "workspace")).columns;
+      const auto id = jsonInteger(parameters, "window");
       if (std::none_of(inventory.cbegin(), inventory.cend(), [id](const auto &entry) {
             return entry.window == static_cast<LayoutWindowId>(id) && !entry.minimized;
           })) return false;

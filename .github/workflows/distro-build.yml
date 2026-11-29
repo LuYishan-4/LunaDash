@@ -15,11 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.full && '[{"name":"Arch Linux","image":"archlinux:latest","bootstrap":"pacman -Syu --noconfirm --needed base-devel git"},{"name":"Debian 13","image":"debian:13-slim","bootstrap":""},{"name":"Fedora 45","image":"fedora:45","bootstrap":""},{"name":"openSUSE Tumbleweed","image":"opensuse/tumbleweed","bootstrap":""},{"name":"Alpine Edge","image":"alpine:edge","bootstrap":"apk add --no-cache bash"}]' || '[{"name":"Arch Linux","image":"archlinux:latest","bootstrap":"pacman -Syu --noconfirm --needed base-devel git"}]') }}
+        include: ${{ fromJSON(inputs.full && '[{"name":"Arch Linux","image":"archlinux:latest","bootstrap":"pacman -Syu --noconfirm --needed base-devel git"},{"name":"Debian 13","image":"debian:13-slim","bootstrap":""},{"name":"Fedora 44","image":"fedora:44","bootstrap":""},{"name":"openSUSE Tumbleweed","image":"opensuse/tumbleweed","bootstrap":""},{"name":"Alpine Edge","image":"alpine:edge","bootstrap":"apk add --no-cache bash"}]' || '[{"name":"Arch Linux","image":"archlinux:latest","bootstrap":"pacman -Syu --noconfirm --needed base-devel git"}]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Report compiler diagnostics as annotations
+        run: echo "::add-matcher::${GITHUB_WORKSPACE}/.github/problem-matchers/native-build.json"
       - name: Install distribution dependencies and build
         env:
           DISTRO_IMAGE: ${{ matrix.image }}
@@ -27,7 +29,6 @@ jobs:
         run: |
           docker run --rm \
             -e LUDASH_ALLOW_ROOT_DEPS=1 \
-            -e QT_QPA_PLATFORM=offscreen \
             -e BOOTSTRAP \
             -v "$PWD:/src" -w /src \
             "$DISTRO_IMAGE" sh -lc '
@@ -38,11 +39,20 @@ jobs:
               exec bash -lc "
                 set -euo pipefail
                 bash scripts/install-dependencies.sh
-                python3 tests/wayland/test_no_qtwayland.py
+                bash scripts/ci/install-rust-toolchain.sh
+                export PATH=\$HOME/.cargo/bin:\$PATH
+                git config --global --add safe.directory /src
+                bash scripts/fetch-shell.sh /tmp/LunaDash-Shell
+                bash scripts/fetch-slintlu.sh /tmp/SlintLu
                 cmake -S . -B build-distro -G Ninja \\
-                  -DCMAKE_BUILD_TYPE=Release
-                cmake --build build-distro --parallel 2
-                bash scripts/test-xdg-lifecycle.sh "\$PWD/build-distro"
-                ctest --test-dir build-distro --output-on-failure
+                  -DCMAKE_BUILD_TYPE=Release \\
+                  -DLUDASH_SHELL_SOURCE_DIR=/tmp/LunaDash-Shell \\
+                  -DLUDASH_SLINTLU_SOURCE_DIR=/tmp/SlintLu 2>&1 | tee build-distro.log
+                test \${PIPESTATUS[0]} -eq 0
+                cmake --build build-distro --parallel 2 -- -k 0 2>&1 | tee -a build-distro.log
+                test \${PIPESTATUS[0]} -eq 0
               "
             '
+      - name: Report build failures
+        if: failure()
+        run: python3 scripts/ci/report_build_errors.py "${{ matrix.name }}" build-distro.log

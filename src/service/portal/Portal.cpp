@@ -1,54 +1,102 @@
 #include "service/portal/Portal.hpp"
-#include "config/localization/Localization.hpp"
-#include "service/portal/FileChooserPortal.hpp"
+
 #include "service/portal/SettingsPortal.hpp"
-#include <QApplication>
-#include <QDBusConnection>
-#include <QDBusError>
-#include <QDBusMetaType>
-#include <QDebug>
 
 namespace LunaDash {
-int Portal::run(int argc, char **argv) {
-  QApplication app(argc, argv);
-  QApplication::setStyle("Fusion");
-  app.setQuitOnLastWindowClosed(false);
-  app.setApplicationName(QStringLiteral("LunaDash"));
-  app.setOrganizationName(QStringLiteral("LunaDash"));
-  LunaDash::initializeLocalization(app);
+namespace {
 
-  // Register before constructing adaptors or exporting introspection data.
-  // Qt must not omit a slot/signal on the first connection and only discover
-  // its argument type after a caller has already sent a request.
-  qDBusRegisterMetaType<QDBusObjectPath>();
-  qDBusRegisterMetaType<QDBusVariant>();
-  qDBusRegisterMetaType<PortalSettingsMap>();
-  auto bus = QDBusConnection::sessionBus();
-  if (!bus.isConnected()) {
-    qCritical() << "LunaDash portal: session bus unavailable:" << bus.lastError();
+constexpr char kPortalService[] =
+    "org.freedesktop.impl.portal.desktop.lunadash";
+constexpr char kPortalXml[] = R"xml(
+<node>
+  <interface name="org.freedesktop.impl.portal.Settings">
+    <method name="Read">
+      <arg name="namespace" type="s" direction="in"/>
+      <arg name="key" type="s" direction="in"/>
+      <arg name="value" type="v" direction="out"/>
+    </method>
+    <method name="ReadAll">
+      <arg name="namespaces" type="as" direction="in"/>
+      <arg name="values" type="a{sa{sv}}" direction="out"/>
+    </method>
+    <signal name="SettingChanged">
+      <arg name="namespace" type="s"/>
+      <arg name="key" type="s"/>
+      <arg name="value" type="v"/>
+    </signal>
+    <property name="version" type="u" access="read"/>
+  </interface>
+</node>
+)xml";
+
+struct NameState {
+  GMainLoop *loop = nullptr;
+  bool acquired = false;
+};
+
+void nameAcquired(GDBusConnection *, const gchar *, gpointer userData) {
+  auto *state = static_cast<NameState *>(userData);
+  state->acquired = true;
+  g_message("LunaDash portal ready: Settings v2");
+}
+
+void nameLost(GDBusConnection *, const gchar *, gpointer userData) {
+  auto *state = static_cast<NameState *>(userData);
+  if (!state->acquired)
+    g_critical("LunaDash portal could not own its D-Bus service name.");
+  if (state->loop)
+    g_main_loop_quit(state->loop);
+}
+
+} // namespace
+
+int runPortal(int argc, char **argv) {
+  return Portal{}.run(argc, argv);
+}
+
+int Portal::run(int argc, char **argv) {
+  (void)argc;
+  (void)argv;
+  GError *error = nullptr;
+  GDBusConnection *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr,
+                                                &error);
+  if (!connection) {
+    g_critical("LunaDash portal: session bus unavailable: %s",
+               error ? error->message : "unknown error");
+    g_clear_error(&error);
     return 2;
   }
-
-  FileChooserPortal portal;
-  new SettingsPortal(&portal);
-  const QString path = QStringLiteral("/org/freedesktop/portal/desktop");
-  if (!bus.registerObject(path, &portal,
-                          QDBusConnection::ExportAllSlots |
-                              QDBusConnection::ExportAllProperties |
-                              QDBusConnection::ExportAdaptors)) {
-    qCritical() << "LunaDash portal: cannot export interfaces:" << bus.lastError();
+  GDBusNodeInfo *introspection =
+      g_dbus_node_info_new_for_xml(kPortalXml, &error);
+  if (!introspection) {
+    g_critical("LunaDash portal: invalid interface description: %s",
+               error ? error->message : "unknown error");
+    g_clear_error(&error);
+    g_object_unref(connection);
     return 4;
   }
-  // Type=dbus and the frontend treat name acquisition as readiness. Export
-  // the object first, so the first caller cannot observe an empty service.
-  if (!bus.registerService(
-          QStringLiteral("org.freedesktop.impl.portal.desktop.lunadash"))) {
-    qCritical() << "LunaDash portal: cannot own backend name:" << bus.lastError();
-    return 3;
+
+  SettingsPortal settings(connection, introspection);
+  if (!settings.registerObject(&error)) {
+    g_critical("LunaDash portal: cannot export interfaces: %s",
+               error ? error->message : "unknown error");
+    g_clear_error(&error);
+    g_dbus_node_info_unref(introspection);
+    g_object_unref(connection);
+    return 4;
   }
-  qInfo() << "LunaDash portal ready: FileChooser v4, Settings v2, platform"
-          << app.platformName();
-  return app.exec();
+
+  GMainLoop *loop = g_main_loop_new(nullptr, FALSE);
+  NameState state{loop, false};
+  const guint owner = g_bus_own_name_on_connection(
+      connection, kPortalService, G_BUS_NAME_OWNER_FLAGS_NONE, nameAcquired,
+      nameLost, &state, nullptr);
+  g_main_loop_run(loop);
+  g_bus_unown_name(owner);
+  g_main_loop_unref(loop);
+  g_dbus_node_info_unref(introspection);
+  g_object_unref(connection);
+  return 3;
 }
 
 } // namespace LunaDash

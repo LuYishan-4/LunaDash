@@ -17,12 +17,13 @@ Supported package managers:
   emerge        Gentoo Linux
 
 If none of these package managers exists, the script enters generic validation
-mode and accepts an already-provisioned CMake/Ninja/Qt6/Wayland toolchain.
+mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
-not add third-party repositories. Quickshell is checked separately because its
-packaging differs between distributions. Fcitx 5, its Qt integration, and its
-configuration tool are installed automatically on supported distributions.
+not add third-party repositories. LunaDash itself does not use Qt; the Qt Wayland
+plugin is installed so Qt applications such as Dolphin run natively. Fcitx 5 and
+its Qt integration are installed automatically on supported distributions. The
+optional configuration tool is installed where available.
 EOF
 }
 while (($#)); do
@@ -80,10 +81,10 @@ case "$manager" in
             pacman_install+=(--noconfirm)
         fi
         run "${elevate[@]}" "${pacman_install[@]}" \
-            base-devel cmake ninja git python pkgconf \
-            libglvnd mesa wayland wayland-protocols libinput libxkbcommon \
-            systemd glib2 qt6-base qt6-declarative qt6-wayland qt6-translations qt6-multimedia ffmpeg \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil polkit-kde-agent \
+            base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
+            libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
+            systemd glib2 qt6-wayland ffmpeg \
+            shared-mime-info dolphin kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil polkit-kde-agent \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             fcitx5 fcitx5-qt fcitx5-configtool networkmanager network-manager-applet \
             libpulse wireplumber pavucontrol bluez bluez-utils blueman system-config-printer \
@@ -94,9 +95,6 @@ case "$manager" in
             wlroots_package=wlroots
         fi
         run "${elevate[@]}" "${pacman_install[@]}" "$wlroots_package"
-        if ! command -v quickshell >/dev/null 2>&1 && pacman -Si quickshell >/dev/null 2>&1; then
-            run "${elevate[@]}" "${pacman_install[@]}" quickshell
-        fi
         ;;
     apt)
         run "${elevate[@]}" apt-get update
@@ -112,20 +110,20 @@ case "$manager" in
             exit 1
         fi
         run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            build-essential cmake ninja-build git python3 pkg-config \
-            libgl-dev libwayland-dev wayland-protocols libinput-dev \
-            libxkbcommon-dev libudev-dev libglib2.0-dev \
-            "$wlroots_package" qt6-base-dev qt6-declarative-dev qt6-wayland \
-            libqt6opengl6-dev shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            build-essential cmake ninja-build git python3 pkg-config rustc cargo \
+            libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
+            libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev \
+            "$wlroots_package" qt6-wayland \
+            shared-mime-info dolphin kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-frontend-qt6 fcitx5-config-qt
         ;;
     dnf)
         run "${elevate[@]}" dnf install -y \
-            gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config \
-            mesa-libGL-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel \
-            wlroots-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwayland \
+            gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
+            mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            wlroots-devel qt6-qtwayland \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils dbus-daemon fcitx5 fcitx5-qt fcitx5-qt6 fcitx5-configtool
@@ -142,38 +140,40 @@ case "$manager" in
         done
         run "${elevate[@]}" zypper --non-interactive refresh
         run "${elevate[@]}" zypper --non-interactive install \
-            gcc gcc-c++ cmake ninja git python3 pkg-config \
-            Mesa-libGL-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel \
-            wlroots-devel qt6-base-devel qt6-declarative-devel qt6-wayland \
+            gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
+            Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            wlroots-devel qt6-wayland gdk-pixbuf-devel \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt6 fcitx5-configtool
         ;;
     apk)
         run "${elevate[@]}" apk add \
-            build-base cmake ninja git python3 pkgconf mesa-dev \
-            wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev \
-            glib-dev wlroots-dev qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland \
+            build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
+            wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
+            glib-dev wlroots-dev qt6-qtwayland gdk-pixbuf-dev \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5 fcitx5-qt fcitx5-configtool
+            pulseaudio-utils fcitx5 fcitx5-qt
+        # Alpine Edge currently publishes fcitx5-configtool with an unresolved
+        # so:libPlasma.so.7 dependency; the optional GUI is unavailable there.
         ;;
     xbps)
         run "${elevate[@]}" xbps-install -Sy \
-            base-devel cmake ninja git python3 pkg-config MesaLib-devel \
+            base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
-            eudev-libudev-devel glib-devel wlroots-devel qt6-base-devel qt6-declarative-devel \
-            qt6-wayland shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
+            qt6-wayland gdk-pixbuf-devel shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt fcitx5-configtool
         ;;
     emerge)
         run "${elevate[@]}" emerge --noreplace \
-            dev-build/cmake app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python \
+            dev-build/cmake app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python dev-lang/rust dev-lang/cargo \
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
-            dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib \
-            gui-libs/wlroots dev-qt/qtbase:6 dev-qt/qtdeclarative:6 dev-qt/qtwayland:6 \
+            dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
+            gui-libs/wlroots dev-qt/qtwayland:6 x11-libs/gdk-pixbuf \
             sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info app-shells/fish x11-terms/kitty kde-apps/dolphin \
             app-i18n/fcitx app-i18n/fcitx-qt app-i18n/fcitx-configtool
         ;;
@@ -182,13 +182,16 @@ case "$manager" in
         for tool in cmake ninja pkg-config git python3 c++; do
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
         done
+        pkg-config --exists egl || missing+=("EGL development files (egl.pc)")
+        pkg-config --exists fontconfig || missing+=("Fontconfig development files (fontconfig.pc)")
+        pkg-config --exists gdk-pixbuf-2.0 || missing+=("GdkPixbuf development files (gdk-pixbuf-2.0.pc)")
         if ((${#missing[@]})); then
-            printf 'Generic Linux mode: missing required build tools: %s\n' "${missing[*]}" >&2
+            printf 'Generic Linux mode: missing required build dependencies: %s\n' "${missing[*]}" >&2
             cat >&2 <<'EOF'
-Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, wlroots >= 0.17,
-Qt 6.4+ Base/Declarative/OpenGL packages, the Qt Wayland client plugin,
-Wayland development headers, libinput, libxkbcommon, udev development headers,
-GL development headers, GLib,
+Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92, wlroots >= 0.17,
+GdkPixbuf, Fontconfig, EGL and GL
+development headers, Wayland development headers, libinput, libxkbcommon, udev
+development headers, GLib, curl,
 shared-mime-info, Dolphin, Kitty and Fish; then rerun the installer.
 EOF
             exit 1
@@ -215,16 +218,13 @@ else
     printf 'Fcitx 5 ready: %s\n' "$(command -v fcitx5)"
 fi
 
-if ! command -v quickshell >/dev/null 2>&1; then
+if ! command -v cargo >/dev/null 2>&1; then
     cat <<'EOF'
 
-Build dependencies are ready, but Quickshell was not found.
-Install Quickshell 0.3 or newer using your distribution package if available, or
-follow the upstream installation guide:
-  https://quickshell.org/docs/v0.3.0/guide/install-setup/
-
-LunaDash can still be compiled now; the shell requires Quickshell at runtime.
+Build dependencies are ready, but cargo (Rust) was not found. LunaDash builds Slint and
+SlintLu, the runtime of its shell, from source; install Rust 1.92 or newer
+(https://rustup.rs) before building.
 EOF
 else
-    printf 'Dependencies ready (%s); Quickshell: %s\n' "$manager" "$(command -v quickshell)"
+    printf 'Dependencies ready (%s); Rust: %s\n' "$manager" "$(cargo --version)"
 fi

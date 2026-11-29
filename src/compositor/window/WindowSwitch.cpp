@@ -1,82 +1,130 @@
-#include "compositor/client/ClientWindow.hpp"
+#include <gdk-pixbuf/gdk-pixbuf.h>
+
+#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/renderer/capture/ThumbnailReadback.h"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/window/WindowRules.hpp"
-#include "compositor/window/animation/WindowAnimation.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTemplate.hpp"
+#include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include <QFutureWatcher>
-#include <QImage>
-#include <QTimer>
-#include <QtConcurrent>
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <future>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace LunaDash {
+struct WaylandCompositor::ThumbnailWriteState {
+  std::future<bool> result;
+  int serial = 0;
+  int window = 0;
+  std::string path;
+  std::vector<int> remaining;
+};
+
 void WaylandCompositor::publishWindowLayout() {
-  QJsonArray clients;
+  Json clients = Json::array();
   for (const auto &client : clients_) {
-    if (client->utility || !client->mapped)
+    if (client->utility || !client->state.mapped)
       continue;
-    const QRect frame = windowAnimations_
-                            ? windowAnimations_->backend().visualGeometry(
-                                  client->sceneTree, client->geometry)
-                            : client->geometry;
-    clients.append(QJsonObject{{"id", client->id},
-                               {"frameX", frame.x()},
-                               {"frameY", frame.y()},
-                               {"frameWidth", frame.width()},
-                               {"frameHeight", frame.height()},
-                               {"cornerRadius", d->windowCorners
-                                    ? d->windowCorners->radius(client->sceneTree) : 0},
-                               {"fullscreen", client->fullscreen},
-                               {"visible", client->sceneTree && client->sceneTree->node.enabled},
-                               {"title", client->title},
-                               {"appId", client->appId},
-                               {"icon", client->iconName},
-                               {"workspace", client->workspace},
-                               {"mapped", true},
-                               {"desktop", client->desktop},
-                               {"x11", client->x11},
-                               {"floating", client->floating},
-                               {"minimized", client->minimized},
-                               {"maximized", client->maximized},
-                               {"hiddenByMaximize", client->hiddenByMaximize},
-                               {"focused", focused_ == client.get()},
-                               {"x", client->geometry.x()},
-                               {"y", client->geometry.y()},
-                               {"width", client->geometry.width()},
-                               {"height", client->geometry.height()}});
+    const SceneAnimationRectangle fallback{
+        client->layout.geometry.x(), client->layout.geometry.y(),
+        client->layout.geometry.width(), client->layout.geometry.height()};
+    const auto frame = windowAnimations_
+                           ? windowAnimations_->animation().visualGeometry(
+                                 client->scene.tree, fallback)
+                           : fallback;
+    clients.push_back(Json::object(
+        {{"id", client->id},
+         {"frameX", frame.left},
+         {"frameY", frame.top},
+         {"frameWidth", frame.width},
+         {"frameHeight", frame.height},
+         {"cornerRadius",
+          d->windowCorners ? d->windowCorners->radius(client->scene.tree) : 0},
+         {"fullscreen", client->state.fullscreen},
+         {"visible", client->scene.tree && client->scene.tree->node.enabled},
+         {"title", client->title},
+         {"appId", client->appId},
+         {"icon", client->iconName},
+         {"iconFile", client->iconFile},
+         {"workspace", client->state.workspace},
+         {"mapped", true},
+         {"x11", clientIsX11(*client)},
+         {"floating", client->state.floating},
+         {"minimized", client->state.minimized},
+         {"maximized", client->state.maximized},
+         {"hiddenByMaximize", client->layout.hiddenByMaximize},
+         {"focused", focused_ == client.get()},
+         {"x", client->layout.geometry.x()},
+         {"y", client->layout.geometry.y()},
+         {"width", client->layout.geometry.width()},
+         {"height", client->layout.geometry.height()}}));
   }
   windowSwitcher_->setLayout(clients, workspace_, d->pointerWindow != 0);
 }
-void WaylandCompositor::selectWorkspace(int workspace) {
-  if (workspace < 0 || workspace >= 10)
-    return;
-  if (workspace >= desktopPreferences().value("workspaceCount").toInt()) {
-    QString error;
-    if (!updateDesktopPreferences({{"workspaceCount", workspace + 1}}, &error))
-      return;
+int WaylandCompositor::workspaceCount() const {
+
+  constexpr int kMaximumWorkspaces = 100;
+  int last = -1;
+  for (const auto &client : clients_)
+    if (!client->utility && (client->state.mapped || client->layout.pending))
+      last = std::max(last, client->state.workspace);
+
+  return std::clamp(std::max(last + 2, workspace_ + 1), 1, kMaximumWorkspaces);
+}
+void WaylandCompositor::compactWorkspaces() {
+  std::vector<bool> occupied;
+  for (const auto &client : clients_) {
+    if (client->utility || !(client->state.mapped || client->layout.pending))
+      continue;
+    if (client->state.workspace >= static_cast<int>(occupied.size()))
+      occupied.resize(static_cast<std::size_t>(client->state.workspace) + 1,
+                      false);
+    occupied[static_cast<std::size_t>(client->state.workspace)] = true;
   }
+  int span = static_cast<int>(occupied.size());
+  for (int workspace = span - 1; workspace-- > 0;) {
+    if (occupied[static_cast<std::size_t>(workspace)] || workspace == workspace_)
+      continue;
+    --span;
+    for (const auto &client : clients_)
+      if (client->state.workspace > workspace)
+        --client->state.workspace;
+    if (workspace_ > workspace)
+      --workspace_;
+  }
+  // An empty current workspace far past the others moves next to them.
+  workspace_ = std::min(workspace_, span);
+}
+void WaylandCompositor::selectWorkspace(int workspace) {
+  if (workspace < 0)
+    return;
+  workspace = std::min(workspace, workspaceCount() - 1);
   if (workspace != workspace_ && windowSwitcher_->active() &&
       windowSwitcher_->scope() == WindowSwitcher::Scope::Windows)
     windowSwitcher_->finish(false);
+  if (workspace != workspace_)
+    workspaceSlide_ = workspace > workspace_ ? 1 : -1;
   workspace_ = workspace;
   arrange();
   synchronizeWindowFocus();
 }
 void WaylandCompositor::activateTask(int window) {
   for (const auto &client : clients_) {
-    if (client->id != window || !client->mapped || client->utility)
+    if (client->id != window || !client->state.mapped || client->utility)
       continue;
     const bool restore = client.get() == focused_ &&
-                         client->workspace == workspace_ && client->maximized;
-    selectWorkspace(client->workspace);
-    client->minimized = false;
-#if LUDASH_WLR_HAS_XWAYLAND
-    if (client->x11 && client->xwayland)
-      wlr_xwayland_surface_set_minimized(client->xwayland, false);
-#endif
+                         client->state.workspace == workspace_ &&
+                         client->state.maximized;
+    selectWorkspace(client->state.workspace);
+    client->state.minimized = false;
+    setClientMinimizedHint(client.get(), false);
     windowLayout_->setMinimized(window, false);
     if (windowTemplate_ &&
         windowActivationTogglesMaximize(*windowTemplate_, *client))
@@ -98,116 +146,206 @@ void WaylandCompositor::beginWindowSwitch(int direction, bool workspaces) {
   }
   if (d->pointerWindow)
     d->finishWindowPointer(false);
-  QJsonArray choices;
-  QList<int> capture;
+  Json choices = Json::array();
+  std::vector<int> capture;
   const auto area = workArea();
   if (!workspaces) {
     publishWindowLayout();
-    choices = WindowSwitcher::windowsForWorkspace(
-        windowSwitcher_->snapshot().value("clients").toArray(), workspace_);
+    // Every window in the taskbar: the current workspace first, then the
+    // others in order. Choosing one switches to its workspace.
+    const auto clients = jsonArray(windowSwitcher_->snapshot(), "clients");
+    choices = WindowSwitcher::windowsForWorkspace(clients, workspace_);
     for (const auto &choice : choices)
-      capture.append(choice.toObject().value("id").toInt());
+      capture.push_back(jsonInt(choice, "id"));
+    // Pictures of every window, those on the current workspace first: a
+    // window elsewhere still has its last buffer.
+    for (int workspace = 0; workspace < workspaceCount(); ++workspace)
+      if (workspace != workspace_)
+        for (const auto &choice :
+             WindowSwitcher::windowsForWorkspace(clients, workspace)) {
+          choices.push_back(choice);
+          capture.push_back(jsonInt(choice, "id"));
+        }
     if (windowSwitcher_->begin(choices, focused_ ? focused_->id : 0,
                                 direction, clientEnvironment_, scope)) {
       const int serial = windowSwitcher_->serial();
-      QTimer::singleShot(0, this, [this, serial, capture] {
+      d->scheduleCallback(0, [this, serial, capture] {
         captureWorkspaceThumbnail(serial, capture);
       });
     }
     return;
   }
-  for (int workspace = 0; workspace < 10; ++workspace) {
-    QJsonArray windows;
-    QRect bounds = area;
+  for (int workspace = 0; workspace < workspaceCount(); ++workspace) {
+    Json windows = Json::array();
+    Rect bounds = area;
     const auto placements = windowLayout_->presentation(workspace, area);
     for (const auto &client : clients_) {
-      if (!client->mapped || client->utility || client->desktop ||
-          client->workspace != workspace)
+      if (!client->state.mapped || client->utility ||
+          client->state.workspace != workspace)
         continue;
-      QRect geometry = client->geometry;
+      Rect geometry = client->layout.geometry;
       for (const auto &placement : placements)
         if (placement.window == static_cast<LayoutWindowId>(client->id) &&
             !placement.minimized)
           geometry = placement.geometry;
-      if (!client->minimized && !client->hiddenByMaximize)
+      if (!client->state.minimized && !client->layout.hiddenByMaximize)
         bounds = bounds.united(geometry);
-      windows.append(QJsonObject{{"id", client->id},
-                                 {"title", client->title},
-                                 {"appId", client->appId},
-                                 {"icon", client->iconName},
-                                 {"x", geometry.x() - area.x()},
-                                 {"y", geometry.y() - area.y()},
-                                 {"width", geometry.width()},
-                                 {"height", geometry.height()},
-                                 {"minimized", client->minimized},
-                                 {"hiddenByMaximize", client->hiddenByMaximize},
-                                 {"focused", focused_ == client.get()}});
-      if (!client->minimized && !client->hiddenByMaximize)
-        capture.append(client->id);
+      windows.push_back(
+          Json::object({{"id", client->id},
+                        {"title", client->title},
+                        {"appId", client->appId},
+                        {"icon", client->iconName},
+                        {"iconFile", client->iconFile},
+                        {"x", geometry.x() - area.x()},
+                        {"y", geometry.y() - area.y()},
+                        {"width", geometry.width()},
+                        {"height", geometry.height()},
+                        {"minimized", client->state.minimized},
+                        {"hiddenByMaximize", client->layout.hiddenByMaximize},
+                        {"focused", focused_ == client.get()}}));
+      if (!client->state.minimized && !client->layout.hiddenByMaximize)
+        capture.push_back(client->id);
     }
-    for (int i = 0; i < windows.size(); ++i) {
-      auto window = windows[i].toObject();
-      window["x"] = window.value("x").toInt() + area.x() - bounds.x();
-      window["y"] = window.value("y").toInt() + area.y() - bounds.y();
-      windows[i] = window;
+    for (auto &window : windows) {
+      if (!window.is_object())
+        window = Json::object();
+      window["x"] = jsonInt(window, "x") + area.x() - bounds.x();
+      window["y"] = jsonInt(window, "y") + area.y() - bounds.y();
     }
-    choices.append(QJsonObject{{"id", workspace + 1},
+    choices.push_back(Json::object({{"id", workspace + 1},
                                   {"windows", windows},
                                   {"width", bounds.width()},
-                                  {"height", bounds.height()}});
+                                  {"height", bounds.height()}}));
   }
   windowSwitcher_->begin(choices, workspace_ + 1, direction,
                          clientEnvironment_, scope);
   const int serial = windowSwitcher_->serial();
-  QTimer::singleShot(0, this, [this, serial, capture] {
+  d->scheduleCallback(0, [this, serial, capture] {
     captureWorkspaceThumbnail(serial, capture);
   });
 }
 void WaylandCompositor::captureWorkspaceThumbnail(int serial,
-                                                  QList<int> windows) {
-  if (!windowSwitcher_->active() || serial != windowSwitcher_->serial() ||
-      windows.isEmpty())
+                                                  std::vector<int> windows) {
+  if (thumbnailWrite_) {
+    if (thumbnailWrite_->serial != serial) {
+      queuedThumbnailSerial_ = serial;
+      queuedThumbnailWindows_ = std::move(windows);
+    }
     return;
-  const int id = windows.takeFirst();
+  }
+  if (!windowSwitcher_->active() || serial != windowSwitcher_->serial() ||
+      windows.empty())
+    return;
+  const int id = windows.front();
+  windows.erase(windows.begin());
   auto found =
       std::find_if(clients_.begin(), clients_.end(), [id](const auto &client) {
-        return client->id == id && client->mapped;
+        return client->id == id && client->state.mapped;
       });
-  QImage image;
-  if (found != clients_.end() && (*found)->wlSurface) {
-    auto *surface = (*found)->wlSurface;
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> pixels;
+  bool captured = false;
+  if (found != clients_.end() && clientSurface(**found)) {
+    auto *surface = clientSurface(**found);
     auto *texture = wlr_surface_get_texture(surface);
-    const QSize size = QSize(std::max(1, surface->current.width),
-                             std::max(1, surface->current.height))
-                           .scaled(320, 200, Qt::KeepAspectRatio);
-    image = QImage(size, QImage::Format_RGBA8888);
+    const auto sourceWidth = std::max(1, surface->current.width);
+    const auto sourceHeight = std::max(1, surface->current.height);
+    const double scale =
+        std::min({1.0, 480.0 / sourceWidth, 300.0 / sourceHeight});
+    width = std::max(1, static_cast<int>(sourceWidth * scale));
+    height = std::max(1, static_cast<int>(sourceHeight * scale));
+    pixels.resize(static_cast<std::size_t>(width) * height * 4);
     wlr_fbox source{};
     wlr_surface_get_buffer_source_box(surface, &source);
-    if (!texture || !ludash_thumbnail_read(
-                        d->renderer, d->allocator, texture, &source,
-                        wlr_output_transform_invert(surface->current.transform),
-                        image.width(), image.height(), image.bits()))
-      image = {};
+    captured =
+        texture && ludash_thumbnail_read(
+                       d->renderer, d->allocator, texture, &source,
+                       wlr_output_transform_invert(
+                           surface->current.transform),
+                       width, height, pixels.data());
   }
-  if (image.isNull()) {
-    QTimer::singleShot(16, this, [this, serial, windows] {
+  if (!captured) {
+    d->scheduleCallback(16, [this, serial, windows] {
       captureWorkspaceThumbnail(serial, windows);
     });
     return;
   }
-  const QString path = windowSwitcher_->thumbnailPath(id);
-  auto *watcher = new QFutureWatcher<bool>(this);
-  connect(watcher, &QFutureWatcher<bool>::finished, this,
-          [this, watcher, serial, id, path, windows] {
-            if (watcher->result())
-              windowSwitcher_->setThumbnail(serial, id, path);
-            watcher->deleteLater();
-            QTimer::singleShot(16, this, [this, serial, windows] {
-              captureWorkspaceThumbnail(serial, windows);
-            });
-          });
-  watcher->setFuture(
-      QtConcurrent::run([image, path] { return image.save(path, "PNG"); }));
+  const std::string path = windowSwitcher_->thumbnailPath(id);
+  auto write = std::make_shared<ThumbnailWriteState>();
+  write->serial = serial;
+  write->window = id;
+  write->path = path;
+  write->remaining = std::move(windows);
+  try {
+    auto image = std::make_shared<std::vector<std::uint8_t>>(
+        std::move(pixels));
+    write->result = std::async(std::launch::async, [image, path, width,
+                                                    height] {
+      auto *pixbuf = gdk_pixbuf_new_from_data(
+          image->data(), GDK_COLORSPACE_RGB, TRUE, 8, width, height, width * 4,
+          nullptr, nullptr);
+      if (!pixbuf)
+        return false;
+      GError *error = nullptr;
+      const bool saved = gdk_pixbuf_save(pixbuf, path.c_str(),
+                                         "png", &error, nullptr);
+      g_object_unref(pixbuf);
+      if (error)
+        g_error_free(error);
+      return saved;
+    });
+  } catch (...) {
+    d->scheduleCallback(16, [this, serial, remaining = write->remaining] {
+      captureWorkspaceThumbnail(serial, remaining);
+    });
+    return;
+  }
+  thumbnailWrite_ = std::move(write);
+  d->scheduleCallback(0, [this] { pollThumbnailWrite(); });
+}
+
+void WaylandCompositor::pollThumbnailWrite() {
+  if (!thumbnailWrite_)
+    return;
+  if (thumbnailWrite_->result.wait_for(std::chrono::seconds(0)) !=
+      std::future_status::ready) {
+    d->scheduleCallback(2, [this] { pollThumbnailWrite(); });
+    return;
+  }
+
+  const auto completed = std::move(thumbnailWrite_);
+  bool saved = false;
+  try {
+    saved = completed->result.get();
+  } catch (...) {
+  }
+  const bool current = windowSwitcher_->active() &&
+                       completed->serial == windowSwitcher_->serial();
+  if (saved && current)
+    windowSwitcher_->setThumbnail(completed->serial, completed->window,
+                                   completed->path);
+  else if (saved) {
+    std::error_code error;
+    std::filesystem::remove(completed->path, error);
+  }
+
+  if (queuedThumbnailSerial_ != 0) {
+    const int serial = std::exchange(queuedThumbnailSerial_, 0);
+    auto queued = std::move(queuedThumbnailWindows_);
+    queuedThumbnailWindows_.clear();
+    d->scheduleCallback(16, [this, serial, queued = std::move(queued)] {
+      captureWorkspaceThumbnail(serial, queued);
+    });
+    return;
+  }
+
+  if (current) {
+    d->scheduleCallback(16, [this, serial = completed->serial,
+                              remaining = std::move(completed->remaining)] {
+      captureWorkspaceThumbnail(serial, remaining);
+    });
+  }
 }
 void WaylandCompositor::finishWindowSwitch(bool accept) {
   const auto scope = windowSwitcher_->scope();
@@ -220,14 +358,12 @@ void WaylandCompositor::finishWindowSwitch(bool accept) {
   }
   // Alt+Tab focuses, never toggles maximization like a taskbar activation.
   for (const auto &client : clients_) {
-    if (client->id != target || !client->mapped || client->utility ||
-        client->desktop || client->workspace != workspace_)
+    if (client->id != target || !client->state.mapped || client->utility)
       continue;
-    client->minimized = false;
-#if LUDASH_WLR_HAS_XWAYLAND
-    if (client->x11 && client->xwayland)
-      wlr_xwayland_surface_set_minimized(client->xwayland, false);
-#endif
+    if (client->state.workspace != workspace_)
+      selectWorkspace(client->state.workspace);
+    client->state.minimized = false;
+    setClientMinimizedHint(client.get(), false);
     windowLayout_->setMinimized(target, false);
     windowLayout_->focus(target);
     arrange();
