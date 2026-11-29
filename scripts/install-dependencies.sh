@@ -112,7 +112,7 @@ case "$manager" in
         run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential cmake ninja-build git python3 pkg-config rustc cargo \
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
-            libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev \
+            libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
             "$wlroots_package" qt6-wayland \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
