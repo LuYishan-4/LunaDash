@@ -16,10 +16,7 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [
-      cfg.package
-      pkgs.kdePackages.polkit-kde-agent-1
-    ]
+    environment.systemPackages = [ cfg.package ]
       ++ lib.optionals cfg.enableDefaultApps [ pkgs.kitty pkgs.nautilus ];
     services.displayManager.sessionPackages = [ cfg.package ];
     services.graphical-desktop.enable = true;

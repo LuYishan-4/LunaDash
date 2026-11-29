@@ -18,5 +18,5 @@ for candidate in \
     if [[ -n ${WAYLAND_DISPLAY:-} ]]; then export QT_QPA_PLATFORM=wayland; fi
     exec "$agent"
 done
-echo 'No desktop polkit agent is installed. Install polkit-kde-agent (Arch), or your distribution authentication agent.' >&2
+echo 'No desktop polkit agent is installed. Install polkit-gnome (Arch), or your distribution authentication agent.' >&2
 exit 1

@@ -20,11 +20,9 @@ If none of these package managers exists, the script enters generic validation
 mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
-not add third-party repositories. LunaDash itself does not use Qt; outside Arch,
-whose qt6-base includes it, the Qt Wayland plugin is installed so Qt applications
-run natively. Nautilus is the default file manager. Fcitx 5 and its Qt
-integration are installed automatically on supported distributions. The optional
-configuration tool is installed where available.
+not add third-party repositories. LunaDash itself does not use Qt. Nautilus is the
+default file manager. Fcitx 5 is installed automatically on supported
+distributions, without its Qt input module or settings tool.
 EOF
 }
 while (($#)); do
@@ -90,9 +88,9 @@ case "$manager" in
             base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
             systemd glib2 ffmpeg \
-            shared-mime-info nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
+            shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire "${pulse_server[@]}" \
-            fcitx5 fcitx5-qt fcitx5-configtool networkmanager nm-connection-editor \
+            fcitx5 networkmanager nm-connection-editor \
             libpulse wireplumber pavucontrol bluez blueman accountsservice gnome-keyring \
             pciutils hwdata udisks2 power-profiles-daemon
         wlroots_package=wlroots0.20
@@ -118,20 +116,20 @@ case "$manager" in
             build-essential cmake ninja-build git python3 pkg-config rustc cargo \
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
             libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
-            "$wlroots_package" qt6-wayland \
-            shared-mime-info nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
+            "$wlroots_package" \
+            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5 fcitx5-frontend-qt6 fcitx5-config-qt
+            pulseaudio-utils fcitx5
         ;;
     dnf)
         run "${elevate[@]}" dnf install -y \
             gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
-            wlroots-devel qt6-qtwayland \
-            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            wlroots-devel \
+            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils dbus-daemon fcitx5 fcitx5-qt fcitx5-qt6 fcitx5-configtool
+            pulseaudio-utils dbus-daemon fcitx5
         ;;
     zypper)
         # GitHub-hosted openSUSE containers occasionally ship the official
@@ -148,39 +146,37 @@ case "$manager" in
             gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
-            wlroots-devel qt6-wayland gdk-pixbuf-devel \
-            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            wlroots-devel gdk-pixbuf-devel \
+            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5 fcitx5-qt6 fcitx5-configtool
+            pulseaudio-utils fcitx5
         ;;
     apk)
         run "${elevate[@]}" apk add \
             build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
-            glib-dev linux-pam-dev wlroots-dev qt6-qtwayland gdk-pixbuf-dev \
-            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            glib-dev linux-pam-dev wlroots-dev gdk-pixbuf-dev \
+            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5 fcitx5-qt
-        # Alpine Edge currently publishes fcitx5-configtool with an unresolved
-        # so:libPlasma.so.7 dependency; the optional GUI is unavailable there.
+            pulseaudio-utils fcitx5
         ;;
     xbps)
         run "${elevate[@]}" xbps-install -Sy \
             base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
             eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
-            qt6-wayland gdk-pixbuf-devel shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5 fcitx5-qt fcitx5-configtool
+            pulseaudio-utils fcitx5
         ;;
     emerge)
         run "${elevate[@]}" emerge --noreplace \
             dev-build/cmake app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python dev-lang/rust dev-lang/cargo \
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
-            gui-libs/wlroots dev-qt/qtwayland:6 x11-libs/gdk-pixbuf \
-            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info app-shells/fish x11-terms/kitty gnome-base/nautilus \
-            app-i18n/fcitx app-i18n/fcitx-qt app-i18n/fcitx-configtool
+            gui-libs/wlroots x11-libs/gdk-pixbuf \
+            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus \
+            app-i18n/fcitx
         ;;
     generic)
         missing=()
@@ -204,8 +200,7 @@ EOF
         if ! command -v fcitx5 >/dev/null 2>&1; then
             cat >&2 <<'EOF'
 Generic Linux mode: Fcitx 5 was not found.
-Install Fcitx 5, its Qt 6 input method module, and fcitx5-configtool using your
-package manager before starting a LunaDash session.
+Install Fcitx 5 using your package manager before starting a LunaDash session.
 EOF
         fi
         echo 'Generic Linux mode: package installation skipped; existing toolchain will be validated by CMake.'
