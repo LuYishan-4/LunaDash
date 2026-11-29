@@ -17,12 +17,14 @@ depends=('lunadash-shell' 'slintlu'
          'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome'
          'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4'
          'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python'
-         'cmake' 'ninja' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'fcitx5'
+         'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'fcitx5'
          'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager'
          'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata'
          'udisks2' 'power-profiles-daemon')
-makedepends=('pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'rust')
+makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'rust')
 optdepends=('kitty: Optional default terminal'
+            'cmake: One-click plugin installation (with ninja and base-devel)'
+            'ninja: One-click plugin installation (with cmake and base-devel)'
             'polkit-gnome: Password dialogs for a shell without its own'
             'fish: Optional interactive shell'
             'noto-fonts-cjk: CJK interface fonts'

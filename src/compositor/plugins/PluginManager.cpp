@@ -613,7 +613,8 @@ void PluginManager::startStoreBuild(StoreInstall *job) {
   const auto ninja = findExecutable("ninja");
   if (job->cmakeExecutable.empty() || ninja.empty()) {
     finishStoreInstall(
-        job, "One-click plugin installation requires cmake and ninja");
+        job, "One-click plugin installation requires cmake, ninja and a "
+             "C++ compiler");
     return;
   }
 

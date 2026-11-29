@@ -19,11 +19,11 @@ setup_ask() {
 setup_packages() {
     case "$1" in
         basics) printf '%s\n' xdg-utils xdg-user-dirs unzip zip rsync jq playerctl gnome-keyring ;;
-        desktop) printf '%s\n' chromium ark gvfs-smb ;;
+        desktop) printf '%s\n' chromium gvfs-smb ;;
         media) printf '%s\n' mpv imv ffmpegthumbnailer ;;
         office) printf '%s\n' libreoffice-fresh libreoffice-fresh-zh-tw ;;
         development) printf '%s\n' git fish starship fastfetch eza fzf zoxide tmux btop ;;
-        input) printf '%s\n' fcitx5-gtk fcitx5-chewing fcitx5-chinese-addons fcitx5-rime noto-fonts-cjk ttf-jetbrains-mono ttf-jetbrains-mono-nerd ;;
+        input) printf '%s\n' fcitx5-gtk fcitx5-chewing fcitx5-rime noto-fonts-cjk ttf-jetbrains-mono ttf-jetbrains-mono-nerd ;;
         *) return 1 ;;
     esac
 }
@@ -60,7 +60,7 @@ EOF
             for group in basics desktop media office development input; do
                 case "$group" in
                     basics) summary='Basic utilities: archives, file transfer, clipboard helpers and keyring';;
-                    desktop) summary='Everyday apps: Chromium, Ark and Nautilus network file support';;
+                    desktop) summary='Everyday apps: Chromium and Nautilus network file support';;
                     media) summary='Media tools: MPV, image viewer and video thumbnails';;
                     office) summary='Office suite: LibreOffice with Traditional Chinese language support';;
                     development) summary='Terminal tools: Fish, Starship, Fastfetch, fuzzy search, tmux and btop';;

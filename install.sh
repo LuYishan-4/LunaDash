@@ -450,7 +450,7 @@ choose_locale() {
     local -a fonts=(noto-fonts noto-fonts-emoji ttf-dejavu fcitx5-gtk)
     case "$font_locale" in
         zh_TW*|zh_HK*) fonts+=(noto-fonts-cjk fcitx5-chewing) ;;
-        zh_*) fonts+=(noto-fonts-cjk fcitx5-chinese-addons) ;;
+        zh_*) fonts+=(noto-fonts-cjk) ;;
         ja_*) fonts+=(noto-fonts-cjk fcitx5-mozc) ;;
         ko_*) fonts+=(noto-fonts-cjk fcitx5-hangul) ;;
         en_*|de_*|fr_*|es_*|pt_*) ;;
