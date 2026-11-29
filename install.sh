@@ -343,7 +343,7 @@ choose_apps() {
         read -ra tokens <<< "$answer"
         valid=true
         for token in "${tokens[@]}"; do
-            if [[ $token != all && $token != none && ! $token =~ ^-?([1-9]|1[0-4])$ ]]; then valid=false; fi
+            if [[ $token != all && $token != none && ! $token =~ ^-?([1-9]|1[0-3])$ ]]; then valid=false; fi
         done
         if ! $valid; then
             say 'Invalid selection; no choices changed.' '選項無效，未變更選擇。'; continue
