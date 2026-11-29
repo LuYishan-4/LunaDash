@@ -122,7 +122,7 @@ case "$manager" in
         run "${elevate[@]}" dnf install -y \
             gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-qtwayland \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
