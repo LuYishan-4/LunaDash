@@ -23,7 +23,6 @@ A Wayland desktop that brings everyday essentials together, with room to make it
 
 </div>
 
-[English](README.md) · [Traditional Chinese](docs/readme/README.zh-TW.md) · [Simplified Chinese](docs/readme/README.zh-CN.md) · [Japanese](docs/readme/README.ja.md)
 
 ## LunaDash
 
@@ -34,22 +33,7 @@ A Wayland desktop that brings everyday essentials together, with room to make it
 
 Built with **C++20 · C11 · wlroots · OpenGL · Slint** (the shell runs on [SlintLu](https://github.com/LunaDashWM/SlintLu)). The current development version is **1.0.1a**. LunaDash is an active development preview, with Arch Linux as its primary platform.
 
-<a id="gallery"></a>
 
-## Gallery
-
-<table>
-  <tr>
-    <td width="50%" align="center"><a href="docs/image/LunaDash-20260920-024312-792.png"><img src="docs/image/LunaDash-20260920-024312-792.png" alt="The dashboard brings together the clock, system status and everyday controls." width="440"></a></td>
-    <td width="50%" align="center"><a href="docs/image/LunaDash-20260920-024259-008.png"><img src="docs/image/LunaDash-20260920-024259-008.png" alt="Choose wallpaper and accent colors in Appearance settings." width="440"></a></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="docs/image/LunaDash-20260920-024708-948.png"><img src="docs/image/LunaDash-20260920-024708-948.png" alt="Use the terminal, Discord and Zed in tiled windows." width="440"></a></td>
-    <td width="50%" align="center"><a href="docs/image/LunaDash-20260920-024455-959.png"><img src="docs/image/LunaDash-20260920-024455-959.png" alt="The calendar panel also supports custom images." width="440"></a></td>
-  </tr>
-</table>
-
-<sub>Actual desktop screenshots from September 20, 2026. Click any image for the original. Layout and appearance are configurable.</sub>
 
 <a id="install"></a>
 
@@ -77,46 +61,6 @@ cd LunaDash
 ./scripts/install-session.sh
 ```
 
-The installer handles distribution dependencies, fetches and installs the pinned LunaDash-Shell, builds LunaDash and installs the login session. Log out and choose **LunaDash** in your display manager. The first launch opens the 1.0.1a Welcome experience with system cards and quick actions. Use the resizable Settings center to personalize the desktop. Built-in desktop UI is currently English-only.
-
-Use `./scripts/install-session.sh --dry-run` to preview the steps. The shell runs on SlintLu, which the installer builds from the revision pinned in `packaging/slintlu-revision` (Rust 1.92+ is required, as for Slint). See the [installation guide](docs/en/LOGIN_SESSION.md) for options and recovery, or [build and source map](docs/en/TESTING_AND_FILES.md) for manual builds.
-
-The compositor and desktop services remain in this repository. The Slint shell, its SlintLu runtime and the Astro website live in the independent [LunaDash-Shell](https://github.com/LunaDashWM/LunaDash-Shell), [SlintLu](https://github.com/LunaDashWM/SlintLu) and [LunaDash-docs](https://github.com/LunaDashWM/LunaDash-docs) repositories; none of those source trees is included here. The normal installer fetches the commits recorded in `packaging/shell-revision` and `packaging/slintlu-revision` ([shell](docs/en/SHELL.md)); website workflows clone LunaDash-docs into a temporary runner directory. See the [repository workflow](docs/COMPONENT_REPOS.md) to work on either component.
-
-## A few shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Super` + `Return` / `E` / `D` | Terminal / Files / launcher |
-| `Super` + `T` | Open Kitty (default terminal) |
-| `Super` + `H` / `L` | Focus the window to the left / right |
-| `Super` + `K` / `J` | Focus the window above / below |
-| `Super` + `F` | Maximize one window / restore all workspace tiles |
-| `Alt` + `Tab` | Preview windows in the current workspace; release Alt to select |
-| `Super` + `Tab` | Workspace previews; release Super to switch |
-| `Super` + `W` | Toggle the directory-based wallpaper gallery |
-| `Alt` + drag | Move or swap slots; add Shift to resize |
-| `Super` + `Shift` + `S` | Select a screenshot region |
-| `Super` + `1`–`9` / `0` | Switch workspace |
-
-`Super` is the Meta key. Change bindings in **Settings → Keyboard shortcuts**. See [settings](docs/en/SETTINGS.md) for grouping, resizing and control commands.
-
-<a id="documentation"></a>
-
-## Documentation
-
-[English docs](docs/en/README.md) · [Traditional Chinese docs](docs/zh/README.md) · [NixOS](docs/en/NIXOS.md) · [CI policy](docs/en/CI.md)
-
-
-| Start here | Make it yours |
-| --- | --- |
-| [Install and run](docs/en/LOGIN_SESSION.md) | [Appearance and configuration](docs/en/CONFIGURATION.md) |
-| [Build and source map](docs/en/TESTING_AND_FILES.md) | [Settings and shortcuts](docs/en/SETTINGS.md) |
-| [Display, DDC/CI and startup](docs/en/DISPLAY_AND_STARTUP.md) | |
-| [Region screenshots](docs/en/SCREEN_CAPTURE.md) | [Default apps and Files](docs/en/DEFAULT_APPS_AND_FILES.md) |
-| [Source architecture](docs/en/ARCHITECTURE.md) | [Plugin interfaces](docs/en/PLUGINS.md) |
-
-<a id="contribute"></a>
 
 ## Contribute
 
@@ -125,11 +69,3 @@ Help make the default experience useful and customization approachable. Bug repo
 Send contribution pull requests to **`dev`**. Same-repository `dev` → `main` promotion PRs are allowed. Use a clear title describing the change, and explain the user-visible result, the checks you actually ran, and whether the change affects default behavior or optional customization. Update the relevant **`docs/` documentation and website content**.
 
 **Contribution PRs must not add, modify, delete, or rename files under `.github/workflows/`.** Website release pages and their index are generated from GitHub Releases during deployment; keep generated release files out of LunaDash-docs commits. Describe release impact in the PR body. See the [contribution guide](CONTRIBUTING.md) and [PR template](.github/pull_request_template.md).
-
----
-
-<p align="center"><img src="docs/brand/icon.svg" alt="" width="32"><br><strong>LunaDash</strong> · This project is still immature. Issue reports and PRs are welcome.<br><a href="LICENSE">GPL-3.0-only</a></p>
-
-### Build your own desktop features
-
-[Plugin SDK 2](docs/en/PLUGINS.md) provides C/C++ hooks (projects generated by `lunadash-create-plugin`), with categorized settings and live replacement or augmentation. Start with the [target reference](docs/en/PLUGIN_TARGETS.md) or the disabled-by-default [stacking windows example](examples/plugins/stacking-windows/README.md).
