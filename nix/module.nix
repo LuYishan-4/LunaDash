@@ -11,7 +11,7 @@ in {
     enableDefaultApps = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Install Kitty and Dolphin for the default terminal and files roles.";
+      description = "Install Kitty and Nautilus for the default terminal and files roles.";
     };
   };
 
@@ -20,12 +20,14 @@ in {
       cfg.package
       pkgs.kdePackages.polkit-kde-agent-1
     ]
-      ++ lib.optionals cfg.enableDefaultApps [ pkgs.kitty pkgs.kdePackages.dolphin ];
+      ++ lib.optionals cfg.enableDefaultApps [ pkgs.kitty pkgs.nautilus ];
     services.displayManager.sessionPackages = [ cfg.package ];
     services.graphical-desktop.enable = true;
     hardware.graphics.enable = true;
     security.polkit.enable = true;
     programs.dconf.enable = lib.mkDefault true;
+    # Nautilus's trash, drives and network locations.
+    services.gvfs.enable = lib.mkIf cfg.enableDefaultApps (lib.mkDefault true);
     programs.xwayland.enable = lib.mkDefault true;
 
     xdg.portal = {

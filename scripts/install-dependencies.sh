@@ -20,10 +20,11 @@ If none of these package managers exists, the script enters generic validation
 mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
-not add third-party repositories. LunaDash itself does not use Qt; the Qt Wayland
-plugin is installed so Qt applications such as Dolphin run natively. Fcitx 5 and
-its Qt integration are installed automatically on supported distributions. The
-optional configuration tool is installed where available.
+not add third-party repositories. LunaDash itself does not use Qt; outside Arch,
+whose qt6-base includes it, the Qt Wayland plugin is installed so Qt applications
+run natively. Nautilus is the default file manager. Fcitx 5 and its Qt
+integration are installed automatically on supported distributions. The optional
+configuration tool is installed where available.
 EOF
 }
 while (($#)); do
@@ -80,16 +81,20 @@ case "$manager" in
         if [[ ${LUDASH_ALLOW_ROOT_DEPS:-0} == 1 ]]; then
             pacman_install+=(--noconfirm)
         fi
+        # PulseAudio serves as well, and conflicts with pipewire-pulse.
+        pulse_server=()
+        if ! pacman -T pulse-native-provider >/dev/null; then
+            pulse_server=(pipewire-pulse)
+        fi
         run "${elevate[@]}" "${pacman_install[@]}" \
             base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
-            systemd glib2 qt6-wayland ffmpeg \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil polkit-kde-agent \
-            xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            fcitx5 fcitx5-qt fcitx5-configtool networkmanager network-manager-applet \
-            libpulse wireplumber pavucontrol bluez bluez-utils blueman system-config-printer \
-            gnome-disk-utility partitionmanager firewalld seahorse pciutils usbutils \
-            udisks2 power-profiles-daemon gnome-control-center
+            systemd glib2 ffmpeg \
+            shared-mime-info nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
+            xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire "${pulse_server[@]}" \
+            fcitx5 fcitx5-qt fcitx5-configtool networkmanager nm-connection-editor \
+            libpulse wireplumber pavucontrol bluez blueman accountsservice gnome-keyring \
+            pciutils hwdata udisks2 power-profiles-daemon
         wlroots_package=wlroots0.20
         if ! pacman -Si "$wlroots_package" >/dev/null 2>&1; then
             wlroots_package=wlroots
@@ -114,7 +119,7 @@ case "$manager" in
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
             libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
             "$wlroots_package" qt6-wayland \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
+            shared-mime-info nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-frontend-qt6 fcitx5-config-qt
         ;;
@@ -124,7 +129,7 @@ case "$manager" in
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-qtwayland \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils dbus-daemon fcitx5 fcitx5-qt fcitx5-qt6 fcitx5-configtool
         ;;
@@ -144,7 +149,7 @@ case "$manager" in
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-wayland gdk-pixbuf-devel \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt6 fcitx5-configtool
         ;;
@@ -153,7 +158,7 @@ case "$manager" in
             build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
             glib-dev linux-pam-dev wlroots-dev qt6-qtwayland gdk-pixbuf-dev \
-            shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt
         # Alpine Edge currently publishes fcitx5-configtool with an unresolved
@@ -164,7 +169,7 @@ case "$manager" in
             base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
             eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
-            qt6-wayland gdk-pixbuf-devel shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            qt6-wayland gdk-pixbuf-devel shared-mime-info nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils fcitx5 fcitx5-qt fcitx5-configtool
         ;;
@@ -174,7 +179,7 @@ case "$manager" in
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
             gui-libs/wlroots dev-qt/qtwayland:6 x11-libs/gdk-pixbuf \
-            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info app-shells/fish x11-terms/kitty kde-apps/dolphin \
+            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info app-shells/fish x11-terms/kitty gnome-base/nautilus \
             app-i18n/fcitx app-i18n/fcitx-qt app-i18n/fcitx-configtool
         ;;
     generic)
@@ -192,7 +197,7 @@ Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo
 GdkPixbuf, Fontconfig, EGL and GL
 development headers, Wayland development headers, libinput, libxkbcommon, udev
 development headers, GLib, curl,
-shared-mime-info, Dolphin, Kitty and Fish; then rerun the installer.
+shared-mime-info, Nautilus, Kitty and Fish; then rerun the installer.
 EOF
             exit 1
         fi

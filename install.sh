@@ -34,15 +34,15 @@ readonly -a base_packages=(base base-devel glibc git curl wget ca-certificates
     xdg-user-dirs xdg-utils dbus sudo polkit jq python cmake ninja pkgconf
     fontconfig noto-fonts noto-fonts-emoji)
 readonly -a app_packages=(google-chrome discord zed visual-studio-code-bin
-    obs-studio spotify protonplus kitty fish dolphin filezilla htop nmap tor)
+    obs-studio spotify protonplus kitty fish filezilla htop nmap tor)
 readonly -a app_names=("Google Chrome" "Discord" "Zed" "Visual Studio Code"
-    "OBS Studio" "Spotify" "ProtonPlus" "Kitty" "Fish" "Dolphin" "FileZilla"
+    "OBS Studio" "Spotify" "ProtonPlus" "Kitty" "Fish" "FileZilla"
     "htop" "Nmap" "Tor")
 readonly -a app_sources=(AUR repository repository AUR repository AUR auto
-    repository repository repository repository repository repository repository)
+    repository repository repository repository repository repository)
 readonly -a flatpak_ids=(com.google.Chrome com.discordapp.Discord dev.zed.Zed
     com.visualstudio.code com.obsproject.Studio com.spotify.Client
-    com.vysp3r.ProtonPlus '' '' org.kde.dolphin org.filezillaproject.Filezilla '' '' '')
+    com.vysp3r.ProtonPlus '' '' org.filezillaproject.Filezilla '' '' '')
 selected=()
 
 say() { if [[ $ui == zh_TW ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
