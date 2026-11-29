@@ -1,254 +1,444 @@
 #include "desktop/wallpaper/WallpaperPalette.hpp"
+
 #include "config/desktop/DesktopPreferences.hpp"
+#include "core/process/ExecutableLookup.hpp"
+#include "core/process/LoopTask.hpp"
+#include "core/process/ProcessRunner.hpp"
 #include "desktop/wallpaper/WallpaperSettings.hpp"
-#include <QColor>
-#include <QCoreApplication>
-#include <QCryptographicHash>
-#include <QDateTime>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QImage>
-#include <QImageReader>
-#include <QPointer>
-#include <QProcess>
-#include <QSettings>
-#include <QStandardPaths>
-#include <QTimer>
-#include <QUrl>
+
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <glib.h>
+
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
 
 namespace LunaDash {
 namespace {
-QPointer<QProcess> extraction;
-QPointer<QProcess> optimization;
-QString mediaError;
-QString requestedPath;
-QString optimizationPath;
-QString optimizationTemp;
+// Decoding goes through glycin's sandboxed loaders, hundreds of milliseconds:
+// a thread does it, and the event loop applies the colours.
+struct PaletteTask {
+  std::filesystem::path image;
+  std::filesystem::path original;
+  std::string failure;
+  std::uint64_t generation = 0;
+  // Written by the thread.
+  bool decoded = false;
+  std::string accent;
+  std::string secondaryAccent;
+  std::unique_ptr<LoopTask> task;
+};
 
-void extractPalette(const QString &imagePath, const QString &original) {
-  if (!desktopPreferences().value("wallpaperColors").toBool() ||
-      QUrl(wallpaperImageUrl()).toLocalFile() != original)
+struct MediaState {
+  wl_event_loop *eventLoop = nullptr;
+  std::unique_ptr<ProcessRunner> optimizationRunner;
+  std::unique_ptr<ProcessRunner> extractionRunner;
+  std::unique_ptr<PaletteTask> palette;
+  std::filesystem::path selectedPath;
+  std::filesystem::path optimizationPath;
+  std::filesystem::path optimizationTemporary;
+  std::string error;
+  std::uint64_t generation = 0;
+  std::uint64_t taskGeneration = 0;
+  bool selectedVideo = false;
+  bool optimizing = false;
+  bool extracting = false;
+};
+
+MediaState &mediaState() {
+  static MediaState state;
+  return state;
+}
+
+std::filesystem::path cacheStem(const std::filesystem::path &path) {
+  std::error_code error;
+  const auto size = std::filesystem::file_size(path, error);
+  const auto modified = std::filesystem::last_write_time(path, error);
+  const std::string identity =
+      path.string() + (error ? std::string{} : std::to_string(size)) +
+      (error ? std::string{}
+             : std::to_string(modified.time_since_epoch().count()));
+  GChecksum *checksum = g_checksum_new(G_CHECKSUM_SHA256);
+  g_checksum_update(checksum, reinterpret_cast<const guchar *>(identity.data()),
+                    identity.size());
+  const auto *digest = g_checksum_get_string(checksum);
+  const auto result = std::filesystem::path(g_get_user_cache_dir()) /
+                      "lunadash" / "wallpapers" / digest;
+  g_checksum_free(checksum);
+  return result;
+}
+
+std::filesystem::path ensureCacheDirectory(const std::filesystem::path &file,
+                                           std::string *error) {
+  const auto directory = file.parent_path();
+  std::error_code filesystemError;
+  std::filesystem::create_directories(directory, filesystemError);
+  if (filesystemError) {
+    *error = "Could not create the wallpaper preview cache.";
+    return {};
+  }
+  return directory;
+}
+
+std::array<double, 3> rgbToHsl(double red, double green, double blue) {
+  const double maximum = std::max({red, green, blue});
+  const double minimum = std::min({red, green, blue});
+  const double lightness = (maximum + minimum) / 2.0;
+  if (maximum == minimum)
+    return {0.0, 0.0, lightness};
+
+  const double delta = maximum - minimum;
+  const double saturation = lightness > 0.5 ? delta / (2.0 - maximum - minimum)
+                                            : delta / (maximum + minimum);
+  double hue = 0.0;
+  if (maximum == red)
+    hue = (green - blue) / delta + (green < blue ? 6.0 : 0.0);
+  else if (maximum == green)
+    hue = (blue - red) / delta + 2.0;
+  else
+    hue = (red - green) / delta + 4.0;
+  return {hue / 6.0, saturation, lightness};
+}
+
+std::string hslHex(double hue, double saturation, double lightness) {
+  const auto component = [hue, saturation, lightness](double offset) {
+    const double k = std::fmod(offset + hue * 12.0, 12.0);
+    const double chroma = saturation * std::min(lightness, 1.0 - lightness);
+    return lightness -
+           chroma * std::max(-1.0, std::min({k - 3.0, 9.0 - k, 1.0}));
+  };
+  const auto channel = [](double value) {
+    return static_cast<unsigned>(std::lround(value * 255.0));
+  };
+  constexpr char digits[] = "0123456789abcdef";
+  std::string color = "#000000";
+  const std::array<unsigned, 3> channels{channel(component(0.0)),
+                                         channel(component(8.0 / 12.0)),
+                                         channel(component(4.0 / 12.0))};
+  for (std::size_t i = 0; i < channels.size(); ++i) {
+    color[1 + i * 2] = digits[(channels[i] >> 4) & 0xf];
+    color[2 + i * 2] = digits[channels[i] & 0xf];
+  }
+  return color;
+}
+
+// On the task's thread: no preference or settings access.
+void decodePalette(PaletteTask &task) {
+  GdkPixbuf *loaded = gdk_pixbuf_new_from_file_at_scale(task.image.c_str(), 96,
+                                                        96, TRUE, nullptr);
+  if (!loaded)
     return;
-  QImageReader reader(imagePath);
-  reader.setAutoTransform(true);
-  reader.setScaledSize(reader.size().scaled(96, 96, Qt::KeepAspectRatio));
-  const QImage image = reader.read();
-  if (image.isNull())
-    return;
+  GdkPixbuf *oriented = gdk_pixbuf_apply_embedded_orientation(loaded);
+  g_object_unref(loaded);
+  GdkPixbuf *image = oriented;
+
   std::array<double, 24> weights{};
   std::array<double, 24> saturation{};
-  for (int y = 0; y < image.height(); ++y) {
-    for (int x = 0; x < image.width(); ++x) {
-      const QColor color = image.pixelColor(x, y);
-      if (color.alphaF() < 0.5 || color.lightnessF() < 0.08 ||
-          color.lightnessF() > 0.93 || color.hslHueF() < 0)
+  const int imageWidth = gdk_pixbuf_get_width(image);
+  const int imageHeight = gdk_pixbuf_get_height(image);
+  const int channels = gdk_pixbuf_get_n_channels(image);
+  const int rowStride = gdk_pixbuf_get_rowstride(image);
+  const bool hasAlpha = gdk_pixbuf_get_has_alpha(image);
+  const guchar *pixels = gdk_pixbuf_read_pixels(image);
+  for (int y = 0; y < imageHeight; ++y) {
+    const auto *row = pixels + y * rowStride;
+    for (int x = 0; x < imageWidth; ++x) {
+      const auto *pixel = row + x * channels;
+      const double alpha = hasAlpha ? pixel[3] / 255.0 : 1.0;
+      if (alpha < 0.5)
         continue;
-      const int index = std::clamp(int(color.hslHueF() * 24), 0, 23);
-      const double weight = 0.05 + color.hslSaturationF();
+      const auto hsl =
+          rgbToHsl(pixel[0] / 255.0, pixel[1] / 255.0, pixel[2] / 255.0);
+      if (hsl[2] < 0.08 || hsl[2] > 0.93)
+        continue;
+      const auto index = std::clamp(static_cast<int>(hsl[0] * 24.0), 0, 23);
+      const double weight = 0.05 + hsl[1];
       weights[index] += weight;
-      saturation[index] += color.hslSaturationF() * weight;
+      saturation[index] += hsl[1] * weight;
     }
   }
+  g_object_unref(image);
+  task.decoded = true;
+
   const auto largest = std::max_element(weights.begin(), weights.end());
   if (*largest <= 0)
     return;
-  const int index = int(largest - weights.begin());
+  const int index = static_cast<int>(largest - weights.begin());
   const double hue = (index + 0.5) / 24.0;
   const double sat = std::clamp(saturation[index] / *largest, 0.25, 0.65);
-  QString error;
-  updateDesktopPreferences(
-      {{"accent", QColor::fromHslF(hue, sat, 0.78).name()},
-       {"secondaryAccent", QColor::fromHslF(hue, 0.22, 0.65).name()}},
-      &error);
-  if (!error.isEmpty())
-    mediaError = error;
-}
-} // namespace
-
-namespace {
-QString wallpaperCacheStem(const QString &path) {
-  const QFileInfo info(path);
-  const QByteArray key =
-      (path + QString::number(info.size()) +
-       QString::number(info.lastModified().toMSecsSinceEpoch()))
-          .toUtf8();
-  return QStandardPaths::writableLocation(
-             QStandardPaths::GenericCacheLocation) +
-         "/lunadash/wallpapers/" +
-         QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex();
-}
+  task.accent = hslHex(hue, sat, 0.78);
+  task.secondaryAccent = hslHex(hue, 0.22, 0.65);
 }
 
-QString wallpaperPoster(const QString &path) {
-  return wallpaperCacheStem(path) + ".png";
+bool mediaBusy() {
+  const auto &state = mediaState();
+  return state.palette || state.optimizationRunner->busy() ||
+         state.extractionRunner->busy();
 }
 
-QString wallpaperPlaybackPath(const QString &path) {
-  if (!wallpaperIsVideo(path))
-    return path;
-  const QString proxy = wallpaperCacheStem(path) + "-1080p30.mp4";
-  if (QFileInfo::exists(proxy))
-    return proxy;
-  // While the one-time proxy is being built, keep the heavy source off the
-  // Qt Quick render loop. If optimization is unavailable or failed, fall back
-  // to the original file instead of disabling live wallpaper entirely.
-  return optimization && optimizationPath == path ? QString{} : path;
-}
+void startMediaTasks();
 
-QJsonObject wallpaperMediaStatus() {
-  return {
-      {"extracting", bool(extraction)},
-      {"optimizing", bool(optimization)},
-      {"optimizedPath", optimizationPath},
-      {"error", mediaError},
-      {"ffmpegAvailable", !QStandardPaths::findExecutable("ffmpeg").isEmpty()}};
-}
-
-void refreshWallpaperPalette(const QString &path, bool video) {
-  requestedPath = path;
-  mediaError.clear();
-
-  if (optimization && optimizationPath != path) {
-    optimization->disconnect();
-    QObject::connect(optimization, &QProcess::finished, optimization,
-                     &QObject::deleteLater);
-    optimization->kill();
-    if (!optimizationTemp.isEmpty())
-      QFile::remove(optimizationTemp);
-    optimization = nullptr;
-    optimizationPath.clear();
-    optimizationTemp.clear();
+void finishPalette() {
+  auto &state = mediaState();
+  const auto palette = std::move(state.palette);
+  if (palette->generation == state.generation &&
+      wallpaperImagePath() == palette->original) {
+    std::string error;
+    if (!palette->decoded) {
+      if (state.error.empty())
+        state.error = palette->failure;
+    } else if (!palette->accent.empty() &&
+               !updateDesktopPreferences(
+                   {{"accent", palette->accent},
+                    {"secondaryAccent", palette->secondaryAccent}},
+                   &error)) {
+      state.error = std::move(error);
+    }
   }
-  if (extraction) {
-    extraction->disconnect();
-    QObject::connect(extraction, &QProcess::finished, extraction,
-                     &QObject::deleteLater);
-    extraction->kill();
-    extraction = nullptr;
-  }
-  if (!video) {
-    extractPalette(path, path);
+  if (palette->generation != state.generation && !mediaBusy())
+    startMediaTasks();
+}
+
+// Colours the desktop after `imagePath`, a picture of the selected `original`.
+void extractPalette(const std::filesystem::path &imagePath,
+                    const std::filesystem::path &original,
+                    std::string failure) {
+  auto &state = mediaState();
+  if (state.palette || !desktopPreferences().value("wallpaperColors", true) ||
+      wallpaperImagePath() != original)
+    return;
+  auto palette = std::make_unique<PaletteTask>();
+  palette->image = imagePath;
+  palette->original = original;
+  palette->failure = std::move(failure);
+  palette->generation = state.generation;
+  palette->task = std::make_unique<LoopTask>(
+      state.eventLoop, [raw = palette.get()] { decodePalette(*raw); },
+      finishPalette);
+  if (!palette->task->started()) {
+    state.error = "Could not start reading the wallpaper colours.";
     return;
   }
-  const auto poster = wallpaperPoster(path);
-  const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+  state.palette = std::move(palette);
+}
 
-  // Keep the original file untouched. Live wallpapers play a bounded
-  // 1080p/30fps cache proxy so 4K60 sources don't force Qt Quick to decode and
-  // composite a full-size frame on every video tick.
-  const QString proxy = wallpaperCacheStem(path) + "-1080p30.mp4";
-  if (!QFileInfo::exists(proxy) && !optimization && !ffmpeg.isEmpty()) {
-    if (QDir().mkpath(QFileInfo(proxy).absolutePath())) {
-      auto *process = new QProcess(QCoreApplication::instance());
-      optimization = process;
-      optimizationPath = path;
-      optimizationTemp = proxy + ".part.mp4";
-      QFile::remove(optimizationTemp);
-      process->setStandardOutputFile(QProcess::nullDevice());
-      process->setStandardErrorFile(QProcess::nullDevice());
-      QObject::connect(
-          process, &QProcess::errorOccurred, process,
-          [process](QProcess::ProcessError error) {
-            if (error != QProcess::FailedToStart)
-              return;
-            if (!optimizationTemp.isEmpty())
-              QFile::remove(optimizationTemp);
-            if (optimization == process) {
-              optimization = nullptr;
-              optimizationPath.clear();
-              optimizationTemp.clear();
-            }
-            mediaError = "Could not start ffmpeg for the live wallpaper proxy.";
-            process->deleteLater();
-          });
-      QObject::connect(
-          process, &QProcess::finished, process,
-          [process, path, proxy](int code, QProcess::ExitStatus status) {
-            const QString temp = optimizationTemp;
-            const bool current = optimization == process &&
-                                 optimizationPath == path;
-            if (current && code == 0 && status == QProcess::NormalExit &&
-                QFileInfo::exists(temp) && QFileInfo(temp).size() > 0) {
-              QFile::remove(proxy);
-              if (!QFile::rename(temp, proxy))
-                mediaError = "Could not publish the optimized wallpaper proxy.";
-            } else if (!temp.isEmpty()) {
-              QFile::remove(temp);
-              if (current && mediaError.isEmpty())
-                mediaError = "Could not optimize the live wallpaper.";
-            }
-            if (optimization == process) {
-              optimization = nullptr;
-              optimizationPath.clear();
-              optimizationTemp.clear();
-            }
-            process->deleteLater();
-          });
-      process->start(
-          ffmpeg,
-          {"-nostdin", "-v", "error", "-y", "-i", path, "-an", "-vf",
-           "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
-           "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "1",
-           optimizationTemp});
+void finishOptimization(std::uint64_t generation,
+                        const std::filesystem::path &source,
+                        const std::filesystem::path &proxy,
+                        const std::filesystem::path &temporary,
+                        const ProcessResult &result) {
+  auto &state = mediaState();
+  state.optimizing = false;
+  std::error_code filesystemError;
+  if (generation == state.generation && state.selectedPath == source) {
+    const auto size = std::filesystem::file_size(temporary, filesystemError);
+    if (result.success && !filesystemError && size > 0) {
+      std::filesystem::rename(temporary, proxy, filesystemError);
+      if (filesystemError)
+        state.error = "Could not publish the optimized wallpaper proxy.";
+    } else {
+      state.error = "Could not optimize the live wallpaper.";
+    }
+  }
+  if (state.optimizationPath == proxy) {
+    state.optimizationPath.clear();
+    state.optimizationTemporary.clear();
+  }
+  std::filesystem::remove(temporary, filesystemError);
+  if (generation != state.generation && !mediaBusy())
+    startMediaTasks();
+}
+
+void finishExtraction(std::uint64_t generation,
+                      const std::filesystem::path &source,
+                      const std::filesystem::path &poster,
+                      const ProcessResult &result) {
+  auto &state = mediaState();
+  state.extracting = false;
+  std::error_code filesystemError;
+  if (generation == state.generation && state.selectedPath == source) {
+    const auto size = std::filesystem::file_size(poster, filesystemError);
+    if (result.success && !filesystemError && size > 0) {
+      extractPalette(poster, source,
+                     "Could not decode a preview frame from this video.");
+    } else {
+      std::filesystem::remove(poster, filesystemError);
+      state.error = "Could not decode a preview frame from this video.";
+    }
+  } else {
+    std::filesystem::remove(poster, filesystemError);
+  }
+  if (generation != state.generation && !mediaBusy())
+    startMediaTasks();
+}
+
+void startMediaTasks() {
+  auto &state = mediaState();
+  if (!state.eventLoop || mediaBusy())
+    return;
+  state.taskGeneration = state.generation;
+  state.error.clear();
+  const auto source = state.selectedPath;
+  if (!state.selectedVideo) {
+    extractPalette(source, source, "Could not decode the wallpaper image.");
+    return;
+  }
+
+  const auto poster = wallpaperPoster(source);
+  std::error_code filesystemError;
+  const bool posterExists =
+      std::filesystem::is_regular_file(poster, filesystemError);
+  if (posterExists)
+    extractPalette(poster, source, "Could not decode the wallpaper preview.");
+
+  const auto ffmpeg = findExecutable("ffmpeg");
+  if (ffmpeg.empty()) {
+    if (!posterExists)
+      state.error =
+          "Install ffmpeg to generate live wallpaper previews and colors.";
+    return;
+  }
+  const auto proxy = cacheStem(source).string() + "-1080p30.mp4";
+  const auto temporary = std::filesystem::path(proxy + ".part.mp4");
+  if (!posterExists && ensureCacheDirectory(poster, &state.error).empty())
+    return;
+
+  if (!std::filesystem::exists(proxy, filesystemError)) {
+    const auto proxyDirectory = ensureCacheDirectory(proxy, &state.error);
+    if (proxyDirectory.empty())
+      return;
+    std::filesystem::remove(temporary, filesystemError);
+    state.optimizationPath = proxy;
+    state.optimizationTemporary = temporary;
+    state.optimizing = true;
+    if (!state.optimizationRunner->runDetailed(
+            ffmpeg,
+            {"-nostdin",
+             "-v",
+             "error",
+             "-y",
+             "-i",
+             source.string(),
+             "-an",
+             "-vf",
+             "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_"
+             "ratio=decrease:force_divisible_by=2,fps=30",
+             "-c:v",
+             "libx264",
+             "-preset",
+             "veryfast",
+             "-crf",
+             "24",
+             "-pix_fmt",
+             "yuv420p",
+             "-movflags",
+             "+faststart",
+             "-threads",
+             "1",
+             temporary.string()},
+            [generation = state.generation, source, proxy,
+             temporary](const ProcessResult &result) {
+              finishOptimization(generation, source, proxy, temporary, result);
+            },
+            0)) {
+      state.optimizing = false;
+      state.error = "Could not start ffmpeg for the live wallpaper proxy.";
+      state.optimizationPath.clear();
+      state.optimizationTemporary.clear();
     }
   }
 
-  if (QFileInfo::exists(poster)) {
-    extractPalette(poster, path);
+  if (posterExists)
+    return;
+  state.extracting = true;
+  if (!state.extractionRunner->runDetailed(
+          ffmpeg,
+          {"-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+           "-i", source.string(), "-frames:v", "1", "-vf", "scale=640:-2",
+           "-threads", "1", poster.string()},
+          [generation = state.generation, source,
+           poster](const ProcessResult &result) {
+            finishExtraction(generation, source, poster, result);
+          },
+          12000)) {
+    state.extracting = false;
+    state.error = "Could not start ffmpeg for the wallpaper preview.";
+  }
+}
+} // namespace
+
+std::filesystem::path wallpaperPoster(const std::filesystem::path &path) {
+  return cacheStem(path).string() + ".png";
+}
+
+std::filesystem::path wallpaperPlaybackPath(const std::filesystem::path &path) {
+  if (!wallpaperIsVideo(path))
+    return path;
+  const std::filesystem::path proxy = cacheStem(path).string() + "-1080p30.mp4";
+  std::error_code error;
+  if (std::filesystem::is_regular_file(proxy, error))
+    return proxy;
+  const auto &state = mediaState();
+  return state.optimizing && state.optimizationPath == proxy
+             ? std::filesystem::path{}
+             : path;
+}
+
+nlohmann::json wallpaperMediaStatus() {
+  const auto &state = mediaState();
+  return {{"extracting", state.extracting},
+          {"optimizing", state.optimizing},
+          {"optimizedPath", state.optimizationPath.string()},
+          {"error", state.error},
+          {"ffmpegAvailable", !findExecutable("ffmpeg").empty()}};
+}
+
+void refreshWallpaperPalette(wl_event_loop *eventLoop,
+                             const std::filesystem::path &path, bool video) {
+  auto &state = mediaState();
+  if (!eventLoop) {
+    state.error = "Wallpaper processing requires the compositor event loop.";
     return;
   }
-  if (ffmpeg.isEmpty()) {
-    mediaError =
-        "Install ffmpeg to generate live wallpaper previews and colors.";
-    return;
+  if (state.eventLoop && state.eventLoop != eventLoop)
+    cancelWallpaperPalette();
+  state.eventLoop = eventLoop;
+  if (!state.optimizationRunner)
+    state.optimizationRunner =
+        std::make_unique<ProcessRunner>(eventLoop, false);
+  if (!state.extractionRunner)
+    state.extractionRunner = std::make_unique<ProcessRunner>(eventLoop, false);
+  state.selectedPath = path;
+  state.selectedVideo = video;
+  ++state.generation;
+  state.error.clear();
+  startMediaTasks();
+}
+
+void cancelWallpaperPalette() {
+  auto &state = mediaState();
+  state.palette.reset();
+  if (state.optimizationRunner) {
+    state.optimizationRunner->cancel();
+    state.optimizationRunner.reset();
   }
-  if (!QDir().mkpath(QFileInfo(poster).absolutePath())) {
-    mediaError = "Could not create the wallpaper preview cache.";
-    return;
+  if (state.extractionRunner) {
+    state.extractionRunner->cancel();
+    state.extractionRunner.reset();
   }
-  auto *process = new QProcess(QCoreApplication::instance());
-  extraction = process;
-  auto *timeout = new QTimer(process);
-  timeout->setSingleShot(true);
-  QObject::connect(timeout, &QTimer::timeout, process,
-                   [process] { process->kill(); });
-  QObject::connect(process, &QProcess::errorOccurred, process,
-                   [process](QProcess::ProcessError error) {
-                     if (error == QProcess::FailedToStart) {
-                       mediaError =
-                           "Could not start ffmpeg for the wallpaper preview.";
-                       if (extraction == process)
-                         extraction = nullptr;
-                       process->deleteLater();
-                     }
-                   });
-  QObject::connect(
-      process, &QProcess::finished, process,
-      [process, timeout, path, poster](int code, QProcess::ExitStatus status) {
-        timeout->stop();
-        if (requestedPath == path) {
-          if (code == 0 && status == QProcess::NormalExit &&
-              QFileInfo::exists(poster))
-            extractPalette(poster, path);
-          else {
-            QFile::remove(poster);
-            mediaError = "Could not decode a preview frame from this video.";
-          }
-        }
-        if (extraction == process)
-          extraction = nullptr;
-        process->deleteLater();
-      });
-  process->setStandardOutputFile(QProcess::nullDevice());
-  process->setStandardErrorFile(QProcess::nullDevice());
-  process->start(ffmpeg,
-                 {"-nostdin", "-v", "error", "-y", "-protocol_whitelist",
-                  "file,pipe", "-i", path, "-frames:v", "1", "-vf",
-                  "scale=640:-2", "-threads", "1", poster});
-  timeout->start(12000);
+  std::error_code error;
+  if (!state.optimizationTemporary.empty())
+    std::filesystem::remove(state.optimizationTemporary, error);
+  state.eventLoop = nullptr;
+  state.optimizationPath.clear();
+  state.optimizationTemporary.clear();
+  state.optimizing = false;
+  state.extracting = false;
+  ++state.generation;
 }
 } // namespace LunaDash

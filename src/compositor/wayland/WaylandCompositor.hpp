@@ -1,147 +1,363 @@
 #pragma once
 
+#include "compositor/commands/CommandRegistry.hpp"
+#include "compositor/input/CompositorActions.hpp"
+#include "compositor/ipc/ControlServer.hpp"
 #include "compositor/layout/WindowLayout.hpp"
+#include "compositor/session/CompositorOptions.hpp"
+#include "compositor/session/SessionHelpers.hpp"
+#include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/WindowAnimation.hpp"
-#include <QHash>
-#include <QJsonObject>
-#include <QObject>
-#include <QProcess>
-#include <QProcessEnvironment>
-#include <QRect>
-#include <QSet>
+#include "config/session/SessionConfig.hpp"
+#include "core/process/ProcessEnvironment.hpp"
+#include "core/filesystem/TemporaryDirectory.hpp"
+#include "core/process/ProcessRunner.hpp"
+#include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
+
+struct wlr_layer_surface_v1;
+struct wlr_scene_buffer;
+struct wlr_scene_rect;
+struct wlr_scene_tree;
 
 namespace LunaDash {
 
 class WindowSwitcher;
-struct WindowTemplate;
 class ScreenCapture;
 class BrightnessSettings;
 class DdcBrightnessSettings;
-class ShellModules;
 class AudioSettings;
 class PowerSettings;
-class SystemStatus;
-class WeatherStatus;
 class XWaylandSupport;
-class NetworkStatus;
 class PluginManager;
-class ControlServer;
 class SessionActions;
-class ShortcutSettings;
-class UpdateChecker;
+class SessionServices;
+class KeyBindings;
+class VideoWallpaperPlayer;
 struct ClientWindow;
+struct CompositorCommands;
+struct CompositorActions;
 
-class WaylandCompositor final : public QObject {
+class WaylandCompositor final {
 public:
-  WaylandCompositor(const QByteArray &socket, bool fullscreen, bool startShell,
-                    const QString &rendererPreference);
-  ~WaylandCompositor() override;
+  // Creates the registries and desktop services; does not start wlroots.
+  explicit WaylandCompositor(const CompositorOptions &options);
+  ~WaylandCompositor();
 
-  QProcess *spawn(const QStringList &arguments, const QString &program = {},
-                  bool required = true);
-  bool saveScreenshot(const QString &path,
-                      const std::function<void(bool)> &finished = {});
-  void saveState(const QString &path);
+
+  bool start();
+
+  ProcessRunner *spawn(
+      const std::vector<std::string> &arguments, const std::string &program = {},
+      bool required = true,
+      std::function<void(const ProcessResult &)> completion = {});
+  bool saveScreenshot(const std::string &path);
+  void saveState(const std::string &path);
   bool hasProcessFailure() const;
+  int runEventLoop(bool profile = false);
+  void terminateEventLoop(int exitCode);
+  bool scheduleEventLoopCallback(int delayMilliseconds,
+                                 std::function<void()> callback);
   void closeTestSession(const std::function<void(bool)> &finished);
+  // Runs `slintlu msg call Shell.request <action> <argument>`: the shell's own
+  // IPC, the same any compositor's shortcut can use.
+  void sendShellRequest(std::string_view action, std::string_view argument = {});
+  // Publishes the workspaces over ext-workspace-v1; arrange() calls it.
+  void publishWorkspaces();
+
 
 private:
+
+  friend struct CompositorCommands;
+  friend struct CompositorActions;
+
   class Impl;
+  struct ThumbnailWriteState;
+
+  struct CaptureState {
+    std::string last;
+    std::string error;
+  };
+
+  // Compositor lifetime and the supervised session shell.
+  struct LifecycleState {
+    bool shuttingDown = false;
+    bool logoutPending = false;
+    bool testStopping = false;
+    bool processFailure = false;
+    bool shellRestartScheduled = false;
+    int shellRestartFailures = 0;
+  };
+
+  // Requests the shell picks up from state(): each serial changes once per request.
+  struct ActivationEnvironmentState {
+    bool published = false;
+    std::string error;
+  };
+
+  // The workspace overview: every workspace zoomed out with live previews of
+  // its windows, like niri's overview.
+  struct OverviewState {
+    struct Preview {
+      int window = 0;
+      int workspace = 0;
+      Rect rect;
+    };
+    bool open = false;
+    // 0 is the normal view, 1 fully zoomed out.
+    double progress = 0.0;
+    double velocity = 0.0;
+    std::uint64_t lastStep = 0;
+    wlr_scene_tree *tree = nullptr;
+    wlr_scene_rect *dim = nullptr;
+    std::unordered_map<int, wlr_scene_tree *> previewTrees;
+
+    std::unordered_map<int, wlr_scene_tree *> previewFrames;
+    std::unordered_map<int, std::unordered_map<wlr_scene_buffer *, wlr_scene_buffer *>>
+        previewBuffers;
+    std::vector<Preview> previews;
+    // RGBA of the focus ring, read when the overview opens.
+    float accent[4] = {0.61f, 0.80f, 0.98f, 1.0f};
+    int hovered = 0;
+    int pressed = 0;
+    double pressX = 0.0;
+    double pressY = 0.0;
+    bool dragging = false;
+    // A press that went to the shell: its motion and release go there too.
+    bool shellPress = false;
+    // Wheel distance not yet turned into a step, vertical and horizontal.
+    double scroll = 0.0;
+    double scrollHorizontal = 0.0;
+    // The workspace shown in the middle: follows workspace_ on a spring, so
+    // switching workspaces in the overview slides the column of workspaces.
+    double view = 0.0;
+    double viewVelocity = 0.0;
+
+    struct TileMotion {
+      double x = 0.0;
+      double y = 0.0;
+      double vx = 0.0;
+      double vy = 0.0;
+    };
+    std::unordered_map<int, TileMotion> tileMotion;
+    double stepSeconds = 0.0;
+  };
+
+  // Counters reported by state() for input diagnostics.
+  struct KeyboardDiagnostics {
+    int modifierResends = 0;
+    int keypadKeyForwards = 0;
+  };
+
+  // Declared before d: the runtime reads them through Impl::options().
+  const CompositorOptions options_;
   std::unique_ptr<Impl> d;
 
-  WindowSwitcher *windowSwitcher_ = nullptr;
-  ScreenCapture *screenCapture_ = nullptr;
-  BrightnessSettings *brightnessSettings_ = nullptr;
-  DdcBrightnessSettings *ddcBrightnessSettings_ = nullptr;
-  ShellModules *shellModules_ = nullptr;
-  AudioSettings *audioSettings_ = nullptr;
-  PowerSettings *powerSettings_ = nullptr;
-  SessionActions *sessionActions_ = nullptr;
-  ShortcutSettings *shortcutSettings_ = nullptr;
-  UpdateChecker *updateChecker_ = nullptr;
-  std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
-  SystemStatus *systemStatus_ = nullptr;
-  WeatherStatus *weatherStatus_ = nullptr;
-  NetworkStatus *networkStatus_ = nullptr;
-  XWaylandSupport *xwayland_ = nullptr;
-  PluginManager *pluginManager_ = nullptr;
-  ControlServer *controlServer_ = nullptr;
+  CommandRegistry commands_;
+  ActionRegistry actions_;
+  SessionHelperRegistry sessionHelpers_;
 
-  QString controlPath_;
-  QProcessEnvironment clientEnvironment_;
+  std::unique_ptr<WindowSwitcher> windowSwitcher_;
+  // X11 windows' own icons (updateX11Icon).
+  TemporaryDirectory windowIcons_;
+  std::unique_ptr<VideoWallpaperPlayer> videoWallpaper_;
+  std::unique_ptr<ScreenCapture> screenCapture_;
+  std::unique_ptr<BrightnessSettings> brightnessSettings_;
+  std::unique_ptr<DdcBrightnessSettings> ddcBrightnessSettings_;
+  std::unique_ptr<AudioSettings> audioSettings_;
+  std::unique_ptr<PowerSettings> powerSettings_;
+  std::unique_ptr<SessionActions> sessionActions_;
+  std::unique_ptr<SessionServices> sessionServices_;
+  std::unique_ptr<KeyBindings> keyBindings_;
+  std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
+  std::unique_ptr<XWaylandSupport> xwayland_;
+  std::unique_ptr<PluginManager> pluginManager_;
+  std::unique_ptr<ControlServer> controlServer_;
+  // What `subscribe` connections were last told, by event (ipc/Events.cpp).
+  std::map<std::string, Json, std::less<>> publishedEvents_;
+  bool eventsScheduled_ = false;
+
+  std::string controlPath_;
+  ProcessEnvironment clientEnvironment_;
   std::vector<std::unique_ptr<ClientWindow>> clients_;
-  QList<QProcess *> processes_;
+  std::shared_ptr<ThumbnailWriteState> thumbnailWrite_;
+  std::vector<std::shared_ptr<ProcessRunner>> processes_;
+  int queuedThumbnailSerial_ = 0;
+  std::vector<int> queuedThumbnailWindows_;
   ClientWindow *focused_ = nullptr;
 
   int nextWindowId_ = 1;
   int workspace_ = 0;
-  int settingsSerial_ = 0;
-  QString settingsPage_ = "general";
-  int pickerSerial_ = 0;
-  int launcherSerial_ = 0;
-  int shellActionSerial_ = 0;
-  QString shellAction_;
-  int scratchpadWindow_ = 0;
-  qint64 scratchpadProcess_ = 0;
-  bool scratchpadPending_ = false;
-  quint64 scratchpadGeneration_ = 0;
-  QString scratchpadError_;
-  bool launcherVisible_ = false;
+  // Direction of a pending workspace change (1 next, -1 previous) for the next arrange().
+  int workspaceSlide_ = 0;
+  // The shell, launcher and autostart commands from session.json.
+  SessionConfig session_;
   const WindowTemplate *windowTemplate_ = nullptr;
   std::unique_ptr<WindowLayout> windowLayout_;
-  QHash<int, int> resizeOriginalWidths_;
-  bool shuttingDown_ = false;
-  bool logoutPending_ = false;
-  bool testStopping_ = false;
-  bool processFailure_ = false;
-  bool shellRestartScheduled_ = false;
-  int shellRestartFailures_ = 0;
   bool shortcutCapture_ = false;
-  bool activationEnvironmentPublished_ = false;
-  QString activationEnvironmentError_;
-  QString lastCapture_;
-  QString captureError_;
-  int modifierResends_ = 0;
-  int keypadKeyForwards_ = 0;
 
+  CaptureState capture_;
+  LifecycleState lifecycle_;
+  // The shell reported its launcher open (launcher-visible), for toggling it.
+  bool launcherVisible_ = false;
+  ActivationEnvironmentState activationEnvironment_;
+  KeyboardDiagnostics keyboardDiagnostics_;
+  OverviewState overview_;
+
+  // Construction and start steps (WaylandCompositor.cpp).
+  void registerBuiltins();
+  void createDesktopServices();
+  bool startControlServer();
+  void startXWayland();
+
+  // Session lifetime (compositor/session/SessionStartup.cpp).
+  void startSessionClients(bool startShell);
   void requestShutdown();
   void scheduleShellRestart();
-  void publishSessionActivationEnvironment(
-      const std::function<void()> &ready = {});
-  void captureScreen();
-  bool launchExternalCommand(QStringList command, QString *error,
+  void
+  publishSessionActivationEnvironment(const std::function<void()> &ready = {});
+  bool launchExternalCommand(std::vector<std::string> command, std::string *error,
                              bool x11Helper = false);
-  void resendKeyboardModifiers();
+
+  // Shell requests (compositor/session/ShellRequests.cpp).
   void setLauncherVisible(bool visible, bool publish = true);
-  QString nextCapturePath() const;
-  void configure(ClientWindow *client, const QRect &rectangle);
+  // The shell shows the page; it opens its first page for a name it does not know.
+  void openSettingsPage(const std::string &page);
+  bool openWallpaperPicker(std::string *error);
+
+  // Screenshots (compositor/capture/ScreenshotRequests.cpp).
+  void captureScreen();
+  void onScreenCaptureFinished(const std::string &path, const std::string &error);
+  std::string nextCapturePath() const;
+
+  // Window layout (compositor/window/Arrange.cpp, WindowLayoutSettings.cpp).
+  void configure(ClientWindow *client, const Rect &rectangle);
   void arrange();
-  QRect workArea() const;
-  QJsonObject currentWindowLayoutSettings() const;
-  bool updateWindowLayoutSettings(const QJsonObject &changes, QString *error);
-  QJsonObject state() const;
-  QJsonObject control(const QJsonObject &request);
+  // The fullscreen window of the current workspace, if one is mapped there.
+  ClientWindow *workspaceFullscreen() const;
+  // It steps aside while another window of its workspace has focus: hidden,
+  // still in the layout and the overview, to be picked again.
+  bool steppedAsideFor(const ClientWindow &fullscreen) const;
+  // Its place in the layout: a fullscreen window's column, not the screen, so
+  // windows keep their order as the columns scroll.
+  Rect columnGeometry(const ClientWindow &client) const;
+  // A fullscreen window does not minimize itself (see Arrange.cpp).
+  bool refusesMinimize(const ClientWindow &client, bool minimize) const;
+  // Applies opacity, blur and eye-care preferences to the window effects.
+  void applyVisualPreferences(const Json &preferences);
+  // Switches to the selected window template; true when it changed.
+  bool selectWindowTemplate();
+  void installWindowPlacementFilter();
+  Rect floatingGeometry(const ClientWindow &client, const Rect &area) const;
+  // Places windows anew when stacking takes over (arrange()).
+  void placeSwitchedToStacking();
+  Rect workArea() const;
+  Json currentWindowLayoutSettings() const;
+  // The window template in use: a layout plugin's, or tiling in its fill or
+  // scrolling mode.
+  std::string selectedWindowTemplateKey() const;
+  bool updateWindowLayoutSettings(const Json &changes, std::string *error);
+  bool performLayoutAction(const std::string &action, const Json &payload);
+
+  // What the get-* requests answer, one topic each, as sway's get_* requests
+  // (compositor/ipc/StateSnapshot.cpp).
+  Json describeVersion() const;
+  Json describeClient(const ClientWindow &client) const;
+  // Reads the icon an X11 window sets itself into its iconFile.
+  void updateX11Icon(ClientWindow *client);
+  Json describeWorkspaces() const;
+  Json describeLayout() const;
+  Json describePreferences() const;
+  Json describeAppearance() const;
+  Json describeWallpaper() const;
+  Json describeDevices() const;
+  Json describeSession() const;
+  Json describeRenderer() const;
+  Json describeExtensions() const;
+  Json describeSettings() const;
+  // sway-style event subscriptions (compositor/ipc/Events.cpp).
+  std::optional<ControlServer::Subscription>
+  subscribe(std::string_view request);
+  Json eventSnapshot(std::string_view event) const;
+  bool hasSubscribers() const;
+  // Sends each subscribed event what changed since it was last told.
+  void publishEvents();
+  // publishEvents() once per event-loop pass, however often it is asked for.
+  void scheduleEvents();
+  void watchEvents();
+  Json describeClients(Json &xwaylandUtilities) const;
+  Json describeTiling() const;
+  Json describeXWayland(Json utilitySurfaces) const;
+  Json describeInput(const Json &preferences) const;
+  Json describeWallpaperState() const;
+  // IPC requests (compositor/commands/CommandTable.cpp).
+  Json control(const Json &request);
+  // Diagnostics beyond state(): input focus, cursor, layers, helpers, frame timing.
+  Json debugSnapshot() const;
+
+  // Window focus and state (compositor/window/WindowFocus.cpp).
   void focus(ClientWindow *client);
   void raiseWithDialogs(ClientWindow *client);
-  void activateTask(int window);
-  void beginWindowSwitch(int direction, bool workspaces = false);
-  void selectWorkspace(int workspace);
-  void publishWindowLayout();
-  void captureWorkspaceThumbnail(int serial, QList<int> windows);
-  void finishWindowSwitch(bool accept);
   void setMaximized(ClientWindow *client, bool maximized);
   void setFullscreen(ClientWindow *client, bool fullscreen);
+  void minimizeClient(ClientWindow *client);
   void focusNext(int direction);
   void synchronizeWindowFocus();
   void updateClientMetadata(ClientWindow *client);
   void removeClient(ClientWindow *client);
-  void handleShortcut(const QString &action);
-  bool toggleScratchpad(QString *error);
-  void adoptScratchpad(ClientWindow *client);
+  ClientWindow *clientById(int id) const;
+
+  // Window switcher and workspaces (compositor/window/WindowSwitch.cpp).
+  void activateTask(int window);
+  void beginWindowSwitch(int direction, bool workspaces = false);
+  void selectWorkspace(int workspace);
+  // Workspaces follow the windows: the occupied ones plus one empty workspace
+  // after them (and the current one while it is still shown).
+  int workspaceCount() const;
+  // Removes empty workspaces between occupied ones, except the current one.
+  void compactWorkspaces();
+  // The video wallpaper player's surfaces stay below the shell's wallpaper.
+  bool videoWallpaperSurface(const wlr_layer_surface_v1 *surface) const;
+  void publishWindowLayout();
+  void captureWorkspaceThumbnail(int serial, std::vector<int> windows);
+  void pollThumbnailWrite();
+  void finishWindowSwitch(bool accept);
+
+  // Workspace overview (compositor/window/WorkspaceOverview.cpp).
+  void toggleOverview();
+  void closeOverview();
+  bool overviewShown() const;
+  bool overviewOpen() const;
+  // Steps the zoom to `presentNs` and redraws the previews; called every frame.
+  void advanceOverview(std::uint64_t presentNs);
+  // Pointer and key handling while the overview is shown; true when consumed.
+  bool overviewPointerMotion();
+  bool overviewPointerButton(std::uint32_t button, bool pressed);
+  // A wheel step: vertical switches workspaces, horizontal (or Shift)
+  // focuses the window beside the focused one.
+  bool overviewAxis(double delta, bool horizontal);
+  void rebuildOverviewPreviews();
+  Rect overviewRect(const Rect &rectangle, int workspace) const;
+  const OverviewState::Preview *overviewPreviewAt(double x, double y,
+                                                  int except = 0) const;
+  int overviewWorkspaceAt(double y) const;
+  bool pointerOverShell() const;
+  void moveClientToWorkspace(ClientWindow *client, int workspace);
+
+  // Runs an action with its arguments ("focus-workspace 2", "spawn kitty"),
+  // as a key binding or `lunadashctl action` does (compositor/input/CompositorActions.cpp).
+  bool runAction(std::string_view action, std::string *error = nullptr);
+  // Keyboard (compositor/input/Input.cpp).
+  void resendKeyboardModifiers();
   void applyKeyboardConfiguration();
+
 };
 
 } // namespace LunaDash

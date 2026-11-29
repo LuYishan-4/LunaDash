@@ -2,19 +2,59 @@
 #include "compositor/renderer/blur/SceneBackdrop.h"
 #include "compositor/renderer/clip/CornerGeometry.h"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
-#include "core/templates/WaylandSlot.hpp"
+#include "core/log/StallTrace.hpp"
+#include "core/templates/LunaClint.hpp"
 
-#include <QElapsedTimer>
-#include <QRect>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace LunaDash {
 namespace {
+using Clock = std::chrono::steady_clock;
+
+struct Rect {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+
+  bool intersects(const Rect &other) const {
+    return width > 0 && height > 0 && other.width > 0 && other.height > 0 &&
+           x < other.x + other.width && other.x < x + width &&
+           y < other.y + other.height && other.y < y + height;
+  }
+  bool operator==(const Rect &) const = default;
+};
+
+struct Stopwatch {
+  Clock::time_point started{};
+  bool running = false;
+
+  void restart() {
+    started = Clock::now();
+    running = true;
+  }
+  bool isValid() const { return running; }
+  std::int64_t elapsed() const {
+    if (!running)
+      return 0;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() -
+                                                                 started)
+        .count();
+  }
+  void invalidate() { running = false; }
+};
+
 struct Fingerprint {
-  quint64 value = 14695981039346656037ULL;
+  std::uint64_t value = 14695981039346656037ULL;
 
   template <typename T> void add(const T &item) {
     const auto *bytes = reinterpret_cast<const unsigned char *>(&item);
@@ -32,83 +72,93 @@ void setWindowOpacity(wlr_scene_buffer *buffer, int, int, void *data) {
 }
 } // namespace
 
-class WindowGlass::Impl {
+class WindowGlass::Impl : public Templates::LunaClint<WindowGlass::Impl> {
 public:
-  struct SurfaceWatch {
-    Impl *owner = nullptr;
+  struct SurfaceWatch : Templates::LunaClint<SurfaceWatch> {
+    std::function<void()> contentChanged;
     wlr_surface *surface = nullptr;
-    quint64 revision = 0;
+    std::uint64_t revision = 0;
     bool rapid = false;
-    QElapsedTimer commitClock;
-    Templates::WaylandSlot<SurfaceWatch> commit;
-    Templates::WaylandSlot<SurfaceWatch> destroy;
+    Stopwatch commitClock;
+    Templates::WaylandSlot commit;
+    Templates::WaylandSlot destroy;
 
-    SurfaceWatch(Impl *ownerValue, wlr_surface *value)
-        : owner(ownerValue), surface(value) {
-      Templates::attachListener(
-          &surface->events.commit, commit, this,
-          [](wl_listener *listener, void *) {
-            auto *watch = Templates::listenerOwner<SurfaceWatch>(listener);
-            constexpr uint32_t content = WLR_SURFACE_STATE_BUFFER |
-                WLR_SURFACE_STATE_SURFACE_DAMAGE | WLR_SURFACE_STATE_BUFFER_DAMAGE |
-                WLR_SURFACE_STATE_TRANSFORM | WLR_SURFACE_STATE_SCALE |
-                WLR_SURFACE_STATE_VIEWPORT | WLR_SURFACE_STATE_OFFSET;
-            // Callback-only commits do not change pixels. Counting them would
-            // let our own scene damage sustain an idle frame/blur loop.
-            if (watch->surface->current.committed & content) {
-              watch->rapid =
-                  watch->commitClock.isValid() && watch->commitClock.elapsed() < 40;
-              watch->commitClock.restart();
-              ++watch->revision;
-              ++watch->owner->sceneRevision;
-            }
-          });
-      Templates::attachListener(
-          &surface->events.destroy, destroy, this,
-          [](wl_listener *listener, void *) {
-            auto *watch = Templates::listenerOwner<SurfaceWatch>(listener);
-            Templates::detachListener(watch->commit);
-            Templates::detachListener(watch->destroy);
-            watch->surface = nullptr;
-          });
+    SurfaceWatch(wlr_surface *value, std::function<void()> changed)
+        : contentChanged(std::move(changed)), surface(value) {
+      listen<&SurfaceWatch::onCommit, &SurfaceWatch::commit>(
+          &surface->events.commit);
+      listen<&SurfaceWatch::onDestroy, &SurfaceWatch::destroy>(
+          &surface->events.destroy);
     }
-    ~SurfaceWatch() {
-      Templates::detachListener(commit);
-      Templates::detachListener(destroy);
+
+    void onCommit() {
+      constexpr uint32_t content =
+          WLR_SURFACE_STATE_BUFFER | WLR_SURFACE_STATE_SURFACE_DAMAGE |
+          WLR_SURFACE_STATE_BUFFER_DAMAGE | WLR_SURFACE_STATE_TRANSFORM |
+          WLR_SURFACE_STATE_SCALE | WLR_SURFACE_STATE_VIEWPORT |
+          WLR_SURFACE_STATE_OFFSET;
+      if (!(surface->current.committed & content))
+        return;
+      rapid = commitClock.isValid() && commitClock.elapsed() < 40;
+      commitClock.restart();
+      ++revision;
+      contentChanged();
+    }
+
+    void onDestroy() {
+      Templates::detachListeners(commit, destroy);
+      surface = nullptr;
     }
   };
 
-  struct Entry {
+  struct Entry : Templates::LunaClint<Entry> {
     wlr_scene_tree *tree = nullptr;
     wlr_scene_tree *glass = nullptr;
     std::vector<wlr_scene_buffer *> parts;
+    std::vector<ludash_corner_band> bands;
     wlr_buffer *backing = nullptr;
-    Templates::WaylandSlot<Entry> treeDestroy;
-    Templates::WaylandSlot<Entry> glassDestroy;
-    QRect area;
-    QSize clipSize;
+    Templates::WaylandSlot treeDestroy;
+    Templates::WaylandSlot glassDestroy;
+    Rect area;
+    WindowGlass::Size clipSize;
     int cornerRadius = -1;
-    quint64 fingerprint = 0;
-    quint64 revision = 0;
-    quint64 sceneRevision = 0;
+    std::uint64_t fingerprint = 0;
+    std::uint64_t revision = 0;
+    std::uint64_t sceneRevision = 0;
     bool attempted = false;
     bool rapidBackdrop = false;
-    QElapsedTimer captureClock;
-    QString error;
+    Stopwatch captureClock;
+    std::string error;
+    std::uint64_t sharedRevision = 0;
+    bool shared = false;
 
     explicit Entry(wlr_scene_tree *value) : tree(value) {
-      Templates::attachListener(
-          &tree->node.events.destroy, treeDestroy, this,
-          [](wl_listener *listener, void *) {
-            auto *entry = Templates::listenerOwner<Entry>(listener);
-            Templates::detachListener(entry->treeDestroy);
-            entry->tree = nullptr;
-            entry->clearGlass();
-          });
+      listen<&Entry::onTreeDestroy, &Entry::treeDestroy>(
+          &tree->node.events.destroy);
     }
     ~Entry() {
       Templates::detachListener(treeDestroy);
       clearGlass();
+    }
+    void onTreeDestroy() {
+      Templates::detachListener(treeDestroy);
+      tree = nullptr;
+      clearGlass();
+    }
+    void onGlassDestroy() {
+      Templates::detachListener(glassDestroy);
+      glass = nullptr;
+      parts.clear();
+      clipSize = {};
+      cornerRadius = -1;
+      if (backing)
+        wlr_buffer_unlock(backing);
+      backing = nullptr;
+      attempted = false;
+      sceneRevision = 0;
+      rapidBackdrop = false;
+      captureClock.invalidate();
+      sharedRevision = 0;
     }
     void clearGlass() {
       Templates::detachListener(glassDestroy);
@@ -125,6 +175,7 @@ public:
       sceneRevision = 0;
       rapidBackdrop = false;
       captureClock.invalidate();
+      sharedRevision = 0;
     }
     bool createGlass() {
       if (glass)
@@ -133,37 +184,23 @@ public:
       if (!glass)
         return false;
       wlr_scene_node_set_enabled(&glass->node, false);
-      Templates::attachListener(
-          &glass->node.events.destroy, glassDestroy, this,
-          [](wl_listener *listener, void *) {
-            auto *entry = Templates::listenerOwner<Entry>(listener);
-            Templates::detachListener(entry->glassDestroy);
-            entry->glass = nullptr;
-            entry->parts.clear();
-            entry->clipSize = {};
-            entry->cornerRadius = -1;
-            if (entry->backing)
-              wlr_buffer_unlock(entry->backing);
-            entry->backing = nullptr;
-            entry->attempted = false;
-            entry->sceneRevision = 0;
-            entry->rapidBackdrop = false;
-            entry->captureClock.invalidate();
-          });
+      listen<&Entry::onGlassDestroy, &Entry::glassDestroy>(
+          &glass->node.events.destroy);
       return true;
     }
 
-    bool configureClips(QSize size, int radius) {
-      radius = std::max(0, std::min({radius, 32, size.width() / 2,
-                                     size.height() / 2}));
+    bool configureClips(WindowGlass::Size size, int radius) {
+      radius =
+          std::max(0, std::min({radius, 32, size.width / 2, size.height / 2}));
       if (!parts.empty() && clipSize == size && cornerRadius == radius)
         return true;
       ludash_corner_band bands[LUDASH_CORNER_MAX_BANDS];
-      const auto count = ludash_corner_bands(size.width(), size.height(), radius,
+      const auto count = ludash_corner_bands(size.width, size.height, radius,
                                              bands, LUDASH_CORNER_MAX_BANDS);
       if (!count)
         return false;
       std::vector<wlr_scene_buffer *> next;
+      std::vector<ludash_corner_band> nextBands(bands, bands + count);
       for (std::size_t i = 0; i < count; ++i) {
         auto *part = wlr_scene_buffer_create(glass, nullptr);
         if (!part) {
@@ -182,91 +219,187 @@ public:
       for (auto *part : parts)
         wlr_scene_node_destroy(&part->node);
       parts = std::move(next);
+      this->bands = std::move(nextBands);
       clipSize = size;
       cornerRadius = radius;
       attempted = false;
+      sharedRevision = 0;
       return true;
     }
 
     void setBuffer(wlr_buffer *buffer) {
+      // A capture covers the whole glass: every part shows its full band.
+      for (std::size_t i = 0; i < parts.size() && i < bands.size(); ++i) {
+        wlr_scene_node_set_position(&parts[i]->node, bands[i].x, bands[i].y);
+        wlr_scene_buffer_set_dest_size(parts[i], bands[i].width, bands[i].height);
+        if (!parts[i]->node.enabled)
+          wlr_scene_node_set_enabled(&parts[i]->node, true);
+      }
       for (auto *part : parts) {
         const wlr_fbox crop{
-            double(part->node.x) * buffer->width / clipSize.width(),
-            double(part->node.y) * buffer->height / clipSize.height(),
-            double(part->dst_width) * buffer->width / clipSize.width(),
-            double(part->dst_height) * buffer->height / clipSize.height()};
+            double(part->node.x) * buffer->width / clipSize.width,
+            double(part->node.y) * buffer->height / clipSize.height,
+            double(part->dst_width) * buffer->width / clipSize.width,
+            double(part->dst_height) * buffer->height / clipSize.height};
         wlr_scene_buffer_set_source_box(part, &crop);
         wlr_scene_buffer_set_buffer(part, buffer);
       }
+    }
+
+    void setSharedBuffer(wlr_buffer *buffer, std::uint64_t revision,
+                         const Rect &box, int x, int y) {
+      const bool replaced = sharedRevision != revision;
+      sharedRevision = revision;
+      const double scaleX = double(buffer->width) / box.width;
+      const double scaleY = double(buffer->height) / box.height;
+      for (std::size_t i = 0; i < parts.size() && i < bands.size(); ++i) {
+        auto *part = parts[i];
+        const auto &band = bands[i];
+        const int left = std::max(x + band.x, box.x);
+        const int top = std::max(y + band.y, box.y);
+        const int right = std::min(x + band.x + band.width, box.x + box.width);
+        const int bottom = std::min(y + band.y + band.height, box.y + box.height);
+        const bool visible = right > left && bottom > top;
+        // Parts off the output get the new backdrop too: they show it as soon
+        // as they come back on screen.
+        if (replaced)
+          wlr_scene_buffer_set_buffer(part, buffer);
+        if (part->node.enabled != visible)
+          wlr_scene_node_set_enabled(&part->node, visible);
+        if (!visible)
+          continue;
+        wlr_scene_node_set_position(&part->node, left - x, top - y);
+        wlr_scene_buffer_set_dest_size(part, right - left, bottom - top);
+        const wlr_fbox crop{(left - box.x) * scaleX, (top - box.y) * scaleY,
+                            (right - left) * scaleX, (bottom - top) * scaleY};
+        wlr_scene_buffer_set_source_box(part, &crop);
+      }
+    }
+  };
+
+  // The blurred content below the window layer on one output.
+  struct Backdrop {
+    Rect box;
+    wlr_buffer *buffer = nullptr;
+    std::uint64_t fingerprint = 0;
+    std::uint64_t revision = 0;
+    bool attempted = false;
+    Stopwatch clock;
+
+    Backdrop() = default;
+    Backdrop(const Backdrop &) = delete;
+    Backdrop &operator=(const Backdrop &) = delete;
+    ~Backdrop() {
+      if (buffer)
+        wlr_buffer_unlock(buffer);
     }
   };
 
   wlr_renderer *renderer;
   wlr_allocator *allocator;
+  // Where held explicit-sync client buffers are released (SceneBackdrop).
+  wl_event_loop *loop = nullptr;
   wlr_scene_node *root;
-  Templates::WaylandSlot<Impl> rootDestroy;
+  // Shared backdrops capture everything painted before this node.
+  wlr_scene_node *windowLayer = nullptr;
+  std::vector<std::unique_ptr<Backdrop>> backdrops;
+  std::uint64_t backdropRevision = 0;
+  // A capture put off by throttling asks for a frame when it is due: frames
+  // stop once nothing moves, and the glass would keep the stale capture.
+  wl_event_source *timer = nullptr;
+  Clock::time_point timerDue{};
+  bool timerArmed = false;
+  std::function<void()> requestFrame;
+  Templates::WaylandSlot rootDestroy;
   std::unordered_map<wlr_scene_tree *, std::unique_ptr<Entry>> entries;
   std::unordered_map<wlr_surface *, std::unique_ptr<SurfaceWatch>> watches;
-  std::unordered_map<wlr_scene_tree *, float> steadyOpacity;
   bool enabled = true;
-  quint64 sceneRevision = 1;
+  std::uint64_t sceneRevision = 1;
   int radius = 18;
   float opacity = 0.96f;
   bool ready = false;
   bool failed = false;
-  quint64 frames = 0;
-  QString error;
+  std::uint64_t frames = 0;
+  std::string error;
 
   Impl(wlr_renderer *rendererValue, wlr_allocator *allocatorValue,
-        wlr_scene_node *rootValue)
+       wlr_scene_node *rootValue)
       : renderer(rendererValue), allocator(allocatorValue), root(rootValue) {
     if (root)
-      Templates::attachListener(
-          &root->events.destroy, rootDestroy, this,
-          [](wl_listener *listener, void *) {
-            auto *self = Templates::listenerOwner<Impl>(listener);
-            Templates::detachListener(self->rootDestroy);
-            self->entries.clear();
-            self->watches.clear();
-            self->steadyOpacity.clear();
-            self->root = nullptr;
-          });
+      listen<&Impl::onRootDestroy, &Impl::rootDestroy>(&root->events.destroy);
+  }
+  void onRootDestroy() {
+    Templates::detachListener(rootDestroy);
+    entries.clear();
+    backdrops.clear();
+    watches.clear();
+    root = nullptr;
+    windowLayer = nullptr;
   }
   ~Impl() {
     Templates::detachListener(rootDestroy);
+    if (timer)
+      wl_event_source_remove(timer);
     entries.clear();
+    backdrops.clear();
     watches.clear();
-    steadyOpacity.clear();
+    ludash_scene_backdrop_finish();
+  }
+
+  static int onTimer(void *data) {
+    auto *self = static_cast<Impl *>(data);
+    self->timerArmed = false;
+    if (self->requestFrame)
+      self->requestFrame();
+    return 0;
+  }
+
+  // Asks for a frame in `milliseconds` (the earliest of pending requests).
+  void defer(std::int64_t milliseconds) {
+    if (!loop)
+      return;
+    milliseconds = std::max<std::int64_t>(1, milliseconds);
+    const auto due = Clock::now() + std::chrono::milliseconds(milliseconds);
+    if (timerArmed && timerDue <= due)
+      return;
+    if (!timer)
+      timer = wl_event_loop_add_timer(loop, &Impl::onTimer, this);
+    if (!timer)
+      return;
+    timerDue = due;
+    timerArmed = true;
+    wl_event_source_timer_update(timer, static_cast<int>(milliseconds));
   }
 
   SurfaceWatch *surfaceWatch(wlr_surface *surface) {
     auto &watch = watches[surface];
     if (!watch || watch->surface != surface)
-      watch = std::make_unique<SurfaceWatch>(this, surface);
+      watch =
+          std::make_unique<SurfaceWatch>(surface, [this] { ++sceneRevision; });
     return watch.get();
   }
 
-  // Return true at the target window: only earlier painter-order nodes belong
-  // in its backdrop. Our own sibling underlay is excluded from the cache key.
-  bool fingerprint(wlr_scene_node *node, const Entry &entry, Fingerprint &hash,
-                    const QRect &sample, bool &rapidSource,
-                    int x = 0, int y = 0, int depth = 0) {
-    if (node == &entry.tree->node)
+  // Return true at `stop` (the target window): only earlier painter-order
+  // nodes belong in its backdrop. `skip` (its own underlay) is left out.
+  bool fingerprint(wlr_scene_node *node, wlr_scene_node *stop,
+                   wlr_scene_node *skip, Fingerprint &hash, const Rect &sample,
+                   bool &rapidSource, int x = 0, int y = 0, int depth = 0) {
+    if (node == stop)
       return true;
-    if (!node || !node->enabled || node == &entry.glass->node || depth > 128)
+    if (!node || !node->enabled || node == skip || depth > 128)
       return false;
     x += node->x;
     y += node->y;
     if (node->type == WLR_SCENE_NODE_TREE) {
       auto *tree = wlr_scene_tree_from_node(node);
       wlr_scene_node *child = nullptr;
-      wl_list_for_each(child, &tree->children, link)
-        if (fingerprint(child, entry, hash, sample, rapidSource,
-                        x, y, depth + 1))
-          return true;
+      wl_list_for_each(child, &tree->children,
+                       link) if (fingerprint(child, stop, skip, hash, sample,
+                                             rapidSource, x, y,
+                                             depth + 1)) return true;
     } else if (node->type == WLR_SCENE_NODE_RECT) {
       const auto *rect = wlr_scene_rect_from_node(node);
-      if (!sample.intersects(QRect(x, y, rect->width, rect->height)))
+      if (!sample.intersects(Rect{x, y, rect->width, rect->height}))
         return false;
       hash.add(node);
       hash.add(x);
@@ -283,7 +416,12 @@ public:
       // panel must not invalidate every later window's backdrop. Do not hash
       // empty containers: only contributing leaves and painter order matter.
       if (buffer->dst_width > 0 && buffer->dst_height > 0 &&
-          !sample.intersects(QRect(x, y, buffer->dst_width, buffer->dst_height)))
+          !sample.intersects(Rect{x, y, buffer->dst_width, buffer->dst_height}))
+        return false;
+      // Slivers (a shell's 1 px exclusive-zone reservers) vanish in the blur:
+      // their commits must not capture everything again.
+      if ((buffer->dst_width > 0 && buffer->dst_width <= 2) ||
+          (buffer->dst_height > 0 && buffer->dst_height <= 2))
         return false;
       hash.add(node);
       hash.add(x);
@@ -306,7 +444,7 @@ public:
         // buffer pointer. A successful lower capture increments its revision.
         bool managed = false;
         for (const auto &[tree, candidate] : entries) {
-          Q_UNUSED(tree);
+          (void)tree;
           if (candidate->glass && buffer->node.parent == candidate->glass) {
             hash.add(candidate->revision);
             managed = true;
@@ -321,8 +459,9 @@ public:
   }
 
   void collect(wlr_scene_node *node, std::vector<Entry *> &ordered,
-                int depth = 0) {
-    if (!node || !node->enabled || node->type != WLR_SCENE_NODE_TREE || depth > 128)
+               int depth = 0) {
+    if (!node || !node->enabled || node->type != WLR_SCENE_NODE_TREE ||
+        depth > 128)
       return;
     auto *tree = wlr_scene_tree_from_node(node);
     const auto found = entries.find(tree);
@@ -330,13 +469,13 @@ public:
       ordered.push_back(found->second.get());
     wlr_scene_node *child = nullptr;
     wl_list_for_each(child, &tree->children, link)
-      collect(child, ordered, depth + 1);
+        collect(child, ordered, depth + 1);
   }
 
   void capture(Entry &entry, bool animationsActive) {
-    const qint64 rapidIntervalMs = entries.size() >= 4 ? 100 : 66;
-    constexpr qint64 staticValidationMs = 100;
-    const bool available = entry.backing && entry.error.isEmpty();
+    const std::int64_t rapidIntervalMs = entries.size() >= 4 ? 100 : 66;
+    constexpr std::int64_t staticValidationMs = 100;
+    const bool available = entry.backing && entry.error.empty();
     if (available && entry.attempted && !animationsActive &&
         !entry.rapidBackdrop && entry.sceneRevision == sceneRevision &&
         entry.captureClock.isValid() &&
@@ -350,6 +489,8 @@ public:
         (animationsActive ||
          (entry.rapidBackdrop && entry.captureClock.isValid() &&
           entry.captureClock.elapsed() < rapidIntervalMs))) {
+      if (!animationsActive)
+        defer(rapidIntervalMs - entry.captureClock.elapsed());
       if (!entry.glass->node.enabled)
         wlr_scene_node_set_enabled(&entry.glass->node, true);
       ready = true;
@@ -357,26 +498,27 @@ public:
     }
 
     Fingerprint hash;
-    hash.add(entry.area.x());
-    hash.add(entry.area.y());
-    hash.add(entry.area.width());
-    hash.add(entry.area.height());
+    hash.add(entry.area.x);
+    hash.add(entry.area.y);
+    hash.add(entry.area.width);
+    hash.add(entry.area.height);
     hash.add(radius);
     hash.add(entry.cornerRadius);
-    const wlr_box area{entry.area.x(), entry.area.y(), entry.area.width(),
-                       entry.area.height()};
+    const wlr_box area{entry.area.x, entry.area.y, entry.area.width,
+                       entry.area.height};
     wlr_box sample{};
     ludash_scene_backdrop_sample_box(&area, radius, &sample);
     bool rapidSource = false;
     const bool found = fingerprint(
-        root, entry, hash,
-        QRect(sample.x, sample.y, sample.width, sample.height), rapidSource);
+        root, &entry.tree->node, &entry.glass->node, hash,
+        Rect{sample.x, sample.y, sample.width, sample.height}, rapidSource);
     if (!found)
       return;
     entry.sceneRevision = sceneRevision;
     if (available && rapidSource && entry.captureClock.isValid() &&
         entry.captureClock.elapsed() < rapidIntervalMs) {
       entry.rapidBackdrop = true;
+      defer(rapidIntervalMs - entry.captureClock.elapsed());
       if (!entry.glass->node.enabled)
         wlr_scene_node_set_enabled(&entry.glass->node, true);
       ready = true;
@@ -385,8 +527,9 @@ public:
     if (!entry.attempted || entry.fingerprint != hash.value) {
       entry.attempted = true;
       entry.fingerprint = hash.value;
+      StallTrace::Section trace("glass capture", "surface");
       auto *buffer = ludash_scene_backdrop_render(
-          renderer, allocator, root, &entry.tree->node, &entry.glass->node,
+          renderer, allocator, loop, root, &entry.tree->node, &entry.glass->node,
           &area, radius);
       if (buffer) {
         entry.setBuffer(buffer);
@@ -410,66 +553,148 @@ public:
       entry.rapidBackdrop = rapidSource;
       entry.captureClock.restart();
     }
-    const bool nowAvailable = entry.backing && entry.error.isEmpty();
+    const bool nowAvailable = entry.backing && entry.error.empty();
     if (entry.glass->node.enabled != nowAvailable)
       wlr_scene_node_set_enabled(&entry.glass->node, nowAvailable);
     ready = ready || nowAvailable;
-    if (!entry.error.isEmpty()) {
+    if (!entry.error.empty()) {
       failed = true;
       error = entry.error;
     }
   }
+
+  // What made the last backdrop capture: the layer surfaces (by namespace) that
+  // drew something new since the capture before it (lunadashctl status, blurCause).
+  std::unordered_map<wlr_surface *, std::uint64_t> capturedRevisions;
+  std::string cause;
+
+  void noteCause() {
+    std::string changed;
+    for (const auto &[surface, watch] : watches) {
+      if (!watch->surface)
+        continue;
+      auto &seen = capturedRevisions[surface];
+      if (seen == watch->revision)
+        continue;
+      seen = watch->revision;
+      auto *layer = wlr_layer_surface_v1_try_from_wlr_surface(surface);
+      const std::string name =
+          layer && layer->namespace_ ? layer->namespace_ : "surface";
+      if (changed.find(name) == std::string::npos)
+        changed += (changed.empty() ? "" : ", ") + name;
+    }
+    std::erase_if(capturedRevisions,
+                  [this](const auto &item) { return !watches.contains(item.first); });
+    cause = changed.empty() ? "layout" : changed;
+  }
+
+  // Captures again what lies below the window layer on this output when it
+  // changed, at most every 33 ms (a wallpaper crossfade, say).
+  void refresh(Backdrop &backdrop) {
+    constexpr std::int64_t intervalMs = 33;
+    Fingerprint hash;
+    hash.add(backdrop.box.x);
+    hash.add(backdrop.box.y);
+    hash.add(backdrop.box.width);
+    hash.add(backdrop.box.height);
+    hash.add(radius);
+    bool rapidSource = false;
+    if (!fingerprint(root, windowLayer, nullptr, hash, backdrop.box,
+                     rapidSource))
+      return;
+    if (backdrop.attempted && backdrop.fingerprint == hash.value)
+      return;
+    if (backdrop.buffer && backdrop.clock.isValid() &&
+        backdrop.clock.elapsed() < intervalMs) {
+      defer(intervalMs - backdrop.clock.elapsed());
+      return;
+    }
+    backdrop.attempted = true;
+    backdrop.fingerprint = hash.value;
+    backdrop.clock.restart();
+    const wlr_box area{backdrop.box.x, backdrop.box.y, backdrop.box.width,
+                       backdrop.box.height};
+    StallTrace::Section trace("glass capture", "backdrop");
+    auto *buffer = ludash_scene_backdrop_render(
+        renderer, allocator, loop, root, windowLayer, nullptr, &area, radius);
+    if (!buffer) {
+      failed = true;
+      error = "The renderer could not create the window backdrop.";
+      return;
+    }
+    if (backdrop.buffer)
+      wlr_buffer_unlock(backdrop.buffer);
+    backdrop.buffer = wlr_buffer_lock(buffer);
+    wlr_buffer_drop(buffer);
+    backdrop.revision = ++backdropRevision;
+    ++frames;
+    noteCause();
+  }
+
+  // The output under the middle of `area`, else the first one.
+  Backdrop *backdropFor(const Rect &area) {
+    const int x = area.x + area.width / 2;
+    const int y = area.y + area.height / 2;
+    for (auto &backdrop : backdrops)
+      if (x >= backdrop->box.x && x < backdrop->box.x + backdrop->box.width &&
+          y >= backdrop->box.y && y < backdrop->box.y + backdrop->box.height)
+        return backdrop.get();
+    return backdrops.empty() ? nullptr : backdrops.front().get();
+  }
 };
 
 WindowGlass::WindowGlass(wlr_renderer *renderer, wlr_allocator *allocator,
-                          wlr_scene_node *root)
-    : d(std::make_unique<Impl>(renderer, allocator, root)) {}
+                         wlr_scene_node *root, wlr_scene_node *windowLayer,
+                         wl_event_loop *loop)
+    : d(std::make_unique<Impl>(renderer, allocator, root)) {
+  d->loop = loop;
+  d->windowLayer = windowLayer;
+}
+
+void WindowGlass::setFrameRequest(std::function<void()> request) {
+  d->requestFrame = std::move(request);
+}
 WindowGlass::~WindowGlass() = default;
 
 bool WindowGlass::configure(bool blurEnabled, int radius, float opacity) {
   radius = std::clamp(radius, 0, 32);
   opacity = std::clamp(opacity, 0.0f, 1.0f);
-  const bool changed = d->enabled != blurEnabled || d->radius != radius ||
-                       d->opacity != opacity;
+  const bool changed =
+      d->enabled != blurEnabled || d->radius != radius || d->opacity != opacity;
   d->enabled = blurEnabled;
   d->radius = radius;
   d->opacity = opacity;
   return changed;
 }
 
-void WindowGlass::update(const QList<Surface> &surfaces, bool animationsActive) {
+void WindowGlass::update(const std::vector<Surface> &surfaces,
+                         const std::vector<Output> &outputs,
+                         bool animationsActive) {
   d->ready = false;
   d->failed = false;
   d->error.clear();
   if (!d->root)
     return;
   std::unordered_set<wlr_scene_tree *> active;
-  std::unordered_set<wlr_scene_tree *> opacityActive;
   for (const auto &surface : surfaces) {
     auto *tree = surface.tree;
     if (!tree)
       continue;
-    opacityActive.insert(tree);
-    // Animation owns temporary alpha. Cache the steady-state value so a
-    // 100/144 Hz output does not traverse every browser/Electron subsurface
-    // on every frame when opacity has not changed.
-    if (animationsActive) {
-      d->steadyOpacity.erase(tree);
-    } else {
-      const float opacity = surface.enabled
-          ? (surface.opacity >= 0.0f ? std::clamp(surface.opacity, 0.0f, 1.0f)
-                                     : d->opacity)
-          : 1.0f;
-      const auto applied = d->steadyOpacity.find(tree);
-      if (applied == d->steadyOpacity.end() || applied->second != opacity) {
-        float value = opacity;
-        wlr_scene_node_for_each_buffer(&tree->node, setWindowOpacity, &value);
-        d->steadyOpacity[tree] = opacity;
-      }
+    // A fade owns the alpha of its window. Otherwise every buffer of the
+    // window gets the window opacity on every frame, during slides and moves
+    // too: rounded corners recreate their views and clients add subsurfaces at
+
+    if (!surface.fading) {
+      float value = surface.enabled
+                        ? (surface.opacity >= 0.0f
+                               ? std::clamp(surface.opacity, 0.0f, 1.0f)
+                               : d->opacity)
+                        : 1.0f;
+      wlr_scene_node_for_each_buffer(&tree->node, setWindowOpacity, &value);
     }
     int x = 0, y = 0;
     if (!d->enabled || d->radius == 0 || !surface.enabled ||
-        !surface.size.isValid() || !tree->node.parent ||
+        !surface.size.valid() || !tree->node.parent ||
         !wlr_scene_node_coords(&tree->node, &x, &y))
       continue;
     active.insert(tree);
@@ -494,14 +719,21 @@ void WindowGlass::update(const QList<Surface> &surfaces, bool animationsActive) 
     }
     if (entry->glass->node.x != tree->node.x ||
         entry->glass->node.y != tree->node.y) {
-      wlr_scene_node_set_position(&entry->glass->node, tree->node.x, tree->node.y);
+      wlr_scene_node_set_position(&entry->glass->node, tree->node.x,
+                                  tree->node.y);
       sceneChanged = true;
     }
-    const QRect nextArea(QPoint(x, y), surface.size);
+    const Rect nextArea{x, y, surface.size.width, surface.size.height};
+    if (entry->shared != surface.shared) {
+      entry->shared = surface.shared;
+      entry->attempted = false;
+      entry->sharedRevision = 0;
+    }
     if (entry->area != nextArea) {
       entry->area = nextArea;
       entry->attempted = false;
-      sceneChanged = true;
+      // A moving shared glass only crops differently: nothing to capture.
+      sceneChanged = sceneChanged || !entry->shared;
     }
     if (sceneChanged)
       ++d->sceneRevision;
@@ -509,26 +741,60 @@ void WindowGlass::update(const QList<Surface> &surfaces, bool animationsActive) 
   std::erase_if(d->entries, [&active](const auto &item) {
     return !active.contains(item.first) || !item.second->tree;
   });
-  std::erase_if(d->steadyOpacity, [&opacityActive](const auto &item) {
-    return !opacityActive.contains(item.first);
-  });
-  std::erase_if(d->watches, [](const auto &item) {
-    return !item.second->surface;
-  });
+  std::erase_if(d->watches,
+                [](const auto &item) { return !item.second->surface; });
   if (d->entries.empty()) {
     d->watches.clear();
+    d->backdrops.clear();
     return;
   }
+
+  // One backdrop per output, for every shared glass on it.
+  const bool anyShared =
+      d->windowLayer &&
+      std::any_of(d->entries.begin(), d->entries.end(),
+                  [](const auto &item) { return item.second->shared; });
+  if (!anyShared)
+    d->backdrops.clear();
+  else {
+    d->backdrops.resize(outputs.size());
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+      auto &backdrop = d->backdrops[i];
+      const Rect box{outputs[i].x, outputs[i].y, outputs[i].width,
+                     outputs[i].height};
+      if (!backdrop || backdrop->box != box) {
+        backdrop = std::make_unique<Impl::Backdrop>();
+        backdrop->box = box;
+      }
+      if (box.width > 0 && box.height > 0)
+        d->refresh(*backdrop);
+    }
+  }
+
   std::vector<Impl::Entry *> ordered;
   d->collect(d->root, ordered);
-  for (auto *entry : ordered)
-    if (entry->glass)
+  for (auto *entry : ordered) {
+    if (!entry->glass)
+      continue;
+    if (!entry->shared) {
       d->capture(*entry, animationsActive);
+      continue;
+    }
+    auto *backdrop = d->backdropFor(entry->area);
+    const bool available = backdrop && backdrop->buffer;
+    if (available)
+      entry->setSharedBuffer(backdrop->buffer, backdrop->revision,
+                             backdrop->box, entry->area.x, entry->area.y);
+    if (entry->glass->node.enabled != available)
+      wlr_scene_node_set_enabled(&entry->glass->node, available);
+    d->ready = d->ready || available;
+  }
 }
 
 bool WindowGlass::ready() const { return d->ready; }
 bool WindowGlass::failed() const { return d->failed; }
-quint64 WindowGlass::frames() const { return d->frames; }
-QString WindowGlass::error() const { return d->error; }
+std::uint64_t WindowGlass::frames() const { return d->frames; }
+std::string WindowGlass::error() const { return d->error; }
+std::string WindowGlass::cause() const { return d->cause; }
 
 } // namespace LunaDash

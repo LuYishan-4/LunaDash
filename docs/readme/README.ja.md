@@ -30,11 +30,11 @@
 **1.0.1a**
 
 - **日常の機能をひとつに。** パネル、ランチャー、ダッシュボード、通知、設定、ファイル管理ツールを備えています。
-- **作業に合ったウィンドウ管理。** 一画面内のタイル配置で各グループに最大 8 個のウィンドウを表示。Alt ドラッグ、10 個のワークスペースのサムネイル一覧と全ワークスペース共通のタスクバーに対応。
+- **作業に合ったウィンドウ管理。** 一画面内のタイル配置で各グループに最大 8 個のウィンドウを表示。Alt ドラッグ、ウィンドウに合わせて増減しスライドで切り替わるワークスペース、全ウィンドウを並べる Alt+Tab の切り替え枠、全ワークスペース共通のタスクバーに対応。
 - **好みに合う初期設定へ。** 壁紙、色、余白、ショートカット、既定のアプリを設定画面から変更できます。
-- **必要に応じてさらに調整。** シェルモジュールの配置、Quickshell/QML の編集、ローカル制御インターフェースで使い方を広げられます。
+- **必要に応じてさらに調整。** Slint シェルのカスタマイズやローカル制御インターフェースで使い方を広げられます。
 
-**C++20 · C11 · wlroots · OpenGL · Qt 6 · Quickshell/QML** を使用しています。現在は開発中のプレビュー版で、主な開発環境は Arch Linux です。
+**C++20 · C11 · wlroots · OpenGL · Slint** を使用しています（シェルは SlintLu 上で動作します）。現在は開発中のプレビュー版で、主な開発環境は Arch Linux です。
 
 <a id="gallery"></a>
 
@@ -67,7 +67,7 @@ cd LunaDash
 
 インストーラーはディストリビューションの依存関係を処理し、LunaDash をビルドしてログインセッションをインストールします。完了したらログアウトし、ディスプレイマネージャーで **LunaDash** を選択してください。初回起動時には 1.0.1a Welcome カード、システム情報、クイックアクションが表示されます。言語とデスクトップの外観は設定画面で変更できます。
 
-`./scripts/install-session.sh --dry-run` で実行内容を事前に確認できます。デスクトップシェルには **Quickshell 0.3+** が必要です。ディストリビューションで提供されていない場合は、不足する依存関係が表示されます。オプションと復旧方法は[インストールガイド](../LOGIN_SESSION.md)、手動ビルドやネストしたセッションは[ビルドとテスト](../TESTING_AND_FILES.md)を参照してください。
+`./scripts/install-session.sh --dry-run` で実行内容を事前に確認できます。デスクトップシェルは SlintLu 上で動作し、インストーラーが `packaging/slintlu-revision` のリビジョンをソースからビルドします（Slint と同じく Rust 1.92+ が必要です）。オプションと復旧方法は[インストールガイド](../LOGIN_SESSION.md)、手動ビルドは[ビルドとソースマップ](../TESTING_AND_FILES.md)を参照してください。
 
 ## 主なショートカット
 
@@ -92,8 +92,8 @@ cd LunaDash
 | はじめに | カスタマイズ |
 | --- | --- |
 | [インストールと実行](../LOGIN_SESSION.md) | [外観と構成](../CONFIGURATION.md) |
-| [ビルドとテスト](../TESTING_AND_FILES.md) | [設定とショートカット](../SETTINGS.md) |
-| [ディスプレイ・DDC/CI・起動](../DISPLAY_AND_STARTUP.md) | [シェルモジュール](../MODULES.md) |
+| [ビルドとソースマップ](../TESTING_AND_FILES.md) | [設定とショートカット](../SETTINGS.md) |
+| [ディスプレイ・DDC/CI・起動](../DISPLAY_AND_STARTUP.md) |  |
 | [範囲指定スクリーンショット](../SCREEN_CAPTURE.md) | [既定のアプリとファイル](../DEFAULT_APPS_AND_FILES.md) |
 | [ソース構成](../ARCHITECTURE.md) | [プラグインインターフェース](../PLUGINS.md) |
 
@@ -105,7 +105,7 @@ cd LunaDash
 
 PR の対象ブランチは **`dev`** です。変更内容が伝わるタイトルを付け、利用者から見た結果、実際に行った検証、既定の動作と任意のカスタマイズのどちらに影響するかを説明してください。関連する **`docs/` とウェブサイトの内容** も更新してください。
 
-**PR では `.github/workflows/` 内のファイル、`site/src/pages/releases/` 内のリリース Markdown（`.md`／`.mdx`）、`site/src/data/releases.json` の追加・変更・削除・名前変更は禁止です。** リリースへの影響は PR 本文に記載してください。サイトのリリースノートは GitHub Release から自動生成されます。[貢献ガイド](../../CONTRIBUTING.md)と [PR テンプレート](../../.github/pull_request_template.md)も参照してください。
+**PR では `.github/workflows/` 内のファイルの追加・変更・削除・名前変更は禁止です。** サイト公開時に生成されるリリースページと index は LunaDash-docs に commit しないでください。リリースへの影響は LunaDash の PR 本文に記載してください。サイトのリリースノートは GitHub Release から自動生成されます。[貢献ガイド](../../CONTRIBUTING.md)と [PR テンプレート](../../.github/pull_request_template.md)も参照してください。
 
 ---
 
@@ -113,4 +113,4 @@ PR の対象ブランチは **`dev`** です。変更内容が伝わるタイト
 
 ### 自分のデスクトップ機能を作る
 
-[Plugin SDK 2](../PLUGINS.md) は C/C++ フック、Quickshell コンポーネント、OpenGL シェーダーのテンプレートを提供します。カテゴリごとに設定し、再起動せずに標準機能を置き換えたり併用したりできます。[対象機能の仕様](../PLUGIN_TARGETS.md)や、初期状態では無効の[重ね合わせウィンドウのサンプル](../../examples/plugins/stacking-windows/README.md)から始められます。
+[Plugin SDK 2](../PLUGINS.md) はコンポジター向けの C/C++ フックを提供します。カテゴリごとに設定し、再起動せずに標準機能を置き換えたり併用したりできます。[対象機能の仕様](../PLUGIN_TARGETS.md)や、初期状態では無効の[重ね合わせウィンドウのサンプル](../../examples/plugins/stacking-windows/README.md)から始められます。

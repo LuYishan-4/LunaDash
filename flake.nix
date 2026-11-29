@@ -1,5 +1,5 @@
 {
-  description = "LunaDash 1.0.1a Wayland desktop";
+  description = "LunaDash 1.0.2a Wayland desktop";
 
   inputs.nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
 
@@ -7,8 +7,18 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
+      shellSource = builtins.fetchGit {
+        url = "https://github.com/LunaDashWM/LunaDash-Shell.git";
+        rev = builtins.substring 0 40 (builtins.readFile ./packaging/shell-revision);
+      };
+      # SlintLu runs the shell; the package installs this revision as libexec/lunadash/slintlu.
+      slintluSource = builtins.fetchGit {
+        url = "https://github.com/LunaDashWM/SlintLu.git";
+        rev = builtins.substring 0 40 (builtins.readFile ./packaging/slintlu-revision);
+      };
       packageFor = pkgs: pkgs.callPackage ./nix/package.nix {
         revision = self.rev or self.dirtyRev or "unknown";
+        inherit shellSource slintluSource;
       };
     in {
       overlays.default = final: prev: { lunadash = packageFor final; };
@@ -36,7 +46,7 @@
         in {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.lunadash ];
-            packages = [ pkgs.git pkgs.python3 pkgs.qt6.qtshadertools ];
+            packages = [ pkgs.git pkgs.python3 ];
           };
         });
     };

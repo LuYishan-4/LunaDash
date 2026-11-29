@@ -1,14 +1,26 @@
-#include "compositor/window/animation/WindowAnimation.hpp"
-#include "compositor/client/ClientWindow.hpp"
+#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/SurfaceText.hpp"
 #include "compositor/wayland/wlroots/WlrootsCompat.hpp"
+#include "compositor/window/animation/WindowAnimation.hpp"
+#include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include <QJsonArray>
-#include <QSettings>
-#include <QTimer>
+#include "core/filesystem/FileIo.hpp"
+#include "core/log/Log.hpp"
+#include "core/log/StallTrace.hpp"
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
 #include <ctime>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#ifndef LUDASH_ENABLE_FRAME_STAGE_TIMING
+#define LUDASH_ENABLE_FRAME_STAGE_TIMING 0
+#endif
 
 namespace LunaDash {
 namespace {
@@ -22,74 +34,95 @@ bool screencopyPendingForOutput(wlr_screencopy_manager_v1 *manager,
       return true;
   return false;
 }
+
+
+int layerBlurRadius(const wlr_layer_surface_v1 &layer) {
+  constexpr std::uint32_t edges =
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+      ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
+  const auto &state = layer.current;
+  const bool fillsOutput = (state.anchor & edges) == edges && state.margin.top == 0 &&
+                           state.margin.right == 0 && state.margin.bottom == 0 &&
+                           state.margin.left == 0;
+  return fillsOutput ? 0 : 24;
+}
+
+std::uint64_t nanoseconds(const timespec &time) {
+  return static_cast<std::uint64_t>(time.tv_sec) * 1000000000ULL +
+         static_cast<std::uint64_t>(time.tv_nsec);
+}
 } // namespace
 
-using Templates::attachListener;
-using Templates::detachListener;
-using Templates::listenerOwner;
-
-QSize WaylandCompositor::Impl::outputSize() const {
+Size WaylandCompositor::Impl::outputSize() const {
   if (!primaryOutput)
-    return {1440, 900};
+    return virtualOutputSize;
   int width = 0;
   int height = 0;
   wlr_output_effective_resolution(primaryOutput, &width, &height);
   return {std::max(1, width), std::max(1, height)};
 }
 
-QJsonObject WaylandCompositor::Impl::displaySnapshot() const {
-  const QSize size = outputSize();
-  QJsonArray nightLight;
-  quint64 frameCallbacks = 0;
-  quint64 slowFrames = 0;
-  qint64 lastFrameWorkUsec = 0;
-  qint64 maxFrameWorkUsec = 0;
+Json WaylandCompositor::Impl::displaySnapshot() const {
+  const Size size = outputSize();
+  const auto now = std::chrono::steady_clock::now();
+  const int revertSeconds =
+      pendingDisplay && displayRevertDeadline > now
+          ? static_cast<int>(
+                std::chrono::ceil<std::chrono::seconds>(
+                    displayRevertDeadline - now)
+                    .count())
+          : 0;
+  Json nightLight = Json::array();
+  std::uint64_t frameCallbacks = 0;
+  std::uint64_t slowFrames = 0;
+  std::int64_t lastFrameWorkUsec = 0;
+  std::int64_t maxFrameWorkUsec = 0;
   for (const auto *output : outputs) {
     frameCallbacks += output->frameCallbacks;
     slowFrames += output->slowFrames;
     lastFrameWorkUsec = std::max(lastFrameWorkUsec, output->lastFrameWorkUsec);
     maxFrameWorkUsec = std::max(maxFrameWorkUsec, output->maxFrameWorkUsec);
-    nightLight.append(QJsonObject{{"output", safeUtf8(output->output->name)},
+    nightLight.push_back(Json::object({{"output", safeUtf8(output->output->name)},
                                   {"temperature", output->nightTemperature},
-                                  {"error", output->nightError}});
+                                  {"error", output->nightError}}));
   }
   return {
-      {"frameCallbacks", static_cast<qint64>(frameCallbacks)},
+      {"frameCallbacks", static_cast<std::int64_t>(frameCallbacks)},
       {"frameWorkMs", static_cast<double>(lastFrameWorkUsec) / 1000.0},
       {"maxFrameWorkMs", static_cast<double>(maxFrameWorkUsec) / 1000.0},
-      {"slowFrames", static_cast<qint64>(slowFrames)},
+      {"slowFrames", static_cast<std::int64_t>(slowFrames)},
       {"eventLoop",
-       QJsonObject{{"dispatchCalls", static_cast<qint64>(dispatchCalls)},
-                   {"lastDispatchMs", static_cast<double>(lastDispatchUsec) / 1000.0},
-                   {"maxDispatchMs", static_cast<double>(maxDispatchUsec) / 1000.0},
-                   {"slowDispatches", static_cast<qint64>(slowDispatches)}}},
+       Json::object({{"dispatchCalls", static_cast<std::int64_t>(dispatchCalls)},
+                   {"lastDispatchMs",
+                    static_cast<double>(lastDispatchUsec) / 1000.0},
+                   {"maxDispatchMs",
+                    static_cast<double>(maxDispatchUsec) / 1000.0},
+                   {"slowDispatches", static_cast<std::int64_t>(slowDispatches)}})},
       {"nightLight", nightLight},
       {"width", size.width()},
       {"pixelWidth", primaryOutput ? primaryOutput->width : 0},
       {"pixelHeight", primaryOutput ? primaryOutput->height : 0},
       {"modes", displayModes()},
-      {"mode", primaryOutput ? QString("%1x%2@%3")
-                                   .arg(primaryOutput->width)
-                                   .arg(primaryOutput->height)
-                                   .arg(wl_list_empty(&primaryOutput->modes)
+      {"mode", primaryOutput
+                   ? std::to_string(primaryOutput->width) + "x" +
+                         std::to_string(primaryOutput->height) + "@" +
+                         std::to_string(wl_list_empty(&primaryOutput->modes)
                                             ? 0
                                             : primaryOutput->refresh)
-                             : QString()},
+                   : std::string()},
       {"pending", pendingDisplay != nullptr},
-      {"revertSeconds", displayRevertTimer && displayRevertTimer->isActive()
-                            ? (displayRevertTimer->remainingTime() + 999) / 1000
-                            : 0},
+      {"revertSeconds", revertSeconds},
       {"error", displayError},
       {"height", size.height()},
       {"scale", primaryOutput ? primaryOutput->scale : 1.0},
       {"refreshRate", primaryOutput
                           ? static_cast<double>(primaryOutput->refresh) / 1000.0
                           : 0.0},
-      {"output", primaryOutput ? safeUtf8(primaryOutput->name) : QString()},
+      {"output", primaryOutput ? safeUtf8(primaryOutput->name) : std::string()},
       {"nested", nested},
-      {"fullscreen", fullscreen}};
+      {"fullscreen", options().fullscreen}};
 }
-
+//debug info
 int WaylandCompositor::Impl::mappedLayerCount() const {
   int count = 0;
   for (const auto *layer : layers)
@@ -101,33 +134,39 @@ int WaylandCompositor::Impl::mappedLayerCount() const {
 void WaylandCompositor::Impl::updateBackground() {
   if (!background)
     return;
-  const QSize size = outputSize();
-  wlr_scene_rect_set_size(background, size.width(), size.height());
-  // Neutral fallback while the shell's startup surface and wallpaper map.
-  const float color[4] = {0.043f, 0.067f, 0.078f, 1.0f};
-  wlr_scene_rect_set_color(background, color);
+  wlr_box box{};
+  wlr_output_layout_get_box(outputLayout, nullptr, &box);
+  if (wlr_box_empty(&box))
+    box = {0, 0, virtualOutputSize.width(), virtualOutputSize.height()};
+  wlr_scene_node_set_position(&background->node, box.x, box.y);
+  wlr_scene_rect_set_size(background, box.width, box.height);
 }
 
 void WaylandCompositor::Impl::updateWindowCorners() {
   if (!windowCorners)
     return;
-  QList<WindowCorners::Surface> surfaces;
+  std::vector<WindowCorners::Surface> surfaces;
   const float opacity = eyeCareActive ? 1.0f : steadyWindowOpacity;
   for (const auto &client : q->clients_) {
-    if (!client->sceneTree)
+    if (!client->scene.tree)
       continue;
     wlr_box geometry{};
-    if (client->surface) {
+    if (clientXdg(*client)) {
 #if WLR_VERSION_MINOR >= 19
-      geometry = client->surface->geometry;
+      geometry = clientXdg(*client)->geometry;
 #else
-      wlr_xdg_surface_get_geometry(client->surface, &geometry);
+      wlr_xdg_surface_get_geometry(clientXdg(*client), &geometry);
 #endif
     }
-    surfaces.append({client->sceneTree, client->sceneContent, client->wlSurface,
-                     client->geometry.size(), {geometry.x, geometry.y},
-                     client->mapped && !client->fullscreen &&
-                         !client->desktop && !client->utility, opacity});
+    const Size logical = client->layout.geometry.size();
+    surfaces.push_back(
+        {client->scene.tree,
+         client->scene.content,
+         clientSurface(*client),
+         {logical.width(), logical.height()},
+         {geometry.x, geometry.y},
+         client->state.mapped && !client->state.fullscreen && !client->utility,
+         opacity});
   }
   windowCorners->update(surfaces);
 }
@@ -135,37 +174,49 @@ void WaylandCompositor::Impl::updateWindowCorners() {
 void WaylandCompositor::Impl::updateWindowGlass() {
   if (!windowGlass)
     return;
-  QList<WindowGlass::Surface> surfaces;
+  std::vector<WindowGlass::Surface> surfaces;
+
+
   for (const auto &client : q->clients_)
-    if (client->sceneTree)
-      surfaces.append({client->sceneTree, client->geometry.size(),
-                       client->mapped && !client->fullscreen &&
-                           !client->desktop && !client->utility,
-                       windowCorners ? windowCorners->radius(client->sceneTree) : 0});
-  // The settings and control-center clients are layer-shell surfaces, not
-  // xdg toplevels. Give them the same producer-owned, input-transparent blur
-  // underlays; never sample the panel's own text or change its buffer alpha.
-  // Unsupported imports/renderers continue to use the opaque QML fallback.
+    if (client->scene.tree)
+      surfaces.push_back(
+          {client->scene.tree,
+           {client->layout.geometry.width(), client->layout.geometry.height()},
+           client->state.mapped && !client->state.fullscreen &&
+               !client->utility,
+           windowCorners ? windowCorners->radius(client->scene.tree) : 0,
+           -1.0f,
+           q->windowAnimations_ &&
+               q->windowAnimations_->animation().ownsOpacity(
+                   client->scene.tree),
+           true});
+
   for (const auto *layer : layers) {
-    if (!layer || !layer->mapped || !layer->surface || !layer->sceneLayer)
-      continue;
-    const QString name = QString::fromUtf8(layer->surface->namespace_);
-    const int radius = name == "lunadash-settings" ? 28
-        : (name == "lunadash-wallpaper-gallery" ||
-           name == "lunadash-control-center") ? 24 : 0;
-    if (!radius)
+    if (!layer || !layer->mapped || !layer->surface || !layer->sceneLayer ||
+        !backgroundEffects || !backgroundEffects->wantsBlur(layer->surface->surface))
       continue;
     const auto &state = layer->surface->surface->current;
-    surfaces.append({layer->sceneLayer->tree, {state.width, state.height},
-                     true, radius, 1.0f});
+    surfaces.push_back({layer->sceneLayer->tree, {state.width, state.height},
+                     true, layerBlurRadius(*layer->surface), 1.0f,
+                     q->windowAnimations_ &&
+                         q->windowAnimations_->animation().ownsOpacity(layer->sceneLayer->tree)});
+  }
+  std::vector<WindowGlass::Output> boxes;
+  for (const auto *state : outputs) {
+    if (!state || !state->output)
+      continue;
+    wlr_box box{};
+    wlr_output_layout_get_box(outputLayout, state->output, &box);
+    if (!wlr_box_empty(&box))
+      boxes.push_back({box.x, box.y, box.width, box.height});
   }
   const bool animating = q->windowAnimations_ &&
                          q->windowAnimations_->activeCount() > 0;
-  windowGlass->update(surfaces, animating);
+  windowGlass->update(surfaces, boxes, animating);
 }
 
 void WaylandCompositor::Impl::arrangeLayers() {
-  const QSize size = outputSize();
+  const Size size = outputSize();
   wlr_box full{0, 0, size.width(), size.height()};
   wlr_box usable = full;
   // Reserve panels before configuring non-exclusive surfaces, regardless of
@@ -174,38 +225,48 @@ void WaylandCompositor::Impl::arrangeLayers() {
     for (auto *layer : layers) {
       if (!layer || !layer->sceneLayer || !layer->surface)
         continue;
-      // wlroots 0.20 emits layer_shell.new_surface before the client's first
-      // commit. wlr_scene_layer_surface_v1_configure() is only valid after the
-      // role has been initialized by that commit.
+
       if (!layer->surface->initialized ||
           (layer->surface->current.exclusive_zone > 0) != exclusive)
         continue;
       if (!layer->surface->output && primaryOutput)
         layer->surface->output = primaryOutput;
       wlr_scene_layer_surface_v1_configure(layer->sceneLayer, &full, &usable);
+      // A layer that is still sliding in keeps sliding toward its new place.
+      if (layer->mapped && q->windowAnimations_)
+        q->windowAnimations_->animation().retarget(layer->sceneLayer->tree,
+                                                   layerRectangle(layer));
     }
   }
-  usableArea = QRect(usable.x, usable.y, usable.width, usable.height);
+  usableArea = Rect(usable.x, usable.y, usable.width, usable.height);
 }
 
-bool WaylandCompositor::Impl::resizePrimaryOutput(const QString &preset,
-                                                  QString *error) {
-  static const QHash<QString, QSize> sizes{
-      {"800x600", {800, 600}},
-      {"1280x720", {1280, 720}},
-      {"1440x900", {1440, 900}},
-      {"1920x1080", {1920, 1080}},
-  };
-  if (!nested || fullscreen || !sizes.contains(preset) || !primaryOutput) {
+void WaylandCompositor::Impl::loadOutputSizePreferences() {
+  const auto preferences = desktopPreferences();
+  virtualOutputSize = LunaDash::virtualOutputSize(preferences);
+  virtualOutputSizes = LunaDash::virtualOutputSizes(preferences);
+}
+
+bool WaylandCompositor::Impl::resizePrimaryOutput(const std::string &preset,
+                                                  std::string *error) {
+  // The offered sizes are the desktop preference virtualOutputSizes.
+  const auto size = parseVirtualOutputSize(preset);
+  const bool offered =
+      size && std::find(virtualOutputSizes.begin(), virtualOutputSizes.end(),
+                        *size) != virtualOutputSizes.end();
+  if (!nested || options().fullscreen || !offered || !primaryOutput) {
     if (error)
-      *error = "Choose a supported size in a windowed nested wlroots session.";
+      *error = "Choose a size from virtualOutputSizes in a windowed nested "
+               "wlroots session.";
     return false;
   }
 
-  const QSize size = sizes.value(preset);
   wlr_output_state state;
   wlr_output_state_init(&state);
-  wlr_output_state_set_custom_mode(&state, size.width(), size.height(), 0);
+  wlr_output_state_set_custom_mode(
+      &state, size->width(), size->height(),
+      WlrootsCompat::nestedModeRefresh(primaryOutput,
+                                       kDefaultOutputRefreshMilliHz));
   const bool ok = wlr_output_commit_state(primaryOutput, &state);
   wlr_output_state_finish(&state);
   if (!ok) {
@@ -213,230 +274,282 @@ bool WaylandCompositor::Impl::resizePrimaryOutput(const QString &preset,
       *error = "The wlroots backend rejected this nested output size.";
     return false;
   }
-  updateBackground();
-  arrangeLayers();
-  q->arrange();
+  relayoutOutputs();
   return true;
 }
 
-void WaylandCompositor::Impl::handleNewOutput(wl_listener *listener,
-                                              void *data) {
-  auto *self = listenerOwner<Impl>(listener);
-  auto *output = static_cast<wlr_output *>(data);
-  if (!self || !output)
+void WaylandCompositor::Impl::updateSessionLockOutputs() {
+  if (!sessionLock)
     return;
-
-  if (!wlr_output_init_render(output, self->allocator, self->renderer)) {
-    self->fail("Could not initialize output rendering.");
-    return;
+  std::vector<SessionLock::Output> boxes;
+  for (const auto *state : outputs) {
+    if (!state || !state->output)
+      continue;
+    wlr_box box{};
+    wlr_output_layout_get_box(outputLayout, state->output, &box);
+    if (!wlr_box_empty(&box))
+      boxes.push_back({state->output, box.x, box.y, box.width, box.height});
   }
-
-  wlr_output_state pending;
-  wlr_output_state_init(&pending);
-  wlr_output_state_set_enabled(&pending, true);
-  auto *chosen = wlr_output_preferred_mode(output);
-  if (chosen && !self->nested) {
-    wlr_output_mode *candidate = nullptr;
-    wl_list_for_each(candidate, &output->modes, link) {
-      if (candidate->width == chosen->width &&
-          candidate->height == chosen->height &&
-          candidate->refresh > chosen->refresh)
-        chosen = candidate;
-    }
-  }
-  QSettings settings;
-  const QString prefix = "display/" + safeUtf8(output->name) + "/";
-  if (!self->nested) {
-    wlr_output_mode *candidate = nullptr;
-    wl_list_for_each(candidate, &output->modes, link) {
-      if (candidate->width == settings.value(prefix + "width").toInt() &&
-          candidate->height == settings.value(prefix + "height").toInt() &&
-          candidate->refresh == settings.value(prefix + "refresh").toInt()) {
-        chosen = candidate;
-        break;
-      }
-    }
-  }
-  if (chosen)
-    wlr_output_state_set_mode(&pending, chosen);
-  else if (!self->fullscreen)
-    wlr_output_state_set_custom_mode(&pending, 1440, 900, 0);
-  const float scale =
-      std::clamp(settings.value(prefix + "scale", 1.0).toFloat(), 1.0f, 3.0f);
-  wlr_output_state_set_scale(&pending, scale);
-  if (!wlr_output_test_state(output, &pending) ||
-      !wlr_output_commit_state(output, &pending)) {
-    wlr_output_state_set_scale(&pending, 1.0f);
-    if (auto *preferred = wlr_output_preferred_mode(output))
-      wlr_output_state_set_mode(&pending, preferred);
-    if (!wlr_output_commit_state(output, &pending)) {
-      wlr_output_state_finish(&pending);
-      self->fail("wlroots rejected the output configuration.");
-      return;
-    }
-  }
-  wlr_output_state_finish(&pending);
-
-  auto *state = new OutputState;
-  state->impl = self;
-  state->output = output;
-  // Hardware cursor planes avoid a full scene composition on every mouse
-  // movement. Screencopy temporarily switches to software cursors so portal
-  // streams still receive the pointer. Direct-KMS recorders can opt into the
-  // old always-composited behavior with LUDASH_SOFTWARE_CURSOR=1.
-  state->forceSoftwareCursor =
-      !self->nested && qEnvironmentVariableIntValue("LUDASH_SOFTWARE_CURSOR") == 1;
-  if (state->forceSoftwareCursor) {
-    wlr_output_lock_software_cursors(output, true);
-    state->softwareCursorLocked = true;
-  }
-  auto *layoutOutput = wlr_output_layout_add_auto(self->outputLayout, output);
-  state->sceneOutput = wlr_scene_output_create(self->scene, output);
-  if (layoutOutput && state->sceneOutput)
-    wlr_scene_output_layout_add_output(self->sceneLayout, layoutOutput,
-                                       state->sceneOutput);
-
-  attachListener(&output->events.frame, state->frame, state, handleOutputFrame);
-  attachListener(&output->events.destroy, state->destroy, state,
-                 handleOutputDestroy);
-  attachListener(&output->events.request_state, state->requestState, state,
-                 handleOutputRequestState);
-  self->outputs.append(state);
-  self->updateNightLight();
-
-  if (!self->primaryOutput)
-    self->primaryOutput = output;
-  self->updateBackground();
-  self->arrangeLayers();
-  self->q->arrange();
-  wlr_cursor_set_xcursor(self->cursor, self->cursorManager, "default");
+  sessionLock->setOutputs(boxes);
 }
 
-void WaylandCompositor::Impl::handleOutputFrame(wl_listener *listener, void *) {
-  auto *state = listenerOwner<OutputState>(listener);
-  if (!state || !state->sceneOutput)
+void WaylandCompositor::Impl::relayoutOutputs() {
+  updateBackground();
+  updateSessionLockOutputs();
+  arrangeLayers();
+  q->arrange();
+}
+
+WaylandCompositor::Impl::OutputState::OutputState(Impl *owner,
+                                                  wlr_output *wlrOutput)
+    : impl(owner), output(wlrOutput) {
+  forceSoftwareCursor =
+      !impl->nested && environmentInt("LUDASH_SOFTWARE_CURSOR") == 1;
+  if (forceSoftwareCursor) {
+    wlr_output_lock_software_cursors(output, true);
+    softwareCursorLocked = true;
+  }
+  auto *layoutOutput = wlr_output_layout_add_auto(impl->outputLayout, output);
+  sceneOutput = wlr_scene_output_create(impl->scene, output);
+  if (layoutOutput && sceneOutput)
+    wlr_scene_output_layout_add_output(impl->sceneLayout, layoutOutput,
+                                       sceneOutput);
+
+  listen<&OutputState::onFrame, &OutputState::frame>(&output->events.frame);
+  listen<&OutputState::onDestroy, &OutputState::destroy>(
+      &output->events.destroy);
+  listen<&OutputState::onRequestState, &OutputState::requestState>(
+      &output->events.request_state);
+}
+
+WaylandCompositor::Impl::OutputState::~OutputState() {
+  if (screencopyTimer)
+    wl_event_source_remove(screencopyTimer);
+  ludash_night_color_destroy(nightColor);
+}
+
+void WaylandCompositor::Impl::OutputState::onFrame() {
+  StallTrace::Section trace("frame", output && output->name ? output->name : "");
+  if (!sceneOutput)
     return;
-  ++state->frameCallbacks;
+  ++frameCallbacks;
   timespec now{};
   clock_gettime(CLOCK_MONOTONIC, &now);
-  const quint64 nowNs = static_cast<quint64>(now.tv_sec) * 1000000000ULL +
-                        static_cast<quint64>(now.tv_nsec);
+  const std::uint64_t nowNs = nanoseconds(now);
 
-  // Sample before commit: a screencopy frame is removed when this output
-  // commit satisfies it. The tail bridges the small gap before xdpw queues
-  // the next PipeWire frame and prevents a one-frame/frozen stream.
+  const bool capturePending = updateCaptureCursor();
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  std::uint64_t stageStart = nowNs;
+  const auto stage = [this, &stageStart](std::size_t index) {
+    timespec at{};
+    clock_gettime(CLOCK_MONOTONIC, &at);
+    const std::uint64_t ns = nanoseconds(at);
+    auto &entry = frameStages[index];
+    entry.lastUsec = static_cast<std::int64_t>((ns - stageStart) / 1000ULL);
+    entry.maxUsec = std::max(entry.maxUsec, entry.lastUsec);
+    if (entry.lastUsec >= 4000)
+      ++entry.slow;
+    stageStart = ns;
+  };
+#endif
+  advanceAnimations(nowNs);
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(0);
+#endif
+  impl->q->advanceOverview(nowNs + refreshPeriodNs());
+  impl->advanceSplash(nowNs + refreshPeriodNs());
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(1);
+#endif
+  impl->updateWindowGlass();
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(2);
+#endif
+  // Commits since the last frame reset zoomed windows to their own size.
+  for (const auto &client : impl->q->clients_) {
+    applyClientContentScale(*client);
+    impl->updateWindowBorder(client.get());
+  }
+  if (impl->windowCorners)
+    impl->windowCorners->settleWaits();
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(3);
+#endif
+  commitScene();
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(4);
+#endif
+  sendFrameDone(&now);
+#if LUDASH_ENABLE_FRAME_STAGE_TIMING
+  stage(5);
+#endif
+  // Animations, the overview's live previews and a shaken cursor's growth
+  // step every frame.
+  const bool cursorGrowing = impl->pointerCursor->advance();
+  if ((impl->q->windowAnimations_ &&
+       impl->q->windowAnimations_->activeCount() > 0) ||
+      impl->q->overviewShown() || cursorGrowing)
+    wlr_output_schedule_frame(output);
+  scheduleCaptureTail(capturePending);
+  recordFrameWork(nowNs);
+}
+
+bool WaylandCompositor::Impl::OutputState::updateCaptureCursor() {
   const bool capturePending =
-      screencopyPendingForOutput(state->impl->screencopy, state->output);
+      screencopyPendingForOutput(impl->screencopy, output);
   if (capturePending)
-    state->screencopyKeepalive = 6;
-  else if (state->screencopyKeepalive > 0)
-    --state->screencopyKeepalive;
+    screencopyKeepalive = 6;
+  else if (screencopyKeepalive > 0)
+    --screencopyKeepalive;
 
   const bool needsSoftwareCursor =
-      state->forceSoftwareCursor || capturePending || state->screencopyKeepalive > 0;
-  if (needsSoftwareCursor != state->softwareCursorLocked) {
-    wlr_output_lock_software_cursors(state->output, needsSoftwareCursor);
-    state->softwareCursorLocked = needsSoftwareCursor;
+      forceSoftwareCursor || capturePending || screencopyKeepalive > 0;
+  if (needsSoftwareCursor != softwareCursorLocked) {
+    wlr_output_lock_software_cursors(output, needsSoftwareCursor);
+    softwareCursorLocked = needsSoftwareCursor;
   }
+  return capturePending;
+}
 
-  auto *animations = state->impl->q->windowAnimations_.get();
-  const bool wasAnimating = animations && animations->activeCount() > 0;
-  if (animations)
-    animations->advance();
-  const bool stillAnimating = animations && animations->activeCount() > 0;
+std::uint64_t WaylandCompositor::Impl::OutputState::refreshPeriodNs() const {
+  constexpr std::uint64_t fallbackRefreshPeriodNs = 16666667ULL;
+  return output->refresh > 0
+             ? 1000000000000ULL / static_cast<std::uint64_t>(output->refresh)
+             : fallbackRefreshPeriodNs;
+}
+
+void WaylandCompositor::Impl::OutputState::advanceAnimations(
+    std::uint64_t nowNs) {
+  auto *animations = impl->q->windowAnimations_.get();
+  if (!animations)
+    return;
+  const bool wasAnimating = animations->activeCount() > 0;
+  // This frame reaches the screen about one refresh period from now; step the
+  // animations to that time instead of to the moment the frame is built.
+  animations->advance(nowNs + refreshPeriodNs());
+  const bool stillAnimating = animations->activeCount() > 0;
+  // Publish the moving layout at about 30 Hz, and once more when it settles.
   if (wasAnimating &&
-      (!stillAnimating || state->lastAnimationPublishNs == 0 ||
-       nowNs - state->lastAnimationPublishNs >= 33000000ULL)) {
-    state->impl->q->publishWindowLayout();
-    state->lastAnimationPublishNs = stillAnimating ? nowNs : 0;
+      (!stillAnimating || lastAnimationPublishNs == 0 ||
+       nowNs - lastAnimationPublishNs >= 33000000ULL)) {
+    impl->q->publishWindowLayout();
+    lastAnimationPublishNs = stillAnimating ? nowNs : 0;
   } else if (!wasAnimating) {
-    state->lastAnimationPublishNs = 0;
+    lastAnimationPublishNs = 0;
   }
-  state->impl->updateWindowGlass();
-  if (!ludash_night_color_commit(state->sceneOutput, state->nightColor)) {
-    qWarning("wlroots scene output commit failed.");
-    if (state->nightColor) {
-      ludash_night_color_destroy(state->nightColor);
-      state->nightColor = nullptr;
-      state->nightTemperature = 6500;
-      state->nightError = "The renderer rejected night light; the normal output has been restored.";
-      wlr_output_schedule_frame(state->output);
-    }
+}
+
+void WaylandCompositor::Impl::OutputState::commitScene() {
+  if (ludash_night_color_commit(sceneOutput, nightColor))
+    return;
+  logWarning("wlroots scene output commit failed.");
+  if (!nightColor)
+    return;
+  ludash_night_color_destroy(nightColor);
+  nightColor = nullptr;
+  nightTemperature = 6500;
+  nightError =
+      "The renderer rejected night light; the normal output has been restored.";
+  wlr_output_schedule_frame(output);
+}
+
+void WaylandCompositor::Impl::OutputState::sendFrameDone(timespec *now) {
+  wlr_scene_output_send_frame_done(sceneOutput, now);
+
+  const std::uint64_t nowNs = nanoseconds(*now);
+  const bool hiddenDue = nowNs - lastHiddenFrameDoneNs >= kHiddenFrameIntervalNs;
+  if (hiddenDue)
+    lastHiddenFrameDoneNs = nowNs;
+  const auto layoutBox = [this](wlr_output *of) {
+    wlr_box box{};
+    wlr_output_layout_get_box(impl->outputLayout, of, &box);
+    return Rect(box.x, box.y, box.width, box.height);
+  };
+  const Rect screen = layoutBox(output);
+  std::vector<Rect> screens;
+  for (const auto *state : impl->outputs)
+    if (state && state->output)
+      screens.push_back(layoutBox(state->output));
+  const bool overview = impl->q->overviewShown();
+  for (const auto &client : impl->q->clients_) {
+    if (!client->state.mapped || !clientSurface(*client) ||
+        (client->state.workspace != impl->q->workspace_ && !overview))
+      continue;
+    // The overview shows every workspace's windows live.
+    const bool here = overview || client->layout.geometry.intersects(screen);
+    const bool elsewhere =
+        !here &&
+        std::any_of(screens.begin(), screens.end(), [&](const Rect &other) {
+          return client->layout.geometry.intersects(other);
+        });
+    if (!here && (elsewhere || !hiddenDue))
+      continue;
+    wlr_surface_for_each_surface(
+        clientSurface(*client),
+        [](wlr_surface *surface, int, int, void *data) {
+          wlr_surface_send_frame_done(surface, static_cast<timespec *>(data));
+        },
+        now);
   }
-  wlr_scene_output_send_frame_done(state->sceneOutput, &now);
+}
 
-  if (animations && animations->activeCount() > 0)
-    wlr_output_schedule_frame(state->output);
-
+void WaylandCompositor::Impl::OutputState::scheduleCaptureTail(
+    bool capturePending) {
+  if (!capturePending && screencopyKeepalive == 0)
+    return;
   // Do not spin a screencopy tail synchronously from the output frame
   // callback. The headless backend can deliver scheduled frames immediately;
   // chaining them here starves the Wayland event loop and later screencopy
   // clients never get far enough to submit their copy request. Pace the tail
   // at roughly one display interval instead. wlroots still schedules the
   // first frame for every copy request itself.
-  if (capturePending || state->screencopyKeepalive > 0) {
-    // Coalesce callbacks from capture, client damage and animation into one
-    // wakeup per output. Several frames inside 16 ms must not grow a timer tail.
-    if (!state->screencopyTimer) {
-      state->screencopyTimer = new QTimer(state->impl->q);
-      state->screencopyTimer->setSingleShot(true);
-      state->screencopyTimer->setInterval(16);
-      QObject::connect(state->screencopyTimer, &QTimer::timeout, state->impl->q,
-                       [state] { wlr_output_schedule_frame(state->output); });
-    }
-    if (!state->screencopyTimer->isActive())
-      state->screencopyTimer->start();
+  //
+  // Coalesce callbacks from capture, client damage and animation into one
+  // wakeup per output. Several frames inside 16 ms must not grow a timer tail.
+  if (!screencopyTimer)
+    screencopyTimer = timer<&OutputState::onScreencopyTimer>(impl->eventLoop);
+  if (!screencopyTimer) {
+    wlr_log(WLR_ERROR, "Could not create screencopy continuation timer.");
+    return;
   }
+  if (screencopyTimerScheduled)
+    return;
+  if (wl_event_source_timer_update(screencopyTimer, 16) == 0)
+    screencopyTimerScheduled = true;
+  else
+    wlr_log(WLR_ERROR, "Could not schedule screencopy continuation.");
+}
 
+void WaylandCompositor::Impl::OutputState::recordFrameWork(
+    std::uint64_t startedNs) {
   timespec finished{};
   clock_gettime(CLOCK_MONOTONIC, &finished);
-  const quint64 finishedNs =
-      static_cast<quint64>(finished.tv_sec) * 1000000000ULL +
-      static_cast<quint64>(finished.tv_nsec);
-  state->lastFrameWorkUsec =
-      static_cast<qint64>((finishedNs - nowNs) / 1000ULL);
-  state->maxFrameWorkUsec =
-      std::max(state->maxFrameWorkUsec, state->lastFrameWorkUsec);
-  if (state->lastFrameWorkUsec >= 8000)
-    ++state->slowFrames;
+  lastFrameWorkUsec =
+      static_cast<std::int64_t>((nanoseconds(finished) - startedNs) / 1000ULL);
+  maxFrameWorkUsec = std::max(maxFrameWorkUsec, lastFrameWorkUsec);
+  if (lastFrameWorkUsec >= 8000)
+    ++slowFrames;
 }
 
-void WaylandCompositor::Impl::handleOutputRequestState(wl_listener *listener,
-                                                       void *data) {
-  auto *state = listenerOwner<OutputState>(listener);
-  auto *event = static_cast<wlr_output_event_request_state *>(data);
-  if (state && event && wlr_output_commit_state(state->output, event->state)) {
-    state->impl->updateBackground();
-    state->impl->arrangeLayers();
-    state->impl->q->arrange();
-  }
+void WaylandCompositor::Impl::OutputState::onScreencopyTimer() {
+  screencopyTimerScheduled = false;
+  wlr_output_schedule_frame(output);
 }
 
-void WaylandCompositor::Impl::handleOutputDestroy(wl_listener *listener,
-                                                  void *) {
-  auto *state = listenerOwner<OutputState>(listener);
-  if (!state)
-    return;
-  auto *self = state->impl;
-  delete state->screencopyTimer;
-  state->screencopyTimer = nullptr;
-  if (self->pendingDisplay == state->output)
-    self->clearPendingDisplay();
-  detachListener(state->frame);
-  detachListener(state->destroy);
-  detachListener(state->requestState);
-  if (self->primaryOutput == state->output)
-    self->primaryOutput = nullptr;
-  self->outputs.removeAll(state);
-  ludash_night_color_destroy(state->nightColor);
-  for (auto *candidate : self->outputs)
-    if (candidate && candidate->output) {
-      self->primaryOutput = candidate->output;
-      break;
-    }
-  delete state;
-  self->updateBackground();
-  self->arrangeLayers();
-  self->q->arrange();
+void WaylandCompositor::Impl::OutputState::onRequestState(
+    wlr_output_event_request_state *event) {
+  if (event && wlr_output_commit_state(output, event->state))
+    impl->relayoutOutputs();
+}
+
+void WaylandCompositor::Impl::OutputState::onDestroy() {
+  Impl *owner = impl;
+  if (owner->pendingDisplay == output)
+    owner->clearPendingDisplay();
+  std::erase(owner->outputs, this);
+  owner->primaryOutput =
+      owner->outputs.empty() ? nullptr : owner->outputs.front()->output;
+  delete this;
+  owner->relayoutOutputs();
 }
 } // namespace LunaDash

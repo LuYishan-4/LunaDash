@@ -1,22 +1,27 @@
 #include "desktop/system/SystemTools.hpp"
-#include <QCoreApplication>
-#include <QFileInfo>
-#include <QJsonObject>
-#include <QStandardPaths>
+#include "core/process/ExecutableLookup.hpp"
+
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
 namespace LunaDash {
 namespace {
 struct Tool {
-  QString id;
-  QString category;
-  QString name;
-  QString package;
-  QList<QStringList> commands;
+  const char *id;
+  const char *category;
+  const char *name;
+  const char *package;
+  std::vector<std::vector<std::string>> commands;
   bool host = false;
 };
 
-QList<Tool> tools() {
-  return {
+const std::vector<Tool> &tools() {
+  static const std::vector<Tool> entries{
       {"host-display",
        "display",
        "Host monitor settings",
@@ -127,78 +132,142 @@ QList<Tool> tools() {
        "Default applications and file associations",
        "plasma-workspace or xfce4-settings",
        {{"kcmshell6", "kcm_componentchooser"}, {"xfce4-mime-settings"}}}};
+  return entries;
+}
+
+std::vector<std::filesystem::path> qtPluginPaths() {
+  std::vector<std::filesystem::path> paths;
+  if (const char *configured = std::getenv("QT_PLUGIN_PATH");
+      configured && *configured) {
+    const std::string_view list(configured);
+    std::size_t start = 0;
+    while (start <= list.size()) {
+      const auto separator = list.find(':', start);
+      const auto entry = list.substr(start, separator == std::string_view::npos
+                                                ? list.size() - start
+                                                : separator - start);
+      if (!entry.empty())
+        paths.emplace_back(entry);
+      if (separator == std::string_view::npos)
+        break;
+      start = separator + 1;
+    }
+  }
+  for (const auto *root : {"/usr/lib/qt6/plugins", "/usr/lib64/qt6/plugins",
+                           "/usr/local/lib/qt6/plugins"})
+    paths.emplace_back(root);
+  return paths;
+}
+
+bool hasKdeControlModule(std::string_view module) {
+  for (const auto &root : qtPluginPaths()) {
+    for (const auto *folder : {"systemsettings", "systemsettings_qwidgets"}) {
+      std::error_code error;
+      if (std::filesystem::is_regular_file(root / "plasma/kcms" / folder /
+                                               (std::string(module) + ".so"),
+                                           error))
+        return true;
+    }
+  }
+  return false;
+}
+
+bool containsIgnoringCase(std::string_view text, std::string_view needle) {
+  if (needle.size() > text.size())
+    return false;
+  for (std::size_t start = 0; start <= text.size() - needle.size(); ++start) {
+    bool matches = true;
+    for (std::size_t offset = 0; offset < needle.size(); ++offset) {
+      const auto left = static_cast<unsigned char>(text[start + offset]);
+      const auto right = static_cast<unsigned char>(needle[offset]);
+      if (std::tolower(left) != std::tolower(right)) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches)
+      return true;
+  }
+  return false;
 }
 
 bool insideLunaDashSession() {
-  const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
-  const QString display = qEnvironmentVariable("WAYLAND_DISPLAY");
-  return !qEnvironmentVariable("LUNADASH_CONTROL").isEmpty() ||
-         display.startsWith("lunadash-") || display.startsWith("ludash-") ||
-         desktop.contains("LunaDash", Qt::CaseInsensitive) ||
-         desktop.contains("LuDash", Qt::CaseInsensitive);
+  const char *desktop = std::getenv("XDG_CURRENT_DESKTOP");
+  const char *display = std::getenv("WAYLAND_DISPLAY");
+  const char *control = std::getenv("LUNADASH_CONTROL");
+  const char *compatControl = std::getenv("LUDASH_CONTROL");
+  return (control && *control) || (compatControl && *compatControl) ||
+         (display && (std::string_view(display).starts_with("lunadash-") ||
+                      std::string_view(display).starts_with("ludash-"))) ||
+         (desktop && (containsIgnoringCase(desktop, "LunaDash") ||
+                      containsIgnoringCase(desktop, "LuDash")));
 }
 
-QStringList resolve(const Tool &tool) {
+std::vector<std::string> resolve(const Tool &tool) {
   const bool lunaDash = insideLunaDashSession();
-  if (tool.host && (lunaDash || qEnvironmentVariable("QT_QPA_PLATFORM") == "eglfs"))
+  if (tool.host &&
+      (lunaDash ||
+       (std::getenv("QT_QPA_PLATFORM") &&
+        std::string_view(std::getenv("QT_QPA_PLATFORM")) == "eglfs")))
     return {};
+
   for (auto command : tool.commands) {
-    // KDE KCMs assume a Plasma host and can partially initialize under a
-    // standalone LunaDash session. Prefer the standalone system tool fallback
-    // instead of launching a host-specific control module.
-    if (lunaDash && command.first() == "kcmshell6")
+    if (command.empty())
       continue;
-    if (command.first() == "kcmshell6") {
-      bool found = false;
-      for (const auto &root : QCoreApplication::libraryPaths())
-        for (const auto &folder : {"systemsettings", "systemsettings_qwidgets"})
-          if (QFileInfo::exists(root + "/plasma/kcms/" + folder + "/" +
-                                command[1] + ".so"))
-            found = true;
-      if (!found)
-        continue;
-    }
-    const auto executable = QStandardPaths::findExecutable(command.first());
-    if (!executable.isEmpty()) {
-      command[0] = executable;
+    if (lunaDash && command.front() == "kcmshell6")
+      continue;
+    if (command.front() == "kcmshell6" &&
+        (command.size() < 2 || !hasKdeControlModule(command[1])))
+      continue;
+    const auto path = findExecutable(command.front());
+    if (!path.empty()) {
+      command.front() = path;
       return command;
     }
   }
   return {};
 }
+
 } // namespace
 
-QJsonArray systemSettingsTools() {
-  QJsonArray result;
+std::vector<SystemSettingsTool> systemSettingsTools() {
+  std::vector<SystemSettingsTool> result;
+  result.reserve(tools().size());
   for (const auto &tool : tools()) {
     const auto command = resolve(tool);
-    const bool runtimeAvailable =
-        tool.id == "ime"
-            ? !QStandardPaths::findExecutable(QStringLiteral("fcitx5"))
-                   .isEmpty()
-            : !command.isEmpty();
-    result.append(QJsonObject{{"id", tool.id},
-                              {"category", tool.category},
-                              {"name", tool.name},
-                              {"package", tool.package},
-                              {"available", runtimeAvailable},
-                              {"configurable", !command.isEmpty()},
-                              {"host", tool.host}});
+    const bool available = std::string_view(tool.id) == "ime"
+                               ? !findExecutable("fcitx5").empty()
+                               : !command.empty();
+    result.push_back({tool.id, tool.category, tool.name, tool.package,
+                      available, !command.empty(), tool.host});
   }
   return result;
 }
 
-bool systemSettingsToolUsesHost(const QString &id) {
+bool systemSettingsToolUsesHost(std::string_view id) {
   for (const auto &tool : tools())
-    if (tool.id == id)
+    if (std::string_view(tool.id) == id)
       return tool.host;
   return false;
 }
 
-QStringList systemSettingsCommand(const QString &id) {
+std::vector<std::string> systemSettingsCommand(std::string_view id) {
   for (const auto &tool : tools())
-    if (tool.id == id)
+    if (std::string_view(tool.id) == id)
       return resolve(tool);
   return {};
 }
+
+std::vector<std::string> networkConnectionEditorCommand() {
+  if (auto editor = findExecutable("nm-connection-editor"); !editor.empty())
+    return {editor};
+  if (findExecutable("nmtui").empty())
+    return {};
+  // Terminals that run a command given after -e.
+  for (const auto *terminal : {"kitty", "konsole", "alacritty", "foot"})
+    if (auto path = findExecutable(terminal); !path.empty())
+      return {path, "-e", "nmtui"};
+  return {};
+}
+
 } // namespace LunaDash

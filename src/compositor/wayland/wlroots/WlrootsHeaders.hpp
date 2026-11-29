@@ -1,10 +1,9 @@
 #pragma once
 
-// wlroots is a C API. Some supported releases expose C99-only declarations
-// such as array[static N] and struct members named delete/namespace.
-// Keep those lexical incompatibilities inside this one compatibility boundary;
-// the macros are undefined immediately after the C headers are parsed.
 #ifdef __cplusplus
+
+#include <cmath>
+#include <pthread.h>
 #define static
 #define class class_
 #define delete delete_
@@ -15,6 +14,18 @@ extern "C" {
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 #include <wlr/backend.h>
+#if __has_include(<wlr/backend/x11.h>)
+#include <wlr/backend/x11.h>
+#define LUDASH_WLR_HAS_X11_BACKEND 1
+#else
+#define LUDASH_WLR_HAS_X11_BACKEND 0
+#endif
+#if __has_include(<wlr/backend/wayland.h>)
+#include <wlr/backend/wayland.h>
+#define LUDASH_WLR_HAS_WAYLAND_BACKEND 1
+#else
+#define LUDASH_WLR_HAS_WAYLAND_BACKEND 0
+#endif
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #if __has_include(<wlr/types/wlr_buffer.h>)
@@ -39,6 +50,12 @@ extern "C" {
 #else
 #define LUDASH_WLR_HAS_EXT_WINDOW_CAPTURE 0
 #endif
+#if __has_include(<wlr/types/wlr_ext_workspace_v1.h>)
+#include <wlr/types/wlr_ext_workspace_v1.h>
+#define LUDASH_WLR_HAS_EXT_WORKSPACE 1
+#else
+#define LUDASH_WLR_HAS_EXT_WORKSPACE 0
+#endif
 #if __has_include(<wlr/types/wlr_data_control_v1.h>)
 #include <wlr/types/wlr_data_control_v1.h>
 #define LUDASH_WLR_HAS_DATA_CONTROL 1
@@ -49,6 +66,8 @@ extern "C" {
 #include <wlr/types/wlr_drm.h>
 #endif
 #include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_session_lock_v1.h>
 #if __has_include(<wlr/types/wlr_linux_dmabuf_v1.h>)
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
 #endif
@@ -65,19 +84,43 @@ extern "C" {
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
+#if __has_include(<wlr/types/wlr_pointer_constraints_v1.h>)
+#include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/util/region.h>
+#define LUDASH_WLR_HAS_POINTER_CONSTRAINTS 1
+#else
+#define LUDASH_WLR_HAS_POINTER_CONSTRAINTS 0
+#endif
+#if __has_include(<wlr/types/wlr_relative_pointer_v1.h>)
+#include <wlr/types/wlr_relative_pointer_v1.h>
+#define LUDASH_WLR_HAS_RELATIVE_POINTER 1
+#else
+#define LUDASH_WLR_HAS_RELATIVE_POINTER 0
+#endif
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
 #if __has_include(<wlr/types/wlr_single_pixel_buffer_v1.h>)
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #endif
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_text_input_v3.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
+#if __has_include(<wlr/types/wlr_xdg_activation_v1.h>)
+#include <wlr/types/wlr_xdg_activation_v1.h>
+#define LUDASH_WLR_HAS_XDG_ACTIVATION 1
+#else
+#define LUDASH_WLR_HAS_XDG_ACTIVATION 0
+#endif
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #if __has_include(<wlr/xwayland.h>)
 #include <wlr/xwayland.h>
 #define LUDASH_WLR_HAS_XWAYLAND 1

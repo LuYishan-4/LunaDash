@@ -30,11 +30,11 @@
 **1.0.1a**
 
 - **日常功能一应俱全。** 面板、启动器、仪表盘、通知、设置与文件工具都包含在桌面中。
-- **配合你的工作方式。** 限制在单个画面内的平铺布局，每组最多 8 个窗口；支持 Alt 拖动、十格工作区缩略图总览，任务栏可切换所有工作区的窗口。
+- **配合你的工作方式。** 限制在单个画面内的平铺布局，每组最多 8 个窗口；支持 Alt 拖动；工作区随窗口自动增减并以滑动切换，Alt+Tab 切换框列出所有窗口，任务栏可切换所有工作区的窗口。
 - **把默认设置变成自己的风格。** 在设置中调整壁纸、颜色、间距、快捷键和默认应用程序。
-- **需要时再深入。** 排列 shell 模块、修改 Quickshell/QML，或通过本地控制接口安排工作流程。
+- **需要时再深入。** 自定义 Slint 外壳，或通过本地控制接口安排工作流程。
 
-使用 **C++20 · C11 · wlroots · OpenGL · Qt 6 · Quickshell/QML** 开发。目前是持续开发中的预览版本，以 Arch Linux 为主要开发平台。
+使用 **C++20 · C11 · wlroots · OpenGL · Slint** 开发（外壳运行于 SlintLu）。目前是持续开发中的预览版本，以 Arch Linux 为主要开发平台。
 
 <a id="gallery"></a>
 
@@ -67,7 +67,7 @@ cd LunaDash
 
 安装程序会处理发行版依赖、编译 LunaDash 并安装登录会话。完成后注销，在登录管理器中选择 **LunaDash**。首次启动会显示 1.0.1a Welcome 卡片、系统信息与快捷操作。语言及桌面外观可在设置中调整。
 
-可先运行 `./scripts/install-session.sh --dry-run` 预览安装步骤。桌面 shell 需要 **Quickshell 0.3+**；若发行版未提供，安装程序会指出缺少的依赖。选项与恢复方法请见[安装指南](../LOGIN_SESSION.md)，手动编译与嵌套会话请见[构建与测试](../TESTING_AND_FILES.md)。
+可先运行 `./scripts/install-session.sh --dry-run` 预览安装步骤。桌面外壳运行于 SlintLu，安装程序会按 `packaging/slintlu-revision` 从源码构建（与 Slint 相同，需要 Rust 1.92+）。选项与恢复方法请见[安装指南](../LOGIN_SESSION.md)，手动编译请见[构建与源码地图](../TESTING_AND_FILES.md)。
 
 ## 常用快捷键
 
@@ -92,8 +92,8 @@ cd LunaDash
 | 开始使用 | 个性化 |
 | --- | --- |
 | [安装与运行](../LOGIN_SESSION.md) | [外观与配置](../CONFIGURATION.md) |
-| [构建与测试](../TESTING_AND_FILES.md) | [设置与快捷键](../SETTINGS.md) |
-| [显示器、DDC/CI 与启动](../DISPLAY_AND_STARTUP.md) | [Shell 模块](../MODULES.md) |
+| [构建与源码地图](../TESTING_AND_FILES.md) | [设置与快捷键](../SETTINGS.md) |
+| [显示器、DDC/CI 与启动](../DISPLAY_AND_STARTUP.md) |  |
 | [区域截图](../SCREEN_CAPTURE.md) | [默认应用程序与文件](../DEFAULT_APPS_AND_FILES.md) |
 | [源码架构](../ARCHITECTURE.md) | [插件接口](../PLUGINS.md) |
 
@@ -105,7 +105,7 @@ cd LunaDash
 
 PR 请以 **`dev`** 为目标分支。标题应清楚描述改动，说明用户可见的结果、实际运行的检查，以及影响的是默认行为还是可选的自定义功能。同步更新相关 **`docs/` 文档与网站内容**。
 
-**PR 不得新增、修改、删除或重命名 `.github/workflows/` 下的文件、`site/src/pages/releases/` 下的发布 Markdown（`.md`／`.mdx`），或 `site/src/data/releases.json`。** 发布影响写在 PR 说明中，网站发布记录由 GitHub Release 自动生成。详见[贡献指南](../../CONTRIBUTING.md)与 [PR 模板](../../.github/pull_request_template.md)。
+**PR 不得新增、修改、删除或重命名 `.github/workflows/` 下的文件。** 不要把网站部署时生成的 release 页面和索引提交到 LunaDash-docs；发布影响写在 LunaDash PR 说明中，网站发布记录由 GitHub Release 自动生成。详见[贡献指南](../../CONTRIBUTING.md)与 [PR 模板](../../.github/pull_request_template.md)。
 
 ---
 
@@ -113,4 +113,4 @@ PR 请以 **`dev`** 为目标分支。标题应清楚描述改动，说明用户
 
 ### 打造自己的桌面功能
 
-[Plugin SDK 2](../PLUGINS.md) 提供 C／C++ hook、Quickshell 组件及 OpenGL 着色器模板，可按类别设置并实时替换或并用。从[功能接口参考](../PLUGIN_TARGETS.md)或默认禁用的[堆叠窗口示例](../../examples/plugins/stacking-windows/README.md)开始。
+[Plugin SDK 2](../PLUGINS.md) 为合成器提供 C／C++ hook，可按类别设置并实时替换或并用。从[功能接口参考](../PLUGIN_TARGETS.md)或默认禁用的[堆叠窗口示例](../../examples/plugins/stacking-windows/README.md)开始。

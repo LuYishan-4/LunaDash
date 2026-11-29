@@ -3,13 +3,14 @@
 #include "compositor/layout/WindowLayout.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 
-#include <QString>
+#include <cstdint>
+
 
 namespace LunaDash {
 
 struct ClientWindow;
 
-QString windowIconName(const QString &appId, const QString &title);
+std::string windowIconName(const std::string &appId, const std::string &title);
 bool windowUsesManagedLayout(const ClientWindow &client);
 bool windowAllowsPointerInteraction(const WindowTemplate &windowTemplate,
                                     const ClientWindow &client);
@@ -20,5 +21,7 @@ bool windowActivationTogglesMaximize(const WindowTemplate &windowTemplate,
 bool windowHiddenByMaximize(const WindowTemplate &windowTemplate,
                             LayoutWindowId maximized, bool inMaximizedFamily,
                             const ClientWindow &client);
+
+const char *windowResizeCursor(std::uint32_t edges);
 
 } // namespace LunaDash

@@ -1,24 +1,45 @@
 #pragma once
-#include "config/command/CommandRunner.hpp"
-#include <QJsonArray>
-#include <QJsonObject>
+
+#include "core/process/ProcessRunner.hpp"
+
+#include <nlohmann/json.hpp>
+#include <wayland-server-core.h>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
 namespace LunaDash {
-QJsonObject parseAudioVolume(const QByteArray &text);
-QJsonArray parseAudioDevices(const QByteArray &text);
-QStringList audioCommand(const QJsonObject &change);
-class AudioSettings final : public QObject {
+
+nlohmann::json parseAudioVolume(std::string_view text);
+nlohmann::json parseAudioDevices(std::string_view text);
+std::vector<std::string> audioCommand(const nlohmann::json &change);
+
+class AudioSettings final {
 public:
-  explicit AudioSettings(QObject *parent = nullptr);
-  QJsonObject snapshot() const;
-  bool apply(const QJsonObject &change, QString *error);
+  explicit AudioSettings(wl_event_loop *eventLoop);
+
+  AudioSettings(const AudioSettings &) = delete;
+  AudioSettings &operator=(const AudioSettings &) = delete;
+
+  nlohmann::json snapshot() const;
+  bool apply(const nlohmann::json &change, std::string *error);
+
+  // Reads the current values again (they arrive when the probe ends). Nothing
+  // polls: the status command asks, as do changes made here.
+  void refresh();
 
 private:
-  CommandRunner outputProbe_, inputProbe_, action_;
-  CommandRunner devicesProbe_;
-  QString executable_, error_;
+  ProcessRunner outputProbe_;
+  ProcessRunner inputProbe_;
+  ProcessRunner action_;
+  ProcessRunner devicesProbe_;
+  std::string executable_;
+  std::string error_;
   int refreshCount_ = 0;
-  QJsonObject output_, input_;
-  QJsonArray outputDevices_;
-  void refresh();
+  nlohmann::json output_;
+  nlohmann::json input_;
+  nlohmann::json outputDevices_ = nlohmann::json::array();
 };
+
 } // namespace LunaDash

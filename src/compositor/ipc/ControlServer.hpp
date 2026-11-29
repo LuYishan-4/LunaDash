@@ -1,16 +1,59 @@
 #pragma once
-#include <QJsonObject>
-#include <QObject>
+
+#include <wayland-server-core.h>
+
 #include <functional>
-class QLocalServer;
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
 namespace LunaDash {
-class ControlServer final : public QObject {
+
+class ControlServer final {
 public:
-  ControlServer(const QString &path,
-                std::function<QJsonObject(const QJsonObject &)> handler,
-                QObject *parent);
+  using RequestHandler = std::function<std::string(std::string_view)>;
+
+  struct Subscription {
+    std::string reply;
+    std::vector<std::string> events;
+  };
+  using SubscribeHandler =
+      std::function<std::optional<Subscription>(std::string_view)>;
+
+  ControlServer(wl_event_loop *eventLoop, std::string socketPath,
+                RequestHandler handler, SubscribeHandler subscribe = {});
+  ~ControlServer();
+
+  ControlServer(const ControlServer &) = delete;
+  ControlServer &operator=(const ControlServer &) = delete;
+
+  void broadcast(std::string_view event, const std::string &line);
+  bool subscribed(std::string_view event) const;
 
 private:
-  QLocalServer *server_;
+  struct Client;
+
+  static int acceptConnections(int fd, uint32_t mask, void *data);
+
+  void acceptPendingConnections();
+  void serveClient(Client *client, uint32_t mask);
+  void closeClient(Client *client);
+
+  bool flushClient(Client *client);
+  void updateSocketOwnership();
+
+  wl_event_loop *eventLoop_ = nullptr;
+  wl_event_source *listenerSource_ = nullptr;
+  int listenerFd_ = -1;
+  std::string socketPath_;
+  RequestHandler handler_;
+  SubscribeHandler subscribe_;
+  std::map<int, std::unique_ptr<Client>> clients_;
+  unsigned long long socketDevice_ = 0;
+  unsigned long long socketInode_ = 0;
 };
+
 } // namespace LunaDash

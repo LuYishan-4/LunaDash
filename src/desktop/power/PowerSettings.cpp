@@ -1,60 +1,110 @@
 #include "desktop/power/PowerSettings.hpp"
-#include <QJsonArray>
-#include <QRegularExpression>
-#include <QStandardPaths>
-#include <QTimer>
+#include "core/process/ExecutableLookup.hpp"
+
+#include <algorithm>
+#include <string>
+
 namespace LunaDash {
-QJsonObject parsePowerProfiles(const QByteArray &text) {
-  QJsonArray profiles;
-  QString current;
-  const QRegularExpression expression(
-      "^\\s*(\\*)?\\s*(power-saver|balanced|performance):\\s*$");
-  for (const auto &line : text.split('\n')) {
-    const auto match = expression.match(QString::fromUtf8(line));
-    if (!match.hasMatch())
-      continue;
-    profiles.append(match.captured(2));
-    if (!match.captured(1).isEmpty())
-      current = match.captured(2);
+namespace {
+
+std::string trim(std::string value) {
+  const auto first = value.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos)
+    return {};
+  const auto last = value.find_last_not_of(" \t\r\n");
+  return value.substr(first, last - first + 1);
+}
+
+} // namespace
+
+nlohmann::json parsePowerProfiles(std::string_view text) {
+  nlohmann::json profiles = nlohmann::json::array();
+  std::string current;
+  std::size_t begin = 0;
+  while (begin <= text.size()) {
+    const auto end = text.find('\n', begin);
+    auto line = trim(std::string(text.substr(
+        begin,
+        end == std::string_view::npos ? std::string_view::npos : end - begin)));
+    bool selected = false;
+    if (!line.empty() && line.front() == '*') {
+      selected = true;
+      line = trim(line.substr(1));
+    }
+    if (!line.empty() && line.back() == ':') {
+      line.pop_back();
+      if (line == "power-saver" || line == "balanced" ||
+          line == "performance") {
+        profiles.push_back(line);
+        if (selected)
+          current = line;
+      }
+    }
+    if (end == std::string_view::npos)
+      break;
+    begin = end + 1;
   }
-  return {{"available", !profiles.isEmpty()},
-          {"profiles", profiles},
+  return {{"available", !profiles.empty()},
+          {"profiles", std::move(profiles)},
           {"current", current}};
 }
-PowerSettings::PowerSettings(QObject *parent) : QObject(parent) {
-  executable_ = QStandardPaths::findExecutable("powerprofilesctl");
-  auto *timer = new QTimer(this);
-  timer->setInterval(10000);
-  connect(timer, &QTimer::timeout, this, &PowerSettings::refresh);
-  timer->start();
+
+PowerSettings::PowerSettings(wl_event_loop *eventLoop)
+    : probe_(eventLoop), action_(eventLoop) {
+  executable_ = findExecutable("powerprofilesctl");
   refresh();
 }
+
+
+
 void PowerSettings::refresh() {
-  if (!executable_.isEmpty())
-    probe_.run(executable_, {"list"}, [this](bool ok, const QByteArray &text) {
-      data_ = ok ? parsePowerProfiles(text) : QJsonObject{{"available", false}};
-    });
+  if (executable_.empty() || probe_.busy())
+    return;
+  probe_.run(
+      executable_, {"list"}, [this](bool success, const std::string &output) {
+        data_ = success ? parsePowerProfiles(output)
+                        : nlohmann::json{{"available", false},
+                                         {"profiles", nlohmann::json::array()},
+                                         {"current", ""}};
+      });
 }
-QJsonObject PowerSettings::snapshot() const {
+
+nlohmann::json PowerSettings::snapshot() const {
   auto result = data_;
-  result["installed"] = !executable_.isEmpty();
+  result["installed"] = !executable_.empty();
   result["busy"] = action_.busy();
   result["error"] = error_;
   return result;
 }
-bool PowerSettings::apply(const QString &profile, QString *error) {
-  if (!data_.value("profiles").toArray().contains(profile) ||
-      executable_.isEmpty() || action_.busy()) {
+
+bool PowerSettings::apply(std::string_view profile, std::string *error) {
+  if (error)
+    error->clear();
+  const auto profiles = data_.value("profiles", nlohmann::json::array());
+  const bool known = std::any_of(
+      profiles.begin(), profiles.end(), [profile](const nlohmann::json &entry) {
+        return entry.is_string() && entry.get<std::string>() == profile;
+      });
+  if (!known || executable_.empty() || action_.busy()) {
     if (error)
       *error = "Power profile is unavailable or another change is pending.";
     return false;
   }
   error_.clear();
-  return action_.run(
-      executable_, {"set", profile}, [this](bool ok, const QByteArray &) {
-        error_ =
-            ok ? "" : "Power profile change was refused by the system service.";
-        refresh();
-      });
+  if (!action_.run(
+          executable_, {"set", std::string(profile)},
+          [this](bool success, const std::string &) {
+            error_ =
+                success
+                    ? ""
+                    : "Power profile change was refused by the system service.";
+            refresh();
+          })) {
+    if (error)
+      *error = "Could not start the power-profile request.";
+    return false;
+  }
+  return true;
 }
+
 } // namespace LunaDash
