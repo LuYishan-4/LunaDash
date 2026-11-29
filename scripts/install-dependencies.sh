@@ -142,7 +142,7 @@ case "$manager" in
         run "${elevate[@]}" zypper --non-interactive install \
             gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
-            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel \
+            libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel qt6-wayland gdk-pixbuf-devel \
             shared-mime-info dolphin kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
