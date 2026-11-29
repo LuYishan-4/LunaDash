@@ -33,8 +33,10 @@ https://github.com/user-attachments/assets/a7064ac8-eb0a-4235-840b-646a88a396dc
 
 The guided installer currently supports **Arch Linux x86_64**. Review the script before running downloaded code:
 
-```bash
-curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/LuYishan-4/LunaDash/dev/install.sh | bash
+```sh
+git clone --branch dev https://github.com/LuYishan-4/LunaDash.git
+cd LunaDash
+./scripts/install-session.sh
 ```
 
 For a checkout, run `./install.sh`; see the [documentation][Documentation] for development and distribution-specific guidance.
