@@ -51,7 +51,7 @@ Options:
                   Opens automatically for a new interactive installation.
   --skip-guide   Keep the direct core installation path without questions.
   --apps GROUPS  Optional Arch packages; comma-separated basics, desktop, media,
-                  office, development, input, or none. See data/setup/README.md.
+                  office, development, fonts, input, or none. See data/setup/README.md.
   --author-config
                   Seed editable, portable Kitty/Fish/Starship/Fastfetch templates
                   inspired by the author's settings. Existing files are preserved.

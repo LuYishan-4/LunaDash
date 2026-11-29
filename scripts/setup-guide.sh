@@ -23,7 +23,8 @@ setup_packages() {
         media) printf '%s\n' mpv imv ffmpegthumbnailer ;;
         office) printf '%s\n' libreoffice-fresh libreoffice-fresh-zh-tw ;;
         development) printf '%s\n' git fish starship fastfetch eza fzf zoxide tmux btop ;;
-        input) printf '%s\n' fcitx5-gtk fcitx5-chewing fcitx5-rime noto-fonts-cjk ttf-jetbrains-mono ttf-jetbrains-mono-nerd ;;
+        fonts) printf '%s\n' noto-fonts-cjk ttf-jetbrains-mono ttf-jetbrains-mono-nerd ;;
+        input) printf '%s\n' fcitx5 fcitx5-gtk fcitx5-chewing fcitx5-rime ;;
         *) return 1 ;;
     esac
 }
@@ -57,19 +58,20 @@ and its machine-specific system configuration are not installed.
 EOF
     if [[ $package_manager == pacman ]]; then
         if [[ -z $setup_apps ]]; then
-            for group in basics desktop media office development input; do
+            for group in basics desktop media office development fonts input; do
                 case "$group" in
                     basics) summary='Basic utilities: archives, file transfer, clipboard helpers and keyring';;
                     desktop) summary='Everyday apps: Chromium and Nautilus network file support';;
                     media) summary='Media tools: MPV, image viewer and video thumbnails';;
                     office) summary='Office suite: LibreOffice with Traditional Chinese language support';;
                     development) summary='Terminal tools: Fish, Starship, Fastfetch, fuzzy search, tmux and btop';;
-                    input) summary='Input and fonts: Fcitx5 Chinese engines, CJK fonts and JetBrains Mono';;
+                    fonts) summary='Fonts: CJK fonts and JetBrains Mono';;
+                    input) summary='Input method: Fcitx5 with its Chinese engines';;
                 esac
                 printf '\n%s\nPackages: ' "$summary"
                 setup_packages "$group" | tr '\n' ' '
                 printf '\n'
-                if setup_ask "Install $group?" "$([[ $group == basics || $group == desktop || $group == input ]] && printf yes || printf no)"; then
+                if setup_ask "Install $group?" "$([[ $group == basics || $group == desktop || $group == fonts ]] && printf yes || printf no)"; then
                     setup_apps+="${setup_apps:+,}$group"
                 fi
             done
@@ -125,7 +127,7 @@ setup_validate() {
     IFS=, read -r -a groups <<< "$setup_apps"
     for group in "${groups[@]}"; do
         case "$group" in
-            basics|desktop|media|office|development|input) ;;
+            basics|desktop|media|office|development|fonts|input) ;;
             *) printf 'Unknown app group: %s\n' "$group" >&2; exit 2 ;;
         esac
         mapfile -t packages < <(setup_packages "$group")

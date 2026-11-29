@@ -11,7 +11,8 @@ The optional Arch package groups are defined in `scripts/setup-guide.sh`:
 | `media` | MPV, image viewer and video thumbnails |
 | `office` | LibreOffice and its Traditional Chinese language pack |
 | `development` | Fish, Starship, Fastfetch, eza, fzf, zoxide, tmux and btop |
-| `input` | Fcitx5 GTK and Chinese engines, CJK and JetBrains Mono fonts |
+| `fonts` | CJK and JetBrains Mono fonts |
+| `input` | Fcitx5 with its GTK module and Chinese engines; not preselected |
 
 Core build/session dependencies remain in `scripts/install-dependencies.sh`. The extra bundles are opt-in and use packages from the configured pacman repositories. Repository availability varies; a package error stops setup with the normal package-manager error. There is no AUR helper bootstrap, repository replacement, default-shell change or automatic service enablement. Other distributions retain the existing core installation path and may use the profiles; install equivalent optional apps with their package manager.
 

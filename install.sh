@@ -447,18 +447,15 @@ choose_locale() {
     done
     local font_locale=$locale_code
     [[ $font_locale != keep ]] || font_locale=${LANG:-en_US.UTF-8}
-    local -a fonts=(noto-fonts noto-fonts-emoji ttf-dejavu fcitx5-gtk)
+    local -a fonts=(noto-fonts noto-fonts-emoji ttf-dejavu)
     case "$font_locale" in
-        zh_TW*|zh_HK*) fonts+=(noto-fonts-cjk fcitx5-chewing) ;;
-        zh_*) fonts+=(noto-fonts-cjk) ;;
-        ja_*) fonts+=(noto-fonts-cjk fcitx5-mozc) ;;
-        ko_*) fonts+=(noto-fonts-cjk fcitx5-hangul) ;;
+        zh_*|ja_*|ko_*) fonts+=(noto-fonts-cjk) ;;
         en_*|de_*|fr_*|es_*|pt_*) ;;
         *) fonts+=(noto-fonts-extra) ;;
     esac
     say "System locale: $locale_code · keyboard layout and timezone stay unchanged" \
         "系統語系：$locale_code · 鍵盤配置與時區保持不變"
-    say "Fonts and input methods: ${fonts[*]}" "字型與輸入法：${fonts[*]}"
+    say "Fonts: ${fonts[*]}" "字型：${fonts[*]}"
     as_root pacman -S --needed "${fonts[@]}"
     if [[ $locale_code != keep ]]; then
         if $dry_run; then

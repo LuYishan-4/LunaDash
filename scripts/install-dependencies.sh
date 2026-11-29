@@ -21,8 +21,8 @@ mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
 not add third-party repositories. LunaDash itself does not use Qt. Nautilus is the
-default file manager. Fcitx 5 is installed automatically on supported
-distributions, without its Qt input module or settings tool.
+default file manager. Fcitx 5 is supported but not installed: LunaDash starts it
+with the session once it is.
 EOF
 }
 while (($#)); do
@@ -90,7 +90,7 @@ case "$manager" in
             systemd glib2 ffmpeg \
             shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire "${pulse_server[@]}" \
-            fcitx5 networkmanager nm-connection-editor \
+            networkmanager nm-connection-editor \
             libpulse wireplumber pavucontrol bluez blueman accountsservice gnome-keyring \
             pciutils hwdata udisks2 power-profiles-daemon
         wlroots_package=wlroots0.20
@@ -119,7 +119,7 @@ case "$manager" in
             "$wlroots_package" \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5
+            pulseaudio-utils
         ;;
     dnf)
         run "${elevate[@]}" dnf install -y \
@@ -129,7 +129,7 @@ case "$manager" in
             wlroots-devel \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils dbus-daemon fcitx5
+            pulseaudio-utils dbus-daemon
         ;;
     zypper)
         # GitHub-hosted openSUSE containers occasionally ship the official
@@ -149,7 +149,7 @@ case "$manager" in
             wlroots-devel gdk-pixbuf-devel \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5
+            pulseaudio-utils
         ;;
     apk)
         run "${elevate[@]}" apk add \
@@ -158,7 +158,7 @@ case "$manager" in
             glib-dev linux-pam-dev wlroots-dev gdk-pixbuf-dev \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5
+            pulseaudio-utils
         ;;
     xbps)
         run "${elevate[@]}" xbps-install -Sy \
@@ -167,7 +167,7 @@ case "$manager" in
             eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
             gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
-            pulseaudio-utils fcitx5
+            pulseaudio-utils
         ;;
     emerge)
         run "${elevate[@]}" emerge --noreplace \
@@ -175,8 +175,7 @@ case "$manager" in
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
             gui-libs/wlroots x11-libs/gdk-pixbuf \
-            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus \
-            app-i18n/fcitx
+            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus
         ;;
     generic)
         missing=()
@@ -197,12 +196,6 @@ shared-mime-info, Nautilus, Kitty and Fish; then rerun the installer.
 EOF
             exit 1
         fi
-        if ! command -v fcitx5 >/dev/null 2>&1; then
-            cat >&2 <<'EOF'
-Generic Linux mode: Fcitx 5 was not found.
-Install Fcitx 5 using your package manager before starting a LunaDash session.
-EOF
-        fi
         echo 'Generic Linux mode: package installation skipped; existing toolchain will be validated by CMake.'
         ;;
 esac
@@ -210,12 +203,6 @@ esac
 if $dry_run; then
     echo "Dry run complete for package manager: $manager"
     exit 0
-fi
-
-if ! command -v fcitx5 >/dev/null 2>&1; then
-    echo 'Warning: Fcitx 5 is still not in PATH after dependency installation.' >&2
-else
-    printf 'Fcitx 5 ready: %s\n' "$(command -v fcitx5)"
 fi
 
 if ! command -v cargo >/dev/null 2>&1; then
