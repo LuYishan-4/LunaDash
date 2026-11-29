@@ -20,7 +20,8 @@ If none of these package managers exists, the script enters generic validation
 mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
-not add third-party repositories. LunaDash itself does not use Qt. Nautilus is the
+not add third-party repositories. On Arch it also upgrades the whole system, because
+Arch does not support partial upgrades. LunaDash itself does not use Qt. Nautilus is the
 default file manager. Fcitx 5 is supported but not installed: LunaDash starts it
 with the session once it is.
 EOF
@@ -75,16 +76,17 @@ fi
 
 case "$manager" in
     pacman)
-        pacman_install=(pacman -S --needed)
+        pacman_options=(--needed)
         if [[ ${LUDASH_ALLOW_ROOT_DEPS:-0} == 1 ]]; then
-            pacman_install+=(--noconfirm)
+            pacman_options+=(--noconfirm)
         fi
         # PulseAudio serves as well, and conflicts with pipewire-pulse.
         pulse_server=()
         if ! pacman -T pulse-native-provider >/dev/null; then
             pulse_server=(pipewire-pulse)
         fi
-        run "${elevate[@]}" "${pacman_install[@]}" \
+        # Partial upgrades break packages tied to one version, such as PipeWire's.
+        run "${elevate[@]}" pacman -Syu "${pacman_options[@]}" \
             base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
             systemd glib2 ffmpeg \
@@ -97,7 +99,7 @@ case "$manager" in
         if ! pacman -Si "$wlroots_package" >/dev/null 2>&1; then
             wlroots_package=wlroots
         fi
-        run "${elevate[@]}" "${pacman_install[@]}" "$wlroots_package"
+        run "${elevate[@]}" pacman -S "${pacman_options[@]}" "$wlroots_package"
         ;;
     apt)
         run "${elevate[@]}" apt-get update
