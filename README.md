@@ -24,6 +24,10 @@ A Wayland desktop that brings everyday essentials together, with room to make it
 </div>
 
 
+
+https://github.com/user-attachments/assets/a837f678-54bf-4efb-9353-680556fa4cdb
+
+
 ## LunaDash
 
 - **Everyday essentials, together.** A panel, a launcher that lists applications with their descriptions, a card-based dashboard, resizable settings center, notifications and LunaDash-styled file/portal pickers are part of the desktop.
