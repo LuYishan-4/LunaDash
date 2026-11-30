@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/a7064ac8-eb0a-4235-840b-646a88a396dc
 The guided installer currently supports **Arch Linux x86_64**. Review the script before running downloaded code:
 
 ```sh
-git clone --branch dev https://github.com/LuYishan-4/LunaDash.git
+git clone --branch main https://github.com/LuYishan-4/LunaDash.git
 cd LunaDash
 ./scripts/install-session.sh
 ```
