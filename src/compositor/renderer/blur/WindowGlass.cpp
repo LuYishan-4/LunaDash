@@ -381,9 +381,15 @@ public:
 
   // Return true at `stop` (the target window): only earlier painter-order
   // nodes belong in its backdrop. `skip` (its own underlay) is left out.
+  static bool touches(const std::vector<Rect> &samples, const Rect &rect) {
+    return std::any_of(samples.begin(), samples.end(), [&](const Rect &sample) {
+      return sample.intersects(rect);
+    });
+  }
+
   bool fingerprint(wlr_scene_node *node, wlr_scene_node *stop,
-                   wlr_scene_node *skip, Fingerprint &hash, const Rect &sample,
-                   bool &rapidSource, int x = 0, int y = 0, int depth = 0) {
+                   wlr_scene_node *skip, Fingerprint &hash,
+                   const std::vector<Rect> &samples, bool &rapidSource, int x = 0, int y = 0, int depth = 0) {
     if (node == stop)
       return true;
     if (!node || !node->enabled || node == skip || depth > 128)
@@ -394,12 +400,12 @@ public:
       auto *tree = wlr_scene_tree_from_node(node);
       wlr_scene_node *child = nullptr;
       wl_list_for_each(child, &tree->children,
-                       link) if (fingerprint(child, stop, skip, hash, sample,
+                       link) if (fingerprint(child, stop, skip, hash, samples,
                                              rapidSource, x, y,
                                              depth + 1)) return true;
     } else if (node->type == WLR_SCENE_NODE_RECT) {
       const auto *rect = wlr_scene_rect_from_node(node);
-      if (!sample.intersects(Rect{x, y, rect->width, rect->height}))
+      if (!touches(samples, Rect{x, y, rect->width, rect->height}))
         return false;
       hash.add(node);
       hash.add(x);
@@ -416,7 +422,7 @@ public:
       // panel must not invalidate every later window's backdrop. Do not hash
       // empty containers: only contributing leaves and painter order matter.
       if (buffer->dst_width > 0 && buffer->dst_height > 0 &&
-          !sample.intersects(Rect{x, y, buffer->dst_width, buffer->dst_height}))
+          !touches(samples, Rect{x, y, buffer->dst_width, buffer->dst_height}))
         return false;
       // Slivers (a shell's 1 px exclusive-zone reservers) vanish in the blur:
       // their commits must not capture everything again.
@@ -511,7 +517,7 @@ public:
     bool rapidSource = false;
     const bool found = fingerprint(
         root, &entry.tree->node, &entry.glass->node, hash,
-        Rect{sample.x, sample.y, sample.width, sample.height}, rapidSource);
+        {Rect{sample.x, sample.y, sample.width, sample.height}}, rapidSource);
     if (!found)
       return;
     entry.sceneRevision = sceneRevision;
@@ -588,10 +594,29 @@ public:
     cause = changed.empty() ? "layout" : changed;
   }
 
+  // What the shared glass on this output shows, with the reach of the blur.
+  std::vector<Rect> sharedSamples(const Rect &box) const {
+    std::vector<Rect> samples;
+    for (const auto &[tree, entry] : entries) {
+      (void)tree;
+      if (!entry->shared || !entry->area.intersects(box))
+        continue;
+      const wlr_box area{entry->area.x, entry->area.y, entry->area.width,
+                         entry->area.height};
+      wlr_box sample{};
+      ludash_scene_backdrop_sample_box(&area, radius, &sample);
+      samples.push_back({sample.x, sample.y, sample.width, sample.height});
+    }
+    return samples;
+  }
+
   // Captures again what lies below the window layer on this output when it
-  // changed, at most every 33 ms (a wallpaper crossfade, say).
+  // changed behind a glass, at most every 33 ms (a wallpaper crossfade, say).
   void refresh(Backdrop &backdrop) {
     constexpr std::int64_t intervalMs = 33;
+    const auto samples = sharedSamples(backdrop.box);
+    if (samples.empty())
+      return;
     Fingerprint hash;
     hash.add(backdrop.box.x);
     hash.add(backdrop.box.y);
@@ -599,8 +624,7 @@ public:
     hash.add(backdrop.box.height);
     hash.add(radius);
     bool rapidSource = false;
-    if (!fingerprint(root, windowLayer, nullptr, hash, backdrop.box,
-                     rapidSource))
+    if (!fingerprint(root, windowLayer, nullptr, hash, samples, rapidSource))
       return;
     if (backdrop.attempted && backdrop.fingerprint == hash.value)
       return;
