@@ -44,7 +44,6 @@ struct CompositorActions;
 
 class WaylandCompositor final {
 public:
-  // Creates the registries and desktop services; does not start wlroots.
   explicit WaylandCompositor(const CompositorOptions &options);
   ~WaylandCompositor();
 
@@ -62,10 +61,10 @@ public:
   bool scheduleEventLoopCallback(int delayMilliseconds,
                                  std::function<void()> callback);
   void closeTestSession(const std::function<void(bool)> &finished);
-  // Runs `slintlu msg call Shell.request <action> <argument>`: the shell's own
-  // IPC, the same any compositor's shortcut can use.
+
   void sendShellRequest(std::string_view action, std::string_view argument = {});
-  // Publishes the workspaces over ext-workspace-v1; arrange() calls it.
+
+
   void publishWorkspaces();
 
 
@@ -82,7 +81,7 @@ private:
     std::string error;
   };
 
-  // Compositor lifetime and the supervised session shell.
+
   struct LifecycleState {
     bool shuttingDown = false;
     bool logoutPending = false;
@@ -95,7 +94,7 @@ private:
   struct StandbyShell {
     ProcessRunner *process = nullptr;
     int input = -1;
-    // Set once it took over: from then on it is the session's shell.
+
     std::shared_ptr<bool> started;
     ProcessEnvironment environment;
   };
@@ -142,13 +141,12 @@ private:
     std::optional<OverviewDrop> drop;
     // Where the columns start in the workspaces the drag moved them in.
     std::unordered_map<int, double> columnsLeft;
-    // A press that went to the shell: its motion and release go there too.
+
     bool shellPress = false;
-    // Wheel distance not yet turned into a step, vertical and horizontal.
+
     double scroll = 0.0;
     double scrollHorizontal = 0.0;
-    // The workspace shown in the middle: follows workspace_ on a spring, so
-    // switching workspaces in the overview slides the column of workspaces.
+
     double view = 0.0;
     double viewVelocity = 0.0;
     // The drag slid the view away from workspace_.

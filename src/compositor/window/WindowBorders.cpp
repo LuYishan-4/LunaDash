@@ -43,10 +43,6 @@ const wlr_buffer_impl pixelBufferImpl = {
     .end_data_ptr_access = endPixels,
 };
 
-// The top-left corner of the outline: a square `radius + width` across whose
-// bottom-right corner is the centre of the window's rounded corner, holding
-// the antialiased ring between `radius` and `radius + width`. The other
-// corners are this one mirrored.
 wlr_buffer *outlineCorner(int radius, int width, const float color[4], double scale) {
   const int pixels = std::max(1, static_cast<int>(std::lround((radius + width) * scale)));
   auto *image = new PixelBuffer{};

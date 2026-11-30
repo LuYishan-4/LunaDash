@@ -24,8 +24,7 @@ bool freeform(const WindowTemplate *windowTemplate, const ClientWindow &client) 
          windowTemplate->clientMoveResize && !client.state.floating;
 }
 
-// The edges of `geometry` nearest to `point`, by thirds; from the middle, the
-// bottom-right corner.
+
 std::uint32_t nearestEdges(const Rect &geometry, Point point) {
   std::uint32_t edges = 0;
   if (point.x() < geometry.x() + geometry.width() / 3)
@@ -39,8 +38,6 @@ std::uint32_t nearestEdges(const Rect &geometry, Point point) {
   return edges ? edges : edgeBottom | edgeRight;
 }
 
-// `start` with its dragged edges moved by `moved` and the others where they
-// were: never smaller than `minimum`, nor dragged past `area`.
 Rect resizedGeometry(const Rect &start, std::uint32_t edges, Point moved,
                      Size minimum, const Rect &area) {
   int left = start.x(), top = start.y();

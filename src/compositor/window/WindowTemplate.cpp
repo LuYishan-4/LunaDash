@@ -11,7 +11,6 @@ namespace LunaDash {
 namespace {
 
 struct WindowTemplateRegistry {
-  // A deque keeps references stable: the compositor holds the active template.
   std::deque<WindowTemplate> templates;
   const WindowTemplate *defaultTemplate = nullptr;
 };

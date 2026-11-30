@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# LunaDash installer for Arch Linux. Works from a file or curl ... | bash.
-#
-# Piped from curl it is a bootstrap: it fetches the LunaDash source into
-# ~/.cache/lunadash/source, links the `lunadash` command into ~/.local/bin and
-# continues with the install.sh of that checkout. Afterwards `lunadash update`
-# and `lunadash install` work from the same cache.
-# Run from a LunaDash checkout it installs that checkout as it is.
-#
-# All questions and child-process input use /dev/tty, never the script stream.
+
 set -Eeuo pipefail
 
 ui=en
