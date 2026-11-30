@@ -170,8 +170,6 @@ void WaylandCompositor::Impl::PointerComponent::onButton(
           impl->surfaceAt(impl->cursor->x, impl->cursor->y, &sx, &sy)))
     return;
   const bool grabbed = wlr_seat_pointer_has_grab(seat);
-  if (!grabbed && event->button == BTN_LEFT && pressed)
-    dismissShellPopups();
   if (!grabbed && pressed &&
       (impl->beginBorderResize(event->button) ||
        impl->beginWindowPointer(event->button)))
@@ -197,30 +195,6 @@ void WaylandCompositor::Impl::PointerComponent::onButton(
     impl->pressedSurface = nullptr;
     impl->schedulePointerRebase();
   }
-}
-
-void WaylandCompositor::Impl::PointerComponent::dismissShellPopups() {
-  double sx = 0;
-  double sy = 0;
-  auto *surface = impl->surfaceAt(impl->cursor->x, impl->cursor->y, &sx, &sy);
-  auto *root = surface ? wlr_surface_get_root_surface(surface) : nullptr;
-  // Walk from the pressed surface up through its xdg popup parents.
-  for (int depth = 0; root && depth < 16; ++depth) {
-    for (const auto *layer : impl->layers)
-      if (layer->surface->surface == root &&
-          layer->surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP)
-        return;
-    wlr_surface *parent = nullptr;
-    for (const auto *popup : impl->xdgPopups)
-      if (popup->popup->base->surface == root) {
-        parent = popup->popup->parent;
-        break;
-      }
-    if (!parent || parent == root)
-      break;
-    root = wlr_surface_get_root_surface(parent);
-  }
-  impl->q->windowSwitcher_->dismissPopups();
 }
 
 void WaylandCompositor::Impl::PointerComponent::onAxis(

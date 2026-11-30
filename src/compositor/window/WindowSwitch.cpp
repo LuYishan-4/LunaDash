@@ -27,47 +27,6 @@ struct WaylandCompositor::ThumbnailWriteState {
   std::vector<int> remaining;
 };
 
-void WaylandCompositor::publishWindowLayout() {
-  Json clients = Json::array();
-  for (const auto &client : clients_) {
-    if (client->utility || !client->state.mapped)
-      continue;
-    const SceneAnimationRectangle fallback{
-        client->layout.geometry.x(), client->layout.geometry.y(),
-        client->layout.geometry.width(), client->layout.geometry.height()};
-    const auto frame = windowAnimations_
-                           ? windowAnimations_->animation().visualGeometry(
-                                 client->scene.tree, fallback)
-                           : fallback;
-    clients.push_back(Json::object(
-        {{"id", client->id},
-         {"frameX", frame.left},
-         {"frameY", frame.top},
-         {"frameWidth", frame.width},
-         {"frameHeight", frame.height},
-         {"cornerRadius",
-          d->windowCorners ? d->windowCorners->radius(client->scene.tree) : 0},
-         {"fullscreen", client->state.fullscreen},
-         {"visible", client->scene.tree && client->scene.tree->node.enabled},
-         {"title", client->title},
-         {"appId", client->appId},
-         {"icon", client->iconName},
-         {"iconFile", client->iconFile},
-         {"workspace", client->state.workspace},
-         {"mapped", true},
-         {"x11", clientIsX11(*client)},
-         {"floating", client->state.floating},
-         {"minimized", client->state.minimized},
-         {"maximized", client->state.maximized},
-         {"hiddenByMaximize", client->layout.hiddenByMaximize},
-         {"focused", focused_ == client.get()},
-         {"x", client->layout.geometry.x()},
-         {"y", client->layout.geometry.y()},
-         {"width", client->layout.geometry.width()},
-         {"height", client->layout.geometry.height()}}));
-  }
-  windowSwitcher_->setLayout(clients, workspace_, d->pointerWindow != 0);
-}
 int WaylandCompositor::workspaceCount() const {
 
   constexpr int kMaximumWorkspaces = 100;
@@ -153,24 +112,24 @@ void WaylandCompositor::beginWindowSwitch(int direction, bool workspaces) {
   std::vector<int> capture;
   const auto area = workArea();
   if (!workspaces) {
-    publishWindowLayout();
-    // Every window in the taskbar: the current workspace first, then the
-    // others in order. Choosing one switches to its workspace.
-    const auto clients = jsonArray(windowSwitcher_->snapshot(), "clients");
-    choices = WindowSwitcher::windowsForWorkspace(clients, workspace_);
-    for (const auto &choice : choices)
-      capture.push_back(jsonInt(choice, "id"));
-    // Pictures of every window, those on the current workspace first: a
-    // window elsewhere still has its last buffer.
+    // Every window in the taskbar, with its picture: the current workspace
+    // first, then the others in order. Choosing one switches to its
+    // workspace; a window elsewhere still has its last buffer.
+    const auto add = [&](int workspace) {
+      for (const auto &client : clients_) {
+        if (!client->state.mapped || client->utility ||
+            client->state.workspace != workspace)
+          continue;
+        choices.push_back(describeClient(*client));
+        capture.push_back(client->id);
+      }
+    };
+    add(workspace_);
     for (int workspace = 0; workspace < workspaceCount(); ++workspace)
       if (workspace != workspace_)
-        for (const auto &choice :
-             WindowSwitcher::windowsForWorkspace(clients, workspace)) {
-          choices.push_back(choice);
-          capture.push_back(jsonInt(choice, "id"));
-        }
-    if (windowSwitcher_->begin(choices, focused_ ? focused_->id : 0,
-                                direction, clientEnvironment_, scope)) {
+        add(workspace);
+    if (windowSwitcher_->begin(choices, focused_ ? focused_->id : 0, direction,
+                               scope)) {
       const int serial = windowSwitcher_->serial();
       d->scheduleCallback(0, [this, serial, capture] {
         captureWorkspaceThumbnail(serial, capture);
@@ -220,8 +179,7 @@ void WaylandCompositor::beginWindowSwitch(int direction, bool workspaces) {
                                   {"width", bounds.width()},
                                   {"height", bounds.height()}}));
   }
-  windowSwitcher_->begin(choices, workspace_ + 1, direction,
-                         clientEnvironment_, scope);
+  windowSwitcher_->begin(choices, workspace_ + 1, direction, scope);
   const int serial = windowSwitcher_->serial();
   d->scheduleCallback(0, [this, serial, capture] {
     captureWorkspaceThumbnail(serial, capture);

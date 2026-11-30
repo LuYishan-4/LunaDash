@@ -458,9 +458,8 @@ void WaylandCompositor::arrange() {
 
   d->styleSwitch = false;
   d->updateWindowCorners();
-  publishWindowLayout();
   publishWorkspaces();
-  scheduleEvents();
+  scheduleEvents(true);
 }
 
 void WaylandCompositor::publishWorkspaces() {

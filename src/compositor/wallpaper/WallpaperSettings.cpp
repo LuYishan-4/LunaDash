@@ -8,6 +8,7 @@
 #include "config/desktop/DesktopPreferences.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -25,6 +26,7 @@
 namespace LunaDash {
 namespace {
 constexpr std::size_t kWallpaperHistoryLimit = 12;
+constexpr std::chrono::seconds kWallpaperLibraryLifetime{10};
 constexpr std::size_t kWallpaperFavoriteLimit = 256;
 using Json = nlohmann::json;
 using PathList = std::vector<std::filesystem::path>;
@@ -315,6 +317,16 @@ std::filesystem::path wallpaperImagePath() {
 }
 
 Json wallpaperLibrarySnapshot() {
+  // Looks at every wallpaper's file, and is asked for every few seconds:
+  // read again when the settings change, or after a while for the files.
+  static Json snapshot;
+  static std::uint64_t generation = 0;
+  static std::chrono::steady_clock::time_point readAt;
+  const auto now = std::chrono::steady_clock::now();
+  if (generation != 0 && generation == desktopPreferenceStoreGeneration() &&
+      now - readAt < kWallpaperLibraryLifetime)
+    return snapshot;
+
   auto settings = wallpaperSettings();
   const auto current = activeWallpaperPath(settings);
   const auto bundled = bundledWallpaperPath();
@@ -421,6 +433,9 @@ Json wallpaperLibrarySnapshot() {
         std::find(favorites.begin(), favorites.end(), path) == favorites.end())
       result.push_back(wallpaperEntry(path, current, false));
   }
+  snapshot = result;
+  generation = desktopPreferenceStoreGeneration();
+  readAt = now;
   return result;
 }
 

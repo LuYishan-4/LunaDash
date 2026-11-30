@@ -3,7 +3,6 @@
 #include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/window/WindowRules.hpp"
-#include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/WindowTuning.hpp"
 #include <algorithm>
@@ -157,7 +156,6 @@ void WaylandCompositor::Impl::startWindowPointer(ClientWindow *client,
   pointerLast = PointF(cursor->x, cursor->y);
   pointerOrigin = pointerLast;
   pointerStartGeometry = client->layout.geometry;
-  pointerPublishTimeValid = false;
   pointerTarget = pointerEdge = 0;
   client->layout.manualResize = true;
   if (clientToplevel(*client))
@@ -312,15 +310,6 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     return true;
   }
   auto *client = found->get();
-  const auto publishGeometry = [this] {
-    const auto now = std::chrono::steady_clock::now();
-    if (!pointerPublishTimeValid ||
-        now - pointerPublishTime >= std::chrono::milliseconds(33)) {
-      q->publishWindowLayout();
-      pointerPublishTime = now;
-      pointerPublishTimeValid = true;
-    }
-  };
   const auto configureDragged = [this, client]() {
     const auto snapshot = q->windowLayout_->snapshot(q->workspace_);
     for (const auto &slot : snapshot.columns) {
@@ -357,14 +346,12 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     client->layout.manualGeometry = geometry;
     client->layout.preferredFloatingSize = geometry.size();
     q->configure(client, geometry);
-    publishGeometry();
     return true;
   }
   const auto snapshot = q->windowLayout_->snapshot(q->workspace_);
   const auto updateSwapTarget = [this, &snapshot, &current] {
     pointerTarget = 0;
     pointerEdge = 0;
-    Json hint = Json::object();
     for (int index = snapshot.columns.size() - 1; index >= 0; --index) {
       const auto &slot = snapshot.columns[index];
       if (slot.window == static_cast<LayoutWindowId>(pointerWindow) ||
@@ -380,15 +367,8 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
             : current.y() > slot.geometry.bottom() - edge ? 1
                                                            : 0;
       }
-      hint = {{"target", pointerTarget},
-              {"edge", pointerEdge},
-              {"x", slot.geometry.x()},
-              {"y", slot.geometry.y()},
-              {"width", slot.geometry.width()},
-              {"height", slot.geometry.height()}};
       break;
     }
-    q->windowSwitcher_->setDrag(hint);
   };
   if (freeform(q->windowTemplate_, *client)) {
     const auto area = q->workArea();
@@ -447,9 +427,7 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
         *q->windowLayout_, *q->windowTemplate_, "place",
         {{"window", client->id}, {"x", target.x()}, {"y", target.y()},
          {"width", target.width()}, {"height", target.height()}});
-    if (configureDragged())
-      publishGeometry();
-    else
+    if (!configureDragged())
       q->arrange();
     return true;
   }
@@ -535,13 +513,10 @@ void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
   pointerResize = pointerClientGrab = pointerFollowing = false;
   pointerButton = pointerResizeEdges = 0;
   pointerStartGeometry = {};
-  pointerPublishTimeValid = false;
-  q->windowSwitcher_->setDrag({});
   // Release the interactive geometry override before arranging. Dropped,
   // swapped and regrouped windows then use the normal layout transition.
   pointerWindow = 0;
   q->arrange();
-  q->publishWindowLayout();
   setCursorImage("default");
 }
 } // namespace LunaDash

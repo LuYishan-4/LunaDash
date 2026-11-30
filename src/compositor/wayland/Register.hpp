@@ -77,7 +77,6 @@ public:
     bool screencopyTimerScheduled = false;
     bool softwareCursorLocked = false;
     bool forceSoftwareCursor = false;
-    std::uint64_t lastAnimationPublishNs = 0;
     // Windows on no output get a frame callback this often, not every frame.
     static constexpr std::uint64_t kHiddenFrameIntervalNs = 1000000000ULL;
     std::uint64_t lastHiddenFrameDoneNs = 0;
@@ -515,8 +514,6 @@ public:
   float borderUnfocused[4]{};
   void updateWindowBorder(ClientWindow *client);
   void applyDecorationMode(ClientWindow *client);
-  std::chrono::steady_clock::time_point pointerPublishTime{};
-  bool pointerPublishTimeValid = false;
   bool runtimeReleased = false;
   bool beginWindowPointer(uint32_t button);
   bool beginClientWindowPointer(ClientWindow *client, uint32_t serial,

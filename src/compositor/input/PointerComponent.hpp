@@ -29,8 +29,6 @@ private:
   void updateConstraint();
   bool confineMotion(double &dx, double &dy);
 #endif
-  // A left press outside every shell surface closes the shell's popups.
-  void dismissShellPopups();
 
   Slot motion;
   Slot motionAbsolute;

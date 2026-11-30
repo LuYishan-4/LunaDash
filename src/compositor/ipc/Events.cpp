@@ -3,12 +3,14 @@
 #include "compositor/ipc/ControlServer.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
+#include "config/desktop/DesktopPreferenceStore.hpp"
 #include "core/json/JsonAccess.hpp"
 
 #include <algorithm>
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace LunaDash {
@@ -150,11 +152,17 @@ bool WaylandCompositor::hasSubscribers() const {
          });
 }
 
-void WaylandCompositor::publishEvents() {
+void WaylandCompositor::publishEvents(bool windowsOnly) {
   if (!controlServer_)
     return;
+  const auto settings = desktopPreferenceStoreGeneration();
+  windowsOnly = windowsOnly && settings == publishedSettings_;
+  if (!windowsOnly)
+    publishedSettings_ = settings;
   for (const auto event : kEvents) {
-    if (!controlServer_->subscribed(event))
+    if (!controlServer_->subscribed(event) ||
+        (windowsOnly && event != "workspace" && event != "window" &&
+         event != "shutdown"))
       continue;
     auto now = eventSnapshot(event);
     auto &old = publishedEvents_[std::string(event)];
@@ -166,13 +174,16 @@ void WaylandCompositor::publishEvents() {
   }
 }
 
-void WaylandCompositor::scheduleEvents() {
-  if (eventsScheduled_ || !d || !hasSubscribers())
+void WaylandCompositor::scheduleEvents(bool windowsOnly) {
+  if (!d || !hasSubscribers())
+    return;
+  onlyWindowEvents_ = onlyWindowEvents_ && windowsOnly;
+  if (eventsScheduled_)
     return;
   eventsScheduled_ = true;
   d->scheduleCallback(0, [this] {
     eventsScheduled_ = false;
-    publishEvents();
+    publishEvents(std::exchange(onlyWindowEvents_, true));
   });
 }
 

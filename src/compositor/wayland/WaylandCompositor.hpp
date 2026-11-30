@@ -195,6 +195,9 @@ private:
   // What `subscribe` connections were last told, by event (ipc/Events.cpp).
   std::map<std::string, Json, std::less<>> publishedEvents_;
   bool eventsScheduled_ = false;
+  bool onlyWindowEvents_ = true;
+  // The settings as of the last time every event was published.
+  std::uint64_t publishedSettings_ = 0;
 
   std::string controlPath_;
   ProcessEnvironment clientEnvironment_;
@@ -323,9 +326,10 @@ private:
   Json eventSnapshot(std::string_view event) const;
   bool hasSubscribers() const;
   // Sends each subscribed event what changed since it was last told.
-  void publishEvents();
+  void publishEvents(bool windowsOnly = false);
   // publishEvents() once per event-loop pass, however often it is asked for.
-  void scheduleEvents();
+  // `windowsOnly` when only windows and workspaces can have changed.
+  void scheduleEvents(bool windowsOnly = false);
   void watchEvents();
   Json describeClients(Json &xwaylandUtilities) const;
   Json describeTiling() const;
@@ -360,7 +364,6 @@ private:
   void compactWorkspaces();
   // The video wallpaper player's surfaces stay below the shell's wallpaper.
   bool videoWallpaperSurface(const wlr_layer_surface_v1 *surface) const;
-  void publishWindowLayout();
   void captureWorkspaceThumbnail(int serial, std::vector<int> windows);
   void pollThumbnailWrite();
   void finishWindowSwitch(bool accept);

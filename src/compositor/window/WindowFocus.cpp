@@ -48,7 +48,7 @@ void WaylandCompositor::updateX11Icon(ClientWindow *client) {
   setClientText(client->iconFile,
                 writeXWaylandIcon(client->surface.xwayland, path) ? path
                                                                   : std::string());
-  scheduleEvents();
+  scheduleEvents(true);
 }
 
 void WaylandCompositor::raiseWithDialogs(ClientWindow *client) {
@@ -117,7 +117,7 @@ void WaylandCompositor::focus(ClientWindow *client) {
   (void)previous;
 #endif
   d->focusSurface(clientSurface(*client));
-  publishWindowLayout();
+  scheduleEvents(true);
 }
 
 void WaylandCompositor::focusNext(int direction) {

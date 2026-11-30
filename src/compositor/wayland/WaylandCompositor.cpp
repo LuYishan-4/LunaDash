@@ -173,11 +173,13 @@ bool WaylandCompositor::startControlServer() {
         d->eventLoop, controlPath_,
         [this](std::string_view request) {
           const auto document = parseJsonObject(request);
-          StallTrace::Section trace("command", jsonString(document, "method"));
+          const auto method = jsonString(document, "method");
+          StallTrace::Section trace("command", method);
           const auto response =
               document.is_object() ? control(document) : *invalidCommand();
           // A command may have changed what subscribers follow.
-          scheduleEvents();
+          if (!method.starts_with("get-") && method != "debug")
+            scheduleEvents();
           return jsonCompact(response);
         },
         [this](std::string_view request) { return subscribe(request); });

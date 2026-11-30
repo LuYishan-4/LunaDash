@@ -425,20 +425,9 @@ void WaylandCompositor::Impl::OutputState::advanceAnimations(
   auto *animations = impl->q->windowAnimations_.get();
   if (!animations)
     return;
-  const bool wasAnimating = animations->activeCount() > 0;
   // This frame reaches the screen about one refresh period from now; step the
   // animations to that time instead of to the moment the frame is built.
   animations->advance(nowNs + refreshPeriodNs());
-  const bool stillAnimating = animations->activeCount() > 0;
-  // Publish the moving layout at about 30 Hz, and once more when it settles.
-  if (wasAnimating &&
-      (!stillAnimating || lastAnimationPublishNs == 0 ||
-       nowNs - lastAnimationPublishNs >= 33000000ULL)) {
-    impl->q->publishWindowLayout();
-    lastAnimationPublishNs = stillAnimating ? nowNs : 0;
-  } else if (!wasAnimating) {
-    lastAnimationPublishNs = 0;
-  }
 }
 
 void WaylandCompositor::Impl::OutputState::commitScene() {

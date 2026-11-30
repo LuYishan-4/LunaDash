@@ -9,37 +9,18 @@
 namespace LunaDash {
 WindowSwitcher::WindowSwitcher(wl_event_loop *eventLoop) {
   if (eventLoop)
-    captureRunner_ = std::make_unique<ProcessRunner>(eventLoop, false);
-  if (eventLoop)
     feedbackTimer_ = wl_event_loop_add_timer(eventLoop, handleFeedbackTimer,
                                              this);
 }
 WindowSwitcher::~WindowSwitcher() {
   if (feedbackTimer_)
     wl_event_source_remove(feedbackTimer_);
-  if (captureRunner_)
-    captureRunner_->cancel();
   if (!channelPath_.empty())
     ::unlink(channelPath_.c_str());
 }
 void WindowSwitcher::setChannelPath(const std::string &path) {
   channelPath_ = path;
   writeSnapshot();
-}
-Json WindowSwitcher::windowsForWorkspace(const Json &clients,
-                                               int workspace) {
-  Json windows = Json::array();
-  if (!clients.is_array())
-    return windows;
-  for (const auto &client : clients) {
-    if (!client.is_object())
-      continue;
-    if (jsonBool(client, "mapped") && !jsonBool(client, "utility") &&
-        !jsonBool(client, "desktop") &&
-        jsonInt(client, "workspace", -1) == workspace)
-      windows.push_back(client);
-  }
-  return windows;
 }
 bool WindowSwitcher::active() const { return active_; }
 WindowSwitcher::Scope WindowSwitcher::scope() const { return scope_; }
@@ -51,14 +32,8 @@ int WindowSwitcher::handleFeedbackTimer(void *data) {
   self->writeSnapshot();
   return 0;
 }
-void WindowSwitcher::dismissPopups() {
-  dismissSerial_ = dismissSerial_ >= 999999 ? 1 : dismissSerial_ + 1;
-  publish();
-}
 bool WindowSwitcher::begin(const Json &windows, int focused,
-                           int direction,
-                           const ProcessEnvironment &environment,
-                           Scope scope) {
+                           int direction, Scope scope) {
   if (active_ && scope_ != scope)
     finish(false);
   if (active_) {
@@ -74,11 +49,8 @@ bool WindowSwitcher::begin(const Json &windows, int focused,
     if (jsonInt(workspaces_[i], "id") == focused)
       index_ = static_cast<int>(i);
   active_ = true;
-  ready_ = false;
-  background_.clear();
   ++serial_;
   step(direction);
-  captureBackground(environment);
   return true;
 }
 void WindowSwitcher::step(int direction) {
@@ -106,9 +78,7 @@ int WindowSwitcher::finish(bool accept) {
   const int selected = accept && !workspaces_.empty()
                            ? jsonInt(workspaces_[static_cast<std::size_t>(index_)], "id")
                            : 0;
-  active_ = ready_ = false;
-  if (captureRunner_)
-    captureRunner_->cancel();
+  active_ = false;
   publish();
   return selected;
 }
@@ -167,31 +137,12 @@ void WindowSwitcher::setThumbnail(int serial, int window, const std::string &pat
   }
   publish();
 }
-void WindowSwitcher::setLayout(const Json &clients, int workspace,
-                               bool dragging) {
-  clients_ = clients;
-  workspace_ = workspace;
-  dragging_ = dragging;
-  publish();
-}
-void WindowSwitcher::setDrag(const Json &drag) {
-  drag_ = drag;
-  publish();
-}
 Json WindowSwitcher::snapshot() const {
   return {{"active", active_},
-          {"ready", ready_},
           {"index", index_},
-          {"serial", serial_},
           {"scope", scope_ == Scope::Windows ? "windows" : "workspaces"},
           {"windows", scope_ == Scope::Windows ? workspaces_ : Json::array()},
-          {"workspaces", scope_ == Scope::Workspaces ? workspaces_ : Json::array()},
-          {"dismissSerial", dismissSerial_},
-          {"background", background_},
-          {"drag", drag_},
-          {"clients", clients_},
-          {"workspace", workspace_},
-          {"dragging", dragging_}};
+          {"workspaces", scope_ == Scope::Workspaces ? workspaces_ : Json::array()}};
 }
 void WindowSwitcher::publish() {
   if (!feedbackTimer_) {
@@ -216,38 +167,5 @@ void WindowSwitcher::writeSnapshot() {
                           std::filesystem::perms::owner_read |
                               std::filesystem::perms::owner_write))
     lastPublished_ = data;
-}
-void WindowSwitcher::captureBackground(
-    const ProcessEnvironment &environment) {
-  if (!captureDirectory_.isValid() || !captureRunner_) {
-    ready_ = true;
-    publish();
-    return;
-  }
-  // Keep one private snapshot. Closing a session never waits for a capture.
-  const std::string path =
-      captureDirectory_.filePath(std::to_string(serial_) + ".png");
-  std::error_code error;
-  for (const auto &entry :
-       std::filesystem::directory_iterator(captureDirectory_.path(), error))
-    if (entry.is_regular_file(error) && entry.path().extension() == ".png")
-      std::filesystem::remove(entry.path(), error);
-  const bool started = captureRunner_->run(
-      "grim", {"-s", "0.5", path},
-      [this, path](bool success, const std::string &) {
-        if (!active_)
-          return;
-        std::error_code sizeError;
-        if (success && std::filesystem::file_size(path, sizeError) > 0 &&
-            !sizeError)
-          background_ = fileUrl(path);
-        ready_ = true;
-        publish();
-      },
-      350, environment);
-  if (!started && !captureRunner_->busy()) {
-    ready_ = true;
-    publish();
-  }
 }
 } // namespace LunaDash
