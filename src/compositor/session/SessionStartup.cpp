@@ -1,5 +1,6 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
+#include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/SessionServices.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -68,8 +69,13 @@ void WaylandCompositor::startSessionClients(bool startShell) {
       return;
     for (const auto &app :
          desktopPreferences().value("startupApps", nlohmann::json::array()))
-      if (app.is_string() && app != "welcome" && app != "packages")
-        spawn({"--app", app.get<std::string>()});
+      if (app == DefaultApplicationRole::files) {
+        std::string error;
+        if (const auto command = defaultApplicationCommand(
+                DefaultApplicationRole::files, &error);
+            command.empty() || !launchExternalCommand(command, &error))
+          logWarning("The file manager could not start: %s", error.c_str());
+      }
   });
 }
 

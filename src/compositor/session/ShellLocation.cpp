@@ -70,14 +70,6 @@ std::string findSlintLu() {
   return {};
 }
 
-std::string bundledExecutable(const std::string &name) {
-  const auto directory = executableDirectory();
-  const auto executable = directory + "/lunadash-" + name;
-  if (fileExists(executable))
-    return executable;
-  return directory + "/ludash-" + name;
-}
-
 std::string findClipboardHelper() {
   if (auto helper = findExecutable("lunadash-clipboard-history"); !helper.empty())
     return helper;

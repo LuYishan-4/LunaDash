@@ -283,8 +283,6 @@ ProcessRunner *WaylandCompositor::spawn(
     executable = slintlu;
     nativeArguments = {"--config", shell};
   } else {
-    if (executable.empty())
-      executable = bundledExecutable("desktop");
     nativeArguments = arguments;
   }
 
