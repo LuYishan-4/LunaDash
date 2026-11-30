@@ -44,6 +44,10 @@ inline constexpr SceneSpring overviewViewSpring{500.0, 1.0, 0.5, 5.0};
 inline constexpr SceneSpring splashFadeSpring{120.0, 1.0, 0.002, 0.02};
 // A press that moves further than this drags the window instead of clicking it.
 inline constexpr double overviewDragThreshold = 6.0;
+// A window dragged this close to the screen's edge slides the overview along,
+// faster the closer it is: up to this many logical pixels a second.
+inline constexpr double overviewDragEdge = 48.0;
+inline constexpr double overviewDragSpeed = 900.0;
 // Scroll distance (wheel units) per workspace step.
 inline constexpr double overviewScrollStep = 15.0;
 

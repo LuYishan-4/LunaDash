@@ -11,9 +11,9 @@ class ScrollingLayout final : public WindowLayout {
 public:
   ScrollingLayout();
   ~ScrollingLayout() override;
-  ScrollingLayout(const ScrollingLayout &) = delete;
   ScrollingLayout &operator=(const ScrollingLayout &) = delete;
 
+  std::unique_ptr<WindowLayout> clone() const override;
   void configure(const Json &settings) override;
   bool insert(LayoutWorkspaceId workspace, LayoutWindowId window,
               Size preferredSize = {}) override;
@@ -34,6 +34,8 @@ public:
   WorkspaceLayoutSnapshot snapshot(LayoutWorkspaceId workspace) const override;
 
 private:
+  ScrollingLayout(const ScrollingLayout &other);
+
   class Impl;
   std::unique_ptr<Impl> d;
 };

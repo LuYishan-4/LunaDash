@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace LunaDash {
@@ -39,6 +40,10 @@ public:
   using PlacementFilter = std::function<std::vector<WindowPlacement>(
       LayoutWorkspaceId, Rect, const std::vector<WindowPlacement> &)>;
   void setPlacementFilter(PlacementFilter filter);
+
+  // A copy to try changes on, or null when windows do not make room for each
+  // other.
+  virtual std::unique_ptr<WindowLayout> clone() const { return nullptr; }
 
   virtual void configure(const Json &settings) = 0;
   virtual bool insert(LayoutWorkspaceId workspace, LayoutWindowId window,

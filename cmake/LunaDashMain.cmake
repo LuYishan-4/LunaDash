@@ -376,6 +376,8 @@ add_library(ludash-wayland
     src/compositor/window/WindowDecorations.cpp
     src/compositor/window/WindowLayoutSettings.cpp
     src/compositor/window/WorkspaceOverview.cpp
+    src/compositor/window/OverviewTiles.cpp
+    src/compositor/window/OverviewDrag.cpp
     src/compositor/window/animation/AnimationProfile.cpp
     src/compositor/wayland/WaylandCompositor.cpp
     src/compositor/session/SessionStartup.cpp

@@ -94,6 +94,7 @@ void WaylandCompositor::compactWorkspaces() {
       continue;
     --span;
     windowLayout_->removeWorkspace(workspace);
+    overviewWorkspaceRemoved(workspace);
     for (const auto &client : clients_)
       if (client->state.workspace > workspace)
         --client->state.workspace;
@@ -113,6 +114,7 @@ void WaylandCompositor::selectWorkspace(int workspace) {
   if (workspace != workspace_)
     workspaceSlide_ = workspace > workspace_ ? 1 : -1;
   workspace_ = workspace;
+  overview_.viewDragged = false;
   arrange();
   synchronizeWindowFocus();
 }

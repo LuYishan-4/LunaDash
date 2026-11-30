@@ -59,8 +59,11 @@ Json tilingActions() {
        {"dx", windowLayoutIntegerParameter(-1, 1)}, {"dy", windowLayoutIntegerParameter(-1, 1)}}, false, true);
   actions["group-with"] = windowLayoutAction("Group with window", {{"window", window}, {"target", window}});
   actions["expel"] = windowLayoutAction("Expel from group", {{"window", window}});
-  actions["insert-beside"] = windowLayoutAction("Insert beside window", {{"window", window}, {"target", window},
-      {"after", Json::object({{"type", "boolean"}, {"default", true}})}});
+  const auto after = Json::object({{"type", "boolean"}, {"default", true}});
+  actions["insert-beside"] = windowLayoutAction("Insert beside window",
+      {{"window", window}, {"target", window}, {"after", after}});
+  actions["insert-column"] = windowLayoutAction("Insert as a column beside window",
+      {{"window", window}, {"target", window}, {"after", after}});
   return actions;
 }
 

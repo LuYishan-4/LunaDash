@@ -146,16 +146,20 @@ Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
   return geometry;
 }
 
+int WaylandCompositor::layoutGap() const {
+  const auto settings = currentWindowLayoutSettings();
+  return jsonContains(settings, "gap")
+             ? jsonInt(settings, "gap")
+             : preferenceValue(desktopPreferences(), Preference::gap);
+}
+
 Rect WaylandCompositor::workArea() const {
   Rect area = d ? d->usableArea : Rect();
   if (!d) {
     const Size size = virtualOutputSize(desktopPreferences());
     area = Rect(0, 0, size.width(), size.height());
   }
-  const auto settings = currentWindowLayoutSettings();
-  const int gap = jsonContains(settings, "gap")
-                      ? jsonInt(settings, "gap")
-                      : preferenceValue(desktopPreferences(), Preference::gap);
+  const int gap = layoutGap();
   area.adjust(gap, gap, -gap, -gap);
   if (area.width() < 1)
     area.setWidth(1);

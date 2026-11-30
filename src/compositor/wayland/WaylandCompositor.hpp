@@ -6,6 +6,7 @@
 #include "compositor/layout/WindowLayout.hpp"
 #include "compositor/session/CompositorOptions.hpp"
 #include "compositor/session/SessionHelpers.hpp"
+#include "compositor/window/OverviewTiles.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/session/SessionConfig.hpp"
@@ -130,6 +131,14 @@ private:
     double pressX = 0.0;
     double pressY = 0.0;
     bool dragging = false;
+
+    double grabX = 0.0;
+    double grabY = 0.0;
+    Size grabSize;
+
+    std::optional<OverviewDrop> drop;
+    // Where the columns start in the workspaces the drag moved them in.
+    std::unordered_map<int, double> columnsLeft;
     // A press that went to the shell: its motion and release go there too.
     bool shellPress = false;
     // Wheel distance not yet turned into a step, vertical and horizontal.
@@ -139,14 +148,18 @@ private:
     // switching workspaces in the overview slides the column of workspaces.
     double view = 0.0;
     double viewVelocity = 0.0;
+    // The drag slid the view away from workspace_.
+    bool viewDragged = false;
 
-    struct TileMotion {
-      double x = 0.0;
-      double y = 0.0;
-      double vx = 0.0;
-      double vy = 0.0;
-    };
-    std::unordered_map<int, TileMotion> tileMotion;
+    // Each tile on its way to its place, with the workspaces one above the
+    // other.
+    std::unordered_map<int, SceneAnimation::Motion> tileMotion;
+    // From the start of a drag until its tiles settle, every tile moves on
+    // tileMotion.
+    bool rearranging = false;
+    // The drag ended as the overview closes: its tiles still move from where
+    // they were.
+    bool released = false;
     double stepSeconds = 0.0;
   };
 
@@ -258,6 +271,7 @@ private:
   Rect floatingGeometry(const ClientWindow &client, const Rect &area) const;
   // Places windows anew when stacking takes over (arrange()).
   void placeSwitchedToStacking();
+  int layoutGap() const;
   Rect workArea() const;
   Json currentWindowLayoutSettings() const;
   // The window template in use: a layout plugin's, or tiling in its fill or
@@ -344,10 +358,35 @@ private:
   // focuses the window beside the focused one.
   bool overviewAxis(double delta, bool horizontal);
   void rebuildOverviewPreviews();
+  double overviewScale() const;
+  // From one workspace to the next, before scaling.
+  int overviewBand() const;
   Rect overviewRect(const Rect &rectangle, int workspace) const;
-  const OverviewState::Preview *overviewPreviewAt(double x, double y,
-                                                  int except = 0) const;
+  // The point before scaling, with the workspaces one above the other.
+  PointF overviewPoint(double x, double y) const;
+  const OverviewState::Preview *overviewPreviewAt(double x, double y) const;
   int overviewWorkspaceAt(double y) const;
+  // The fullscreen window that stepped aside, or null.
+  const ClientWindow *overviewAside() const;
+  OverviewTiles overviewTiles(WindowLayout &layout, int workspace,
+                              const Rect &area) const;
+
+  // Dragging a window in the overview (compositor/window/OverviewDrag.cpp).
+  // Slides the workspaces while the pointer is held against the top or bottom.
+  bool slideOverviewView(double seconds);
+  // The workspace a drag slid to becomes the current one.
+  void settleOverviewView();
+  // The dragged window under the pointer, in `workspace`'s coordinates.
+  Rect overviewDraggedRect(int workspace) const;
+  // Puts the window where it is dropped; returns the drop the layout made.
+  OverviewDrop placeDropped(WindowLayout &layout, int window,
+                            OverviewDrop drop) const;
+  // Finds the drop, and adds to `shown` the workspaces that make room for it
+  // or close up behind it.
+  void previewOverviewDrop(double seconds, const Rect &area,
+                           std::unordered_map<int, OverviewTiles> &shown);
+  void dropOverviewWindow(ClientWindow *client);
+  void overviewWorkspaceRemoved(int workspace);
   bool pointerOverShell() const;
   void moveClientToWorkspace(ClientWindow *client, int workspace);
 

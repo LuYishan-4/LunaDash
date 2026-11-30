@@ -147,7 +147,13 @@ public:
 };
 
 ScrollingLayout::ScrollingLayout() : d(std::make_unique<Impl>()) {}
+ScrollingLayout::ScrollingLayout(const ScrollingLayout &other)
+    : WindowLayout(other), d(std::make_unique<Impl>(*other.d)) {}
 ScrollingLayout::~ScrollingLayout() = default;
+
+std::unique_ptr<WindowLayout> ScrollingLayout::clone() const {
+  return std::unique_ptr<WindowLayout>(new ScrollingLayout(*this));
+}
 
 void ScrollingLayout::configure(const Json &settings) {
   d->gap = std::clamp(jsonInt(settings, "gap", d->gap), 0, 64);
@@ -419,6 +425,26 @@ bool ScrollingLayout::performAction(const std::string &action,
         targetMembers.begin() +
             static_cast<std::ptrdiff_t>(destination.member + (after ? 1 : 0)),
         member);
+    workspace->focused = window;
+    return true;
+  }
+  if (action == "insert-column") {
+    if (!find(*workspace, target).found || window == target)
+      return false;
+    auto &members = workspace->columns[location.column].members;
+    Column column;
+    column.proportion = workspace->columns[location.column].proportion;
+    column.maximized =
+        members.size() == 1 && workspace->columns[location.column].maximized;
+    column.members.push_back(members[location.member]);
+    members.erase(members.begin() +
+                  static_cast<std::ptrdiff_t>(location.member));
+    d->eraseEmpty(*workspace);
+    const auto beside = find(*workspace, target).column +
+                        (jsonBool(payload, "after", true) ? 1 : 0);
+    workspace->columns.insert(workspace->columns.begin() +
+                                  static_cast<std::ptrdiff_t>(beside),
+                              std::move(column));
     workspace->focused = window;
     return true;
   }
