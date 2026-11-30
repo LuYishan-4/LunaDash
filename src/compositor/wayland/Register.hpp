@@ -522,6 +522,8 @@ public:
   bool beginBorderResize(uint32_t button);
   // The edges of the window whose resize border is at (x, y), 0 for none.
   uint32_t resizeEdgesAt(double x, double y, ClientWindow **client) const;
+  // The xdg edges the pointer can resize `client` from.
+  uint32_t resizableEdges(const ClientWindow &client) const;
   void startWindowPointer(ClientWindow *client, uint32_t button, uint32_t edges,
                           bool clientGrab);
   void showQuickTile(uint32_t edges, const Rect &outline, ClientWindow *client);

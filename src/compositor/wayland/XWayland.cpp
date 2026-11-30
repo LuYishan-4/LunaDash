@@ -291,6 +291,11 @@ void WaylandCompositor::Impl::XWaylandState::onMaximize() {
   if (const auto *xwayland = client->surface.xwayland)
     impl->q->setMaximized(client,
                           xwayland->maximized_horz && xwayland->maximized_vert);
+  if (!client->state.mapped)
+    return;
+  impl->q->arrange();
+  if (client->state.maximized)
+    impl->q->focus(client);
 }
 
 void WaylandCompositor::Impl::XWaylandState::onFullscreen() {

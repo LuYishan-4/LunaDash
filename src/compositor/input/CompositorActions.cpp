@@ -199,17 +199,19 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
       "set-column-width", ActionArgument::Word, column,
       [](C &c, const Arguments &arguments) {
         const auto change = widthChange(arguments.front());
-        const int area = c.workArea().width();
+        // A column and the gap after it share the screen.
+        const int gap = c.layoutGap();
+        const int area = c.workArea().width() - gap;
         const int amount = change->percent
                                ? static_cast<int>(std::lround(area * change->value / 100.0))
                                : change->value;
         const int width = change->relative
                               ? c.focused_->layout.geometry.width() + amount
-                              : amount;
+                              : amount - (change->percent ? gap : 0);
         c.performLayoutAction(
             "resize-width",
             {{"window", c.focused_->id},
-             {"width", std::clamp(width, WindowTuning::columnMinimumWidth, area)}});
+             {"width", std::clamp(width, WindowTuning::columnMinimumWidth, area - gap)}});
       },
       [](std::string_view word) { return widthChange(word).has_value(); });
 

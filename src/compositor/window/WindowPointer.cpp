@@ -174,13 +174,15 @@ bool WaylandCompositor::Impl::beginWindowPointer(uint32_t button) {
     return false;
   const bool resize = button == BTN_RIGHT ||
                       (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_SHIFT);
-  // Tiled columns grow to the right and down; free windows from any edge.
-  const std::uint32_t edges =
-      !resize ? 0
-      : windowAllowsClientMoveResize(*q->windowTemplate_, *client)
-          ? nearestEdges(client->layout.geometry,
-                         PointF(cursor->x, cursor->y).toPoint())
-          : edgeBottom | edgeRight;
+  std::uint32_t edges = 0;
+  if (resize) {
+    const Rect &geometry = client->layout.geometry;
+    const Point point = PointF(cursor->x, cursor->y).toPoint();
+    edges = nearestEdges(geometry, point) & resizableEdges(*client);
+    // A tile's upper and lower edges only move between rows.
+    if (!edges)
+      edges = point.x() < geometry.center().x() ? edgeLeft : edgeRight;
+  }
   startWindowPointer(client, button, edges, false);
   wlr_seat_pointer_notify_clear_focus(seat);
   return true;
@@ -194,6 +196,17 @@ bool WaylandCompositor::Impl::beginBorderResize(uint32_t button) {
     return false;
   startWindowPointer(client, button, edges, false);
   return true;
+}
+
+uint32_t
+WaylandCompositor::Impl::resizableEdges(const ClientWindow &client) const {
+  if (windowAllowsClientMoveResize(*q->windowTemplate_, client))
+    return edgeTop | edgeBottom | edgeLeft | edgeRight;
+  if (!windowAllowsPointerInteraction(*q->windowTemplate_, client))
+    return 0;
+  const auto snapshot = q->windowLayout_->snapshot(client.state.workspace);
+  const auto *slot = slotOf(snapshot, client);
+  return slot ? static_cast<uint32_t>(jsonInt(slot->metadata, "resizeEdges")) : 0;
 }
 
 uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
@@ -221,26 +234,47 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
     if (!candidate->state.mapped || candidate->state.minimized ||
         !geometry.isValid())
       continue;
+    if (geometry.adjusted(border, border, -border, -border).contains(point))
+      return 0;
+    if (!geometry.adjusted(-border, -border, border, border).contains(point))
+      continue;
+    int inner = 0, outer = border;
+    if (!windowAllowsClientMoveResize(*q->windowTemplate_, *candidate)) {
+      const int gap = q->layoutGap();
+      inner = std::max(0, (border - gap + 1) / 2);
+      outer = std::min(border, gap + inner);
+    }
+    const Rect inside = geometry.adjusted(inner, inner, -inner, -inner);
+    std::uint32_t edges = 0;
+    if (!candidate->state.maximized && !inside.contains(point) &&
+        geometry.adjusted(-outer, -outer, outer, outer).contains(point)) {
+      // Past a side, or within `corner` of a corner along the edge beyond it.
+      const bool beyondX = point.x() < inside.x() || point.x() > inside.right();
+      const bool beyondY = point.y() < inside.y() || point.y() > inside.bottom();
+      if (point.x() < inside.x() + (beyondY ? corner : 0))
+        edges |= edgeLeft;
+      else if (point.x() > inside.right() - (beyondY ? corner : 0))
+        edges |= edgeRight;
+      if (point.y() < inside.y() + (beyondX ? corner : 0))
+        edges |= edgeTop;
+      else if (point.y() > inside.bottom() - (beyondX ? corner : 0))
+        edges |= edgeBottom;
+      edges &= resizableEdges(*candidate);
+    }
+    if (edges) {
+      // A menu over the edge keeps the pointer.
+      double sx = 0, sy = 0;
+      auto *surface = surfaceAt(x, y, &sx, &sy);
+      const auto *root = surface ? wlr_surface_get_root_surface(surface) : nullptr;
+      if (root && std::ranges::none_of(q->clients_, [root](const auto &window) {
+            return !window->utility && clientSurface(*window) == root;
+          }))
+        return 0;
+      *client = candidate;
+      return edges;
+    }
     if (geometry.contains(point))
       return 0;
-    if (candidate->state.maximized ||
-        !windowAllowsClientMoveResize(*q->windowTemplate_, *candidate) ||
-        !geometry.adjusted(-border, -border, border, border).contains(point))
-      continue;
-    // Past a side, or within `corner` of a corner along the edge beyond it.
-    const bool beyondX = point.x() < geometry.x() || point.x() > geometry.right();
-    const bool beyondY = point.y() < geometry.y() || point.y() > geometry.bottom();
-    std::uint32_t edges = 0;
-    if (point.x() < geometry.x() + (beyondY ? corner : 0))
-      edges |= edgeLeft;
-    else if (point.x() > geometry.right() - (beyondY ? corner : 0))
-      edges |= edgeRight;
-    if (point.y() < geometry.y() + (beyondX ? corner : 0))
-      edges |= edgeTop;
-    else if (point.y() > geometry.bottom() - (beyondX ? corner : 0))
-      edges |= edgeBottom;
-    *client = candidate;
-    return edges;
   }
   return 0;
 }
@@ -279,7 +313,7 @@ bool WaylandCompositor::Impl::beginClientWindowPointer(ClientWindow *client,
   if (edges == 0) {
     if (!windowAllowsPointerInteraction(*q->windowTemplate_, *client))
       return false;
-  } else if (!windowAllowsClientMoveResize(*q->windowTemplate_, *client)) {
+  } else if (!(edges & resizableEdges(*client))) {
     return false;
   }
   if (validateSerial) {
@@ -291,6 +325,8 @@ bool WaylandCompositor::Impl::beginClientWindowPointer(ClientWindow *client,
   }
   if ((edges & ~15u) || (edges & 3u) == 3u || (edges & 12u) == 12u)
     return false;
+  if (edges)
+    edges &= resizableEdges(*client);
   startWindowPointer(client, seat->pointer_state.grab_button, edges, true);
   return true;
 }
@@ -429,28 +465,13 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     return true;
   }
   if (pointerResize) {
-    for (const auto &slot : snapshot.columns) {
-      bool sameGroup = false;
-      for (const auto &id : jsonArray(slot.metadata, "members"))
-        if (jsonAsInteger(id) == client->id) {
-          sameGroup = true;
-          break;
-        }
-      if (!sameGroup)
-        continue;
-      for (const auto &member : q->clients_)
-        if (member->id == static_cast<int>(slot.window))
-          q->setMaximized(member.get(), false);
-    }
+    const Point moved = (current - pointerOrigin).toPoint();
     performWindowLayoutAction(
-        *q->windowLayout_, *q->windowTemplate_, "resize-width",
-        {{"window", client->id},
-         {"width", std::clamp(client->layout.geometry.width() + delta.x(), 120,
-                              std::max(120, q->workArea().width()))}});
-    performWindowLayoutAction(
-        *q->windowLayout_, *q->windowTemplate_, "resize-height",
-        {{"window", client->id},
-         {"height", client->layout.geometry.height() + delta.y()}});
+        *q->windowLayout_, *q->windowTemplate_, "resize-edges",
+        {{"window", client->id}, {"edges", pointerResizeEdges},
+         {"width", pointerStartGeometry.width()},
+         {"height", pointerStartGeometry.height()},
+         {"dx", moved.x()}, {"dy", moved.y()}});
     q->arrange();
     return true;
   }

@@ -176,6 +176,9 @@ void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
   if (client->state.maximized == maximized && !maximized)
     return;
   if (!client->state.floating) {
+    // Its column is still marked if it was maximized when a window joined it.
+    if (maximized && !client->state.maximized)
+      windowLayout_->setMaximized(client->id, false);
     windowLayout_->setMaximized(client->id, maximized);
   }
   client->state.maximized = maximized;

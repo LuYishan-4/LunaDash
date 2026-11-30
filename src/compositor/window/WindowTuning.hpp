@@ -14,10 +14,11 @@ inline constexpr int minimizeDropMinimum = 48;
 inline constexpr int minimizeDropDivisor = 6;
 // The outline stacking draws around each window.
 inline constexpr int stackingBorderWidth = 2;
-// Stacking windows: the invisible border outside a window that resizes it,
-// how far a corner reaches along its edges, how close an edge comes to the
-// screen or another window before it snaps there, and the smallest size a
-// resize leaves.
+// The invisible border that resizes a window, outside a stacking one or
+// across the gap between tiles (and into them when the gap is narrower), and
+// how far a corner reaches along the edges. For stacking windows, how close an
+// edge comes to the screen or another window before it snaps there, and the
+// smallest size a resize leaves.
 inline constexpr int resizeBorder = 10;
 inline constexpr int resizeCorner = 24;
 inline constexpr int snapDistance = 12;

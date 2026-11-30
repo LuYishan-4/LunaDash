@@ -3,18 +3,27 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <utility>
 
 namespace LunaDash {
 namespace {
 
 constexpr std::size_t kMaximumColumnMembers = 8;
-constexpr int kDefaultWeight = 100;
+constexpr double kDefaultWeight = 100.0;
+constexpr int kMinimumWidth = 120;
+constexpr int kMinimumHeight = 80;
 
 struct Member {
   LayoutWindowId window = 0;
   bool minimized = false;
-  int weight = kDefaultWeight;
+  double weight = kDefaultWeight;
   Rect geometry;
+};
+
+// A place in a column, above or below another window; 0 for none.
+struct Place {
+  LayoutWindowId target = 0;
+  bool after = true;
 };
 
 struct Column {
@@ -23,6 +32,8 @@ struct Column {
   double proportion = 0.5;
   // Fills the screen; the other columns keep their place beside it.
   bool maximized = false;
+  // Where its window goes back to once it is no longer maximized.
+  Place home;
   int x = 0;
   int width = 0;
 };
@@ -90,6 +101,135 @@ int rowOf(const Column &column, LayoutWindowId window) {
   return 0;
 }
 
+// The next column with a visible window to the left (-1) or right (1).
+Column *neighbour(Workspace &workspace, std::size_t column, int step) {
+  for (auto index = static_cast<std::ptrdiff_t>(column) + step;
+       step != 0 && index >= 0 &&
+       index < static_cast<std::ptrdiff_t>(workspace.columns.size());
+       index += step)
+    if (active(workspace.columns[static_cast<std::size_t>(index)]))
+      return &workspace.columns[static_cast<std::size_t>(index)];
+  return nullptr;
+}
+
+// The next visible window above (-1) or below (1) in a column.
+Member *rowBeside(Column &column, std::size_t member, int step) {
+  for (auto index = static_cast<std::ptrdiff_t>(member) + step;
+       step != 0 && index >= 0 &&
+       index < static_cast<std::ptrdiff_t>(column.members.size());
+       index += step)
+    if (!column.members[static_cast<std::size_t>(index)].minimized)
+      return &column.members[static_cast<std::size_t>(index)];
+  return nullptr;
+}
+
+// Takes a window out of its column, into one of its own beside it.
+Column &takeOut(Workspace &workspace, const Location &location, bool after) {
+  auto &from = workspace.columns[location.column];
+  Column column;
+  column.proportion = from.proportion;
+  column.members.push_back(from.members[location.member]);
+  from.members.erase(from.members.begin() +
+                     static_cast<std::ptrdiff_t>(location.member));
+  return *workspace.columns.insert(
+      workspace.columns.begin() +
+          static_cast<std::ptrdiff_t>(location.column + (after ? 1 : 0)),
+      std::move(column));
+}
+
+void eraseEmpty(Workspace &workspace) {
+  std::erase_if(workspace.columns,
+                [](const Column &column) { return column.members.empty(); });
+}
+
+// Moves a window above or below another one, unless that column is full.
+bool moveBeside(Workspace &workspace, LayoutWindowId window, Place place) {
+  const auto location = find(workspace, window);
+  const auto other = find(workspace, place.target);
+  if (!location.found || !other.found || window == place.target ||
+      (other.column != location.column &&
+       workspace.columns[other.column].members.size() >= kMaximumColumnMembers))
+    return false;
+  auto &members = workspace.columns[location.column].members;
+  const Member member = members[location.member];
+  members.erase(members.begin() + static_cast<std::ptrdiff_t>(location.member));
+  eraseEmpty(workspace);
+  const auto destination = find(workspace, place.target);
+  auto &rows = workspace.columns[destination.column].members;
+  rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(
+                                 destination.member + (place.after ? 1 : 0)),
+              member);
+  return true;
+}
+
+// The room for columns: the work area without the gaps at its sides.
+int viewportWidth(const Workspace &workspace, int gap) {
+  return std::max(1, workspace.area.width() - 2 * gap);
+}
+
+// A column and the gap after it share the screen: two at a half fill it.
+void setWidth(Column &column, int width, int viewport, int gap) {
+  column.maximized = false;
+  column.proportion = static_cast<double>(width + gap) / (viewport + gap);
+}
+
+// Gives a column the width its side (-1 left, 1 right, 0 neither) is dragged
+// to. The column beside that side makes room, so that only the border between
+// them moves. Without one, columns that all fit stay centred, so both sides
+// move.
+bool dragWidth(Workspace &workspace, std::size_t index, int side, int width,
+               int change, int gap) {
+  auto &column = workspace.columns[index];
+  const int viewport = viewportWidth(workspace, gap);
+  auto *beside = neighbour(workspace, index, side);
+  if (beside && !fills(*beside)) {
+    const int total = column.width + beside->width;
+    const int least = std::max(kMinimumWidth, total - viewport);
+    const int most = std::min(viewport, total - kMinimumWidth);
+    if (least > most)
+      return false;
+    width = std::clamp(width + change, least, most);
+    setWidth(*beside, total - width, viewport, gap);
+  } else {
+    int others = -gap;
+    for (const auto &other : workspace.columns)
+      if (active(other))
+        others += other.width + gap;
+    others -= column.width;
+    const bool centred = side != 0 && others + width <= viewport;
+    const int most = centred ? viewport - others : viewport;
+    width = std::clamp(width + (centred ? 2 * change : change),
+                       std::min(kMinimumWidth, most), most);
+  }
+  setWidth(column, width, viewport, gap);
+  return true;
+}
+
+// Gives a window the height its upper (-1) or lower (1) side is dragged to;
+// the window beside that side makes room.
+bool dragHeight(Column &column, std::size_t index, int side, int height) {
+  auto *beside = rowBeside(column, index, side);
+  if (!beside)
+    return false;
+  auto &member = column.members[index];
+  const int total = member.geometry.height() + beside->geometry.height();
+  if (total < 2 * kMinimumHeight)
+    return false;
+  double sum = 0.0;
+  for (auto &row : column.members)
+    if (!row.minimized)
+      sum += row.weight = row.geometry.height();
+  member.weight = std::clamp(height, kMinimumHeight, total - kMinimumHeight);
+  beside->weight = total - member.weight;
+  // A window that joins later, at the default weight, gets an average height.
+  const double scale =
+      kDefaultWeight * static_cast<double>(activeCount(column)) / sum;
+  for (auto &row : column.members)
+    if (!row.minimized)
+      row.weight *= scale;
+  return true;
+}
+
 void repairFocus(Workspace &workspace) {
   const auto location = find(workspace, workspace.focused);
   if (location.found &&
@@ -133,11 +273,6 @@ public:
     workspace.columns.insert(workspace.columns.begin() +
                                  static_cast<std::ptrdiff_t>(index),
                              std::move(column));
-  }
-
-  void eraseEmpty(Workspace &workspace) {
-    std::erase_if(workspace.columns,
-                  [](const Column &column) { return column.members.empty(); });
   }
 
   int gap = 12;
@@ -203,7 +338,7 @@ bool ScrollingLayout::remove(LayoutWindowId window) {
                 static_cast<std::ptrdiff_t>(location.member));
   if (workspace->focused == window)
     workspace->focused = previous;
-  d->eraseEmpty(*workspace);
+  eraseEmpty(*workspace);
   repairFocus(*workspace);
   if (workspace->columns.empty())
     d->workspaces.erase(workspaceId);
@@ -231,27 +366,28 @@ bool ScrollingLayout::setMaximized(LayoutWindowId window, bool maximized) {
   (void)workspaceId;
   if (!workspace)
     return false;
-  auto location = find(*workspace, window);
-  if (workspace->columns[location.column].maximized == maximized)
+  const auto location = find(*workspace, window);
+  auto *column = &workspace->columns[location.column];
+  if (column->maximized == maximized)
     return true;
-  if (maximized) {
-    // A window sharing a column leaves it: the maximized column holds it alone.
-    auto &members = workspace->columns[location.column].members;
-    if (members.size() > 1) {
-      Column column;
-      column.proportion = workspace->columns[location.column].proportion;
-      column.members.push_back(members[location.member]);
-      members.erase(members.begin() +
-                    static_cast<std::ptrdiff_t>(location.member));
-      workspace->columns.insert(workspace->columns.begin() +
-                                    static_cast<std::ptrdiff_t>(
-                                        location.column + 1),
-                                std::move(column));
-      location = find(*workspace, window);
-    }
-    workspace->focused = window;
+  if (!maximized) {
+    column->maximized = false;
+    const auto home = std::exchange(column->home, {});
+    if (column->members.size() == 1)
+      moveBeside(*workspace, window, home);
+    return true;
   }
-  workspace->columns[location.column].maximized = maximized;
+  // A window sharing a column leaves it while it is maximized: the maximized
+  // column holds it alone.
+  Place home;
+  if (column->members.size() > 1) {
+    const bool after = location.member > 0;
+    home = {column->members[after ? location.member - 1 : 1].window, after};
+    column = &takeOut(*workspace, location, true);
+  }
+  column->home = home;
+  column->maximized = true;
+  workspace->focused = window;
   return true;
 }
 
@@ -268,7 +404,7 @@ bool ScrollingLayout::moveToWorkspace(LayoutWindowId window,
   const bool maximized = source->columns[location.column].maximized;
   members.erase(members.begin() +
                 static_cast<std::ptrdiff_t>(location.member));
-  d->eraseEmpty(*source);
+  eraseEmpty(*source);
   repairFocus(*source);
   if (source->columns.empty())
     d->workspaces.erase(sourceId);
@@ -332,18 +468,11 @@ bool ScrollingLayout::performAction(const std::string &action,
       workspace.focused = next;
       return true;
     }
-    // Skip columns whose windows are all minimized.
-    for (auto index = static_cast<std::ptrdiff_t>(location.column) + dx;
-         dx != 0 && index >= 0 &&
-         index < static_cast<std::ptrdiff_t>(workspace.columns.size());
-         index += dx) {
-      if (const auto next = memberAt(
-              workspace.columns[static_cast<std::size_t>(index)], row)) {
-        workspace.focused = next;
-        return true;
-      }
-    }
-    return false;
+    const auto *beside = neighbour(workspace, location.column, dx);
+    if (!beside)
+      return false;
+    workspace.focused = memberAt(*beside, row);
+    return true;
   }
 
   auto [workspaceId, workspace] = d->locate(window);
@@ -354,13 +483,11 @@ bool ScrollingLayout::performAction(const std::string &action,
 
   if (action == "reorder") {
     // Moves the whole column.
-    const int direction = jsonInt(payload, "direction");
-    const auto other = static_cast<std::ptrdiff_t>(location.column) + direction;
-    if (direction == 0 || other < 0 ||
-        other >= static_cast<std::ptrdiff_t>(workspace->columns.size()))
+    auto *other =
+        neighbour(*workspace, location.column, jsonInt(payload, "direction"));
+    if (!other)
       return false;
-    std::swap(workspace->columns[location.column],
-              workspace->columns[static_cast<std::size_t>(other)]);
+    std::swap(workspace->columns[location.column], *other);
     workspace->focused = window;
     return true;
   }
@@ -387,44 +514,23 @@ bool ScrollingLayout::performAction(const std::string &action,
       workspace->focused = window;
       return true;
     }
-    // Consumes the window into the neighbouring column.
-    const auto other = static_cast<std::ptrdiff_t>(location.column) + dx;
-    if (dx == 0 || other < 0 ||
-        other >= static_cast<std::ptrdiff_t>(workspace->columns.size()) ||
-        workspace->columns[static_cast<std::size_t>(other)].members.size() >=
-            kMaximumColumnMembers)
-      return false;
-    const Member member = members[location.member];
-    auto &destination =
-        workspace->columns[static_cast<std::size_t>(other)].members;
-    destination.push_back(member);
-    members.erase(members.begin() +
-                  static_cast<std::ptrdiff_t>(location.member));
-    d->eraseEmpty(*workspace);
+    // Out of a column it shares to that side, or else into the next column.
+    if (activeCount(workspace->columns[location.column]) > 1) {
+      takeOut(*workspace, location, dx > 0);
+    } else {
+      const auto *beside = neighbour(*workspace, location.column, dx);
+      if (!beside ||
+          !moveBeside(*workspace, window, {beside->members.back().window, true}))
+        return false;
+    }
     workspace->focused = window;
     return true;
   }
   if (action == "group-with" || action == "insert-beside") {
-    const auto other = find(*workspace, target);
-    if (!other.found || window == target ||
-        (other.column != location.column &&
-         workspace->columns[other.column].members.size() >=
-             kMaximumColumnMembers))
-      return false;
     const bool after =
         action == "group-with" || jsonBool(payload, "after", true);
-    const Member member =
-        workspace->columns[location.column].members[location.member];
-    auto &members = workspace->columns[location.column].members;
-    members.erase(members.begin() +
-                  static_cast<std::ptrdiff_t>(location.member));
-    d->eraseEmpty(*workspace);
-    const auto destination = find(*workspace, target);
-    auto &targetMembers = workspace->columns[destination.column].members;
-    targetMembers.insert(
-        targetMembers.begin() +
-            static_cast<std::ptrdiff_t>(destination.member + (after ? 1 : 0)),
-        member);
+    if (!moveBeside(*workspace, window, {target, after}))
+      return false;
     workspace->focused = window;
     return true;
   }
@@ -439,7 +545,7 @@ bool ScrollingLayout::performAction(const std::string &action,
     column.members.push_back(members[location.member]);
     members.erase(members.begin() +
                   static_cast<std::ptrdiff_t>(location.member));
-    d->eraseEmpty(*workspace);
+    eraseEmpty(*workspace);
     const auto beside = find(*workspace, target).column +
                         (jsonBool(payload, "after", true) ? 1 : 0);
     workspace->columns.insert(workspace->columns.begin() +
@@ -449,47 +555,34 @@ bool ScrollingLayout::performAction(const std::string &action,
     return true;
   }
   if (action == "expel") {
-    auto &members = workspace->columns[location.column].members;
-    if (members.size() < 2)
+    if (workspace->columns[location.column].members.size() < 2)
       return false;
-    Column column;
-    column.proportion = workspace->columns[location.column].proportion;
-    column.members.push_back(members[location.member]);
-    members.erase(members.begin() +
-                  static_cast<std::ptrdiff_t>(location.member));
-    workspace->columns.insert(workspace->columns.begin() +
-                                  static_cast<std::ptrdiff_t>(
-                                      location.column + 1),
-                              std::move(column));
+    takeOut(*workspace, location, true);
     workspace->focused = window;
     return true;
   }
   if (action == "resize-width") {
-    const int width = std::max(1, workspace->area.width());
-    // Resizing a maximized column gives it that width instead.
-    workspace->columns[location.column].maximized = false;
-    workspace->columns[location.column].proportion =
-        std::clamp(static_cast<double>(jsonInt(payload, "width")) / width,
-                   0.1, 1.0);
     workspace->focused = window;
-    return true;
+    return dragWidth(*workspace, location.column, 0, jsonInt(payload, "width"),
+                     0, d->gap);
   }
   if (action == "resize-height") {
     auto &column = workspace->columns[location.column];
-    if (activeCount(column) < 2)
-      return false;
-    const int height = std::max(1, workspace->area.height());
-    int total = 0;
-    for (const auto &member : column.members)
-      if (!member.minimized)
-        total += member.weight;
-    auto &member = column.members[location.member];
-    member.weight = std::clamp(
-        static_cast<int>(std::lround(static_cast<double>(
-                                         jsonInt(payload, "height")) *
-                                     total / height)),
-        10, 1000);
-    return true;
+    const int height = jsonInt(payload, "height");
+    return dragHeight(column, location.member, 1, height) ||
+           dragHeight(column, location.member, -1, height);
+  }
+  if (action == "resize-edges") {
+    const int edges = jsonInt(payload, "edges");
+    const int side = edges & 8 ? 1 : edges & 4 ? -1 : 0;
+    const int row = edges & 2 ? 1 : edges & 1 ? -1 : 0;
+    auto &column = workspace->columns[location.column];
+    const bool wider =
+        side && dragWidth(*workspace, location.column, side,
+                          jsonInt(payload, "width"), side * dx, d->gap);
+    const bool taller = row && dragHeight(column, location.member, row,
+                                          jsonInt(payload, "height") + row * dy);
+    return wider || taller;
   }
   if (action == "center") {
     workspace->focused = window;
@@ -508,6 +601,7 @@ std::vector<WindowPlacement> ScrollingLayout::layout(LayoutWorkspaceId workspace
   workspace.area = area;
   const int gap = d->gap;
   const int height = std::max(1, area.height() - 2 * gap);
+  const int viewport = viewportWidth(workspace, gap);
 
   // Columns on one horizontal strip, in strip coordinates.
   int x = 0;
@@ -523,14 +617,14 @@ std::vector<WindowPlacement> ScrollingLayout::layout(LayoutWorkspaceId workspace
         fills(column)
             ? area.width() + 2 * gap
             : std::clamp(static_cast<int>(std::lround(
-                             column.proportion * (area.width() - 2 * gap))),
-                         1, std::max(1, area.width() - 2 * gap));
+                             column.proportion * (viewport + gap))) -
+                             gap,
+                         1, viewport);
     column.x = x;
     x += column.width + gap;
     visible.push_back(&column);
   }
   const int strip = std::max(0, x - gap);
-  const int viewport = std::max(1, area.width() - 2 * gap);
 
   // Scroll so the focused column is on screen; a strip that fits is centred.
   int offset = 0;
@@ -557,11 +651,11 @@ std::vector<WindowPlacement> ScrollingLayout::layout(LayoutWorkspaceId workspace
   workspace.centerRequested = false;
 
   for (auto *column : visible) {
-    int total = 0;
+    double total = 0.0;
     std::size_t count = 0;
     for (const auto &member : column->members)
       if (!member.minimized) {
-        total += std::max(1, member.weight);
+        total += member.weight;
         ++count;
       }
     const int available =
@@ -576,8 +670,7 @@ std::vector<WindowPlacement> ScrollingLayout::layout(LayoutWorkspaceId workspace
       const int rowHeight =
           index == count ? available - used
                          : static_cast<int>(std::lround(
-                               static_cast<double>(available) *
-                               std::max(1, member.weight) / total));
+                               available * member.weight / total));
       member.geometry = Rect(area.x() + gap + column->x - offset, y,
                              column->width, std::max(1, rowHeight));
       // Scrolled into view, a maximized window covers the work area exactly.
@@ -618,8 +711,13 @@ ScrollingLayout::snapshot(LayoutWorkspaceId workspaceId) const {
     Json members = Json::array();
     for (const auto &member : column.members)
       members.push_back(static_cast<std::int64_t>(member.window));
+    const int rows = static_cast<int>(activeCount(column));
     int row = 0;
     for (const auto &member : column.members) {
+      // xdg edges the pointer can drag: the sides, and those between rows.
+      int resizeEdges = 0;
+      if (!member.minimized && !fills(column))
+        resizeEdges = (row > 0 ? 1 : 0) | (row + 1 < rows ? 2 : 0) | 4 | 8;
       WindowPlacement placement;
       placement.window = member.window;
       placement.width = column.width;
@@ -629,7 +727,8 @@ ScrollingLayout::snapshot(LayoutWorkspaceId workspaceId) const {
       placement.geometry = member.geometry;
       placement.metadata = {{"group", static_cast<int>(c)},
                             {"row", member.minimized ? -1 : row++},
-                            {"members", members}};
+                            {"members", members},
+                            {"resizeEdges", resizeEdges}};
       result.columns.push_back(placement);
     }
   }

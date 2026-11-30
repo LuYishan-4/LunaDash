@@ -137,7 +137,8 @@ void WaylandCompositor::Impl::processPointerMotion(uint32_t time) {
   pressedSurface = nullptr;
   if (q->overviewPointerMotion())
     return;
-  // Just outside a stacking window's edge the pointer resizes it.
+  // Just outside a stacking window's edge, or between tiles, the pointer
+  // resizes.
   ClientWindow *bordered = nullptr;
   if (const auto edges = resizeEdgesAt(cursor->x, cursor->y, &bordered)) {
     wlr_seat_pointer_notify_clear_focus(seat);

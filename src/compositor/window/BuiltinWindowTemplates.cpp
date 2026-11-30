@@ -64,6 +64,12 @@ Json tilingActions() {
       {{"window", window}, {"target", window}, {"after", after}});
   actions["insert-column"] = windowLayoutAction("Insert as a column beside window",
       {{"window", window}, {"target", window}, {"after", after}});
+  // xdg edges dragged by (dx, dy) since the window was this size.
+  const auto moved = windowLayoutIntegerParameter(-32768, 32768);
+  const auto size = windowLayoutIntegerParameter(1, 32768, 1);
+  actions["resize-edges"] = windowLayoutAction("Resize from its edges",
+      {{"window", window}, {"edges", windowLayoutIntegerParameter(1, 15, 1)},
+       {"width", size}, {"height", size}, {"dx", moved}, {"dy", moved}});
   return actions;
 }
 
