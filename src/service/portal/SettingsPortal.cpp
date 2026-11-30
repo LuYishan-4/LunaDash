@@ -2,9 +2,9 @@
 
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
+#include "config/file/ConfigFile.hpp"
 
 #include <algorithm>
-#include <filesystem>
 #include <string_view>
 
 namespace LunaDash {
@@ -71,7 +71,7 @@ bool SettingsPortal::registerObject(GError **error) {
 void SettingsPortal::watchSettings() {
   if (monitor_)
     return;
-  const auto path = std::filesystem::path(g_get_user_config_dir()) / "LunaDash";
+  const auto path = configFile().path().parent_path();
   GFile *directory = g_file_new_for_path(path.c_str());
   GError *error = nullptr;
   monitor_ = g_file_monitor_directory(directory, G_FILE_MONITOR_NONE, nullptr,
@@ -89,7 +89,7 @@ void SettingsPortal::watchSettings() {
           return;
         gchar *basename = g_file_get_basename(file);
         const bool relevant =
-            g_strcmp0(basename, "desktop-preferences.json") == 0;
+            g_strcmp0(basename, "config.toml") == 0;
         g_free(basename);
         if (relevant)
           static_cast<SettingsPortal *>(data)->scheduleRefresh();

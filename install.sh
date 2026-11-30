@@ -19,7 +19,7 @@ update_mode=false
 requested_language=
 source_ref=
 source_dir=
-# Desktop shell for LunaDash sessions (session.json): lunadash, custom or none.
+# Desktop shell for LunaDash sessions (config.toml): lunadash, custom or none.
 # Empty keeps the existing choice; without one, sessions start the LunaDash shell.
 shell_choice=
 shell_command=
@@ -115,7 +115,7 @@ Run from a LunaDash checkout, install.sh installs that checkout instead.
 --ref       branch, tag or commit to install (default: dev, or the cached one).
 --shell     what LunaDash sessions start besides the compositor: the LunaDash
             shell (default), your own command (--shell-command, e.g. waybar) or
-            none. Written to ~/.config/LunaDash/session.json.
+            none. Written to ~/.config/LunaDash/config.toml.
 
 If GitHub cannot be reached the source is fetched through the gh-proxy.org
 mirror. LUNADASH_REPO=URL uses only that repository (a fork or local mirror).
@@ -383,7 +383,7 @@ write_shell_choice() {
     [[ -n $shell_choice ]] || return 0
     stage=shell-config
     if $dry_run; then
-        printf '+ Write desktop shell "%s" to ~/.config/LunaDash/session.json\n' "$shell_choice"
+        printf '+ Write desktop shell "%s" to ~/.config/LunaDash/config.toml\n' "$shell_choice"
         return
     fi
     local -a command=(python3 "$source_dir/scripts/setup-profile.py" --shell "$shell_choice")

@@ -8,20 +8,19 @@
 
 namespace LunaDash {
 
-// What a LunaDash session starts besides the compositor, read from session.json:
+// What a LunaDash session starts besides the compositor, from config.toml:
 //
-//   {
-//     "shell": "lunadash" | "custom" | "none",
-//     "shellCommand": ["waybar"],              // required for "custom"
-//     "launcherCommand": ["fuzzel"],           // Super / launcher shortcut without the
-//                                              // LunaDash shell
-//     "autostart": [["mako"], ["swaybg", "-c", "#202020"]],
-//     "inputMethodCommand": ["fcitx5", "--replace"]  // [] starts none
-//   }
+//   [session]
+//   shell = "lunadash"                # or "custom" or "none"
+//   shellCommand = ["waybar"]         # required for "custom"
+//   launcherCommand = ["fuzzel"]      # Super / launcher shortcut without the
+//                                     # LunaDash shell
+//   autostart = [["mako"], ["swaybg", "-c", "#202020"]]
+//   inputMethodCommand = ["fcitx5", "--replace"]  # [] starts none
 //
-// The user's $XDG_CONFIG_HOME/LunaDash/session.json wins over the first
-// $XDG_CONFIG_DIRS/LunaDash/session.json (the installer's system default). LUNADASH_SHELL
-// (lunadash, none) overrides the shell for one session.
+// The user's table wins over that of the first
+// $XDG_CONFIG_DIRS/LunaDash/config.toml with one (the installer's system
+// default). LUNADASH_SHELL (lunadash, none) overrides the shell for one session.
 struct SessionConfig {
   enum class Shell { LunaDash, Custom, None };
 
@@ -41,9 +40,11 @@ struct SessionConfig {
 
 const char *sessionShellName(SessionConfig::Shell shell);
 
-// Validates a parsed session.json; on failure `error` says why and the defaults are kept.
+// Validates the [session] table; on failure `error` says why and the defaults are kept.
 SessionConfig parseSessionConfig(const nlohmann::json &document);
 
 SessionConfig loadSessionConfig();
+// Changes these keys of the user's [session] table, if the result is valid.
+bool updateSessionConfig(const nlohmann::json &changes, std::string *error);
 
 } // namespace LunaDash

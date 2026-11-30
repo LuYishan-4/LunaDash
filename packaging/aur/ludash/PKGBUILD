@@ -21,7 +21,7 @@ depends=('lunadash-shell' 'slintlu'
          'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager'
          'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata'
          'udisks2' 'power-profiles-daemon')
-makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'rust')
+makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
             'cmake: One-click plugin installation (with ninja and base-devel)'

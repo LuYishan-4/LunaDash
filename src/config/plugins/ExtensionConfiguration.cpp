@@ -1,9 +1,7 @@
 #include "config/plugins/ExtensionConfiguration.hpp"
+#include "config/file/ConfigFile.hpp"
 #include "config/plugins/ExtensionRegistry.hpp"
 #include "config/plugins/PluginCatalog.hpp"
-#include "core/filesystem/FileIo.hpp"
-#include <filesystem>
-#include <glib.h>
 #include <initializer_list>
 #include <string_view>
 #include <algorithm>
@@ -50,32 +48,13 @@ std::string effectiveMode(const PluginDescriptor &descriptor,
 }
 } // namespace
 
-std::string extensionConfigurationPath() {
-  return std::string(g_get_user_config_dir()) +
-         "/LuDash/extensions.json";
-}
-
 Json readExtensionConfiguration(std::string *error) {
-  const Json empty{{"schemaVersion", 1},
-                          {"builtins", Json::object()},
-                          {"plugins", Json::object()}};
-  const auto path = extensionConfigurationPath();
-  std::error_code existsError;
-  if (!std::filesystem::exists(path, existsError))
-    return empty;
-  const auto contents = readFile(path, 24576);
-  if (!contents) {
-    fail(error, "Could not read extensions.json (limit 24 KiB).");
-    return empty;
-  }
-  const auto object = parseJson(*contents);
-  if (!object.is_object() || jsonInt(object, "schemaVersion") != 1 ||
-      !jsonValue(object, "builtins").is_object() ||
-      !jsonValue(object, "plugins").is_object()) {
-    fail(error, "Invalid extensions.json; built-in defaults are in use.");
-    return empty;
-  }
-  return object;
+  const auto stored = readConfigTable("extensions");
+  if (const auto problem = configFile().read().error; !problem.empty())
+    fail(error, "config.toml is invalid, " + problem);
+  return {{"schemaVersion", 1},
+          {"builtins", jsonObject(stored, "builtins")},
+          {"plugins", jsonObject(stored, "plugins")}};
 }
 
 Json configuredBuiltinSettings(const std::string &target) {
@@ -238,14 +217,7 @@ bool saveExtensionConfiguration(const std::string &json, std::string *error) {
     }
   }
 
-  const auto path = extensionConfigurationPath();
-  std::error_code linkError;
-  if (std::filesystem::is_symlink(path, linkError))
-    return fail(error, "Refusing to replace a symlinked extensions.json.");
-  if (!writeFileAtomically(path, jsonCompact(root), nullptr,
-                           std::filesystem::perms::owner_read |
-                               std::filesystem::perms::owner_write))
-    return fail(error, "Could not save extensions.json atomically.");
-  return true;
+  return writeConfigTable(
+      "extensions", {{"builtins", builtins}, {"plugins", plugins}}, error);
 }
 } // namespace LunaDash

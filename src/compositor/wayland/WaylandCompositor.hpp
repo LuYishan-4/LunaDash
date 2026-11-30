@@ -202,7 +202,7 @@ private:
   int workspace_ = 0;
   // Direction of a pending workspace change (1 next, -1 previous) for the next arrange().
   int workspaceSlide_ = 0;
-  // The shell, launcher and autostart commands from session.json.
+  // The shell, launcher and autostart commands from config.toml.
   SessionConfig session_;
   const WindowTemplate *windowTemplate_ = nullptr;
   std::unique_ptr<WindowLayout> windowLayout_;

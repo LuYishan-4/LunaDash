@@ -1,7 +1,10 @@
 #include "config/session/SessionConfig.hpp"
 
+#include "config/file/ConfigFile.hpp"
+#include "core/filesystem/FileIo.hpp"
+#include "core/toml/Toml.hpp"
+
 #include <cstdlib>
-#include <fstream>
 #include <optional>
 #include <sstream>
 
@@ -27,18 +30,13 @@ std::optional<std::vector<std::string>> command(const Json &value) {
   return result;
 }
 
-std::vector<fs::path> candidates() {
+std::vector<fs::path> systemFiles() {
   std::vector<fs::path> paths;
-  const char *home = std::getenv("XDG_CONFIG_HOME");
-  if (home && *home && fs::path(home).is_absolute())
-    paths.push_back(fs::path(home) / "LunaDash/session.json");
-  else if (const char *user = std::getenv("HOME"); user && *user)
-    paths.push_back(fs::path(user) / ".config/LunaDash/session.json");
   const char *dirs = std::getenv("XDG_CONFIG_DIRS");
   std::stringstream list(dirs && *dirs ? dirs : "/etc/xdg");
   for (std::string directory; std::getline(list, directory, ':');)
     if (!directory.empty() && fs::path(directory).is_absolute())
-      paths.push_back(fs::path(directory) / "LunaDash/session.json");
+      paths.push_back(fs::path(directory) / "LunaDash/config.toml");
   return paths;
 }
 } // namespace
@@ -73,12 +71,12 @@ SessionConfig parseSessionConfig(const Json &document) {
     return defaults;
   };
   if (!document.is_object())
-    return reject("session.json must contain a JSON object.");
+    return reject("[session] must be a table.");
   for (const auto &[key, value] : document.items()) {
     (void)value;
     if (key != "shell" && key != "shellCommand" && key != "launcherCommand" &&
         key != "autostart" && key != "inputMethodCommand")
-      return reject("Unknown session.json key: " + key);
+      return reject("Unknown [session] key: " + key);
   }
   if (const auto shell = document.find("shell"); shell != document.end()) {
     if (*shell == "lunadash")
@@ -130,17 +128,31 @@ SessionConfig parseSessionConfig(const Json &document) {
 
 SessionConfig loadSessionConfig() {
   SessionConfig config;
-  for (const auto &path : candidates()) {
-    std::error_code error;
-    if (!fs::is_regular_file(path, error))
-      continue;
-    std::ifstream file(path);
-    const auto document = Json::parse(file, nullptr, false);
-    config = document.is_discarded()
-                 ? SessionConfig{.error = "session.json is not valid JSON."}
-                 : parseSessionConfig(document);
+  const auto take = [&config](const Json &values, const fs::path &path) {
+    const auto session = values.find("session");
+    if (session == values.end())
+      return false;
+    config = parseSessionConfig(*session);
     config.source = path;
-    break;
+    return true;
+  };
+  const auto user = configFile().read();
+  if (!user.error.empty()) {
+    config.error = user.error;
+    config.source = configFile().path();
+  } else if (!take(*user.values, configFile().path())) {
+    for (const auto &path : systemFiles())
+      if (const auto text = readFile(path)) {
+        std::string error;
+        const auto values = parseToml(*text, &error);
+        if (!values) {
+          config.error = error;
+          config.source = path;
+          break;
+        }
+        if (take(*values, path))
+          break;
+      }
   }
   if (const char *shell = std::getenv("LUNADASH_SHELL"); shell && *shell) {
     if (std::string_view(shell) == "none")
@@ -149,6 +161,20 @@ SessionConfig loadSessionConfig() {
       config.shell = SessionConfig::Shell::LunaDash;
   }
   return config;
+}
+
+bool updateSessionConfig(const Json &changes, std::string *error) {
+  if (!changes.is_object()) {
+    *error = "Expected a JSON object.";
+    return false;
+  }
+  auto session = readConfigTable("session");
+  session.update(changes);
+  if (const auto parsed = parseSessionConfig(session); !parsed.error.empty()) {
+    *error = parsed.error;
+    return false;
+  }
+  return writeConfigTable("session", std::move(session), error);
 }
 
 } // namespace LunaDash

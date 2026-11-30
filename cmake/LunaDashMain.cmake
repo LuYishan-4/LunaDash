@@ -33,6 +33,17 @@ if(NOT nlohmann_json_FOUND)
         ${LUDASH_FETCHCONTENT_TIMESTAMP})
     FetchContent_MakeAvailable(nlohmann_json)
 endif()
+# Used header-only: needed to build LunaDash, not to run it.
+find_path(LUDASH_TOML_INCLUDE_DIR toml++/toml.hpp)
+if(NOT LUDASH_TOML_INCLUDE_DIR)
+    include(FetchContent)
+    FetchContent_Declare(tomlplusplus
+        URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz
+        URL_HASH SHA256=8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155
+        ${LUDASH_FETCHCONTENT_TIMESTAMP})
+    FetchContent_MakeAvailable(tomlplusplus)
+    set(LUDASH_TOML_INCLUDE_DIR "${tomlplusplus_SOURCE_DIR}/include")
+endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LUDASH_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(LUDASH_GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
@@ -82,11 +93,17 @@ target_link_libraries(ludash-wallpaper PUBLIC
     ludash-configuration ludash-process-runner
     PkgConfig::LUDASH_GIO PkgConfig::LUDASH_GDK_PIXBUF)
 target_compile_definitions(ludash-wallpaper PRIVATE LUDASH_WALLPAPER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/wallpapers")
+add_library(ludash-config-file src/config/file/ConfigFile.cpp
+    src/config/file/FormerFiles.cpp src/core/toml/Toml.cpp)
+target_include_directories(ludash-config-file PUBLIC src
+    PRIVATE ${LUDASH_TOML_INCLUDE_DIR})
+target_link_libraries(ludash-config-file PUBLIC nlohmann_json::nlohmann_json
+    PRIVATE ludash-file-io ludash-log)
 add_library(ludash-desktop-preferences
     src/config/desktop/DesktopPreferenceStore.cpp)
 target_include_directories(ludash-desktop-preferences PUBLIC src)
 target_link_libraries(ludash-desktop-preferences
-    PUBLIC nlohmann_json::nlohmann_json)
+    PUBLIC ludash-config-file)
 add_library(ludash-appearance-presets
     src/config/appearance/AppearancePresets.cpp)
 target_include_directories(ludash-appearance-presets PUBLIC src)
@@ -145,7 +162,7 @@ target_include_directories(ludash-session-services PUBLIC src)
 target_link_libraries(ludash-session-services PUBLIC ludash-process-runner)
 add_library(ludash-launch-policy src/compositor/session/LaunchPolicy.cpp)
 target_include_directories(ludash-launch-policy PUBLIC src)
-target_link_libraries(ludash-launch-policy PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(ludash-launch-policy PRIVATE ludash-config-file)
 target_compile_definitions(ludash-launch-policy PRIVATE
     LUDASH_LAUNCH_CAPABILITIES_INSTALL_FILE="${CMAKE_INSTALL_FULL_DATADIR}/lunadash/session/launch-capabilities.json"
     LUDASH_LAUNCH_CAPABILITIES_SOURCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/session/launch-capabilities.json")
@@ -154,7 +171,8 @@ target_include_directories(ludash-screen-capture PUBLIC src)
 target_link_libraries(ludash-screen-capture PUBLIC ludash-process-runner)
 add_library(ludash-session-config src/config/session/SessionConfig.cpp)
 target_include_directories(ludash-session-config PUBLIC src)
-target_link_libraries(ludash-session-config PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(ludash-session-config PUBLIC ludash-config-file
+    PRIVATE ludash-file-io)
 add_library(ludash-desktop-notification src/compositor/session/DesktopNotification.cpp)
 target_include_directories(ludash-desktop-notification PUBLIC src)
 target_link_libraries(ludash-desktop-notification
@@ -204,7 +222,7 @@ target_compile_definitions(ludash-plugins PRIVATE
 add_library(ludash-default-applications src/compositor/session/DefaultApplications.cpp)
 target_include_directories(ludash-default-applications PUBLIC src)
 target_link_libraries(ludash-default-applications
-    PUBLIC ludash-executable-lookup nlohmann_json::nlohmann_json)
+    PUBLIC ludash-executable-lookup ludash-config-file)
 # wlroots public layer-shell headers include the scanner-generated
 # protocol declaration. Some distributions do not install that generated
 # header with libwlroots-dev, so generate declarations locally without
@@ -503,10 +521,10 @@ if(LUDASH_INSTALL_SHELL)
             PATTERN "scripts" EXCLUDE
             PATTERN "tests" EXCLUDE)
 else()
-    # Without the LunaDash shell the system default runs none; a user's session.json can name
-    # a custom shell (docs/en/SHELL.md).
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/session.json" "{\"shell\": \"none\"}\n")
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/session.json"
+    # Without the LunaDash shell the system default runs none; a user's config.toml can name
+    # a custom shell.
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/config.toml" "[session]\nshell = \"none\"\n")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/config.toml"
         DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}/xdg/LunaDash)
 endif()
 install(DIRECTORY data/assets/ DESTINATION ${CMAKE_INSTALL_DATADIR}/lunadash/data/assets)

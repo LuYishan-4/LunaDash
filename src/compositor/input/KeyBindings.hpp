@@ -31,8 +31,8 @@ std::optional<KeyCombo> parseKeyCombo(std::string_view text);
 // Keys bound to actions, as niri binds them: each key runs an action written
 // with its arguments ("close-window", "focus-workspace 3", "spawn kitty").
 // Bindings are grouped by mode: "normal", and "overview", which is tried
-// first while the overview is open. Stored in desktop-preferences.json under
-// "keybindings"; the defaults apply until something is changed.
+// first while the overview is open. Stored in config.toml under
+// [keybindings]; the defaults apply until something is changed.
 class KeyBindings {
 public:
   // Whether an action (with its arguments) exists; the compositor knows.

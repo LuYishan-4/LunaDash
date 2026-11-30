@@ -306,7 +306,7 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
         c.control({{"method", "launch-default"}, {"value", arguments.front()}});
       },
       [](std::string_view role) { return isDefaultApplicationRole(role); });
-  // Without the LunaDash shell the launcher is whatever session.json names.
+  // Without the LunaDash shell the launcher is whatever config.toml names.
   add("toggle-launcher", none, ActionNoRelayout, [](C &c, auto &) {
     if (c.session_.shell == SessionConfig::Shell::LunaDash) {
       c.setLauncherVisible(!c.launcherVisible_);

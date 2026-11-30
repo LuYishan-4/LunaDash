@@ -39,6 +39,11 @@ std::optional<CompositorOptions> parseArguments(int argc, char **argv,
       options.version = true;
     } else if (argument == "--session-shell") {
       options.sessionShell = true;
+    } else if (argument.starts_with("--set-session")) {
+      const auto *text = value("--set-session");
+      if (!text)
+        return std::nullopt;
+      options.setSession = text;
     } else if (argument == "--profile") {
       options.profile = true;
     } else if (argument == "--fullscreen") {
@@ -95,7 +100,9 @@ void printHelp() {
       << "Usage: lunadash-compositor [options]\n"
       << "  --help                 Show this help\n"
       << "  --version              Show version\n"
-      << "  --session-shell        Print the shell session.json selects (lunadash, custom, none)\n"
+      << "  --session-shell        Print the shell config.toml selects (lunadash, custom, none)\n"
+      << "  --set-session <json>   Change [session] in config.toml, for example\n"
+      << "                         '{\"shell\": \"custom\", \"shellCommand\": [\"waybar\"]}'\n"
       << "  --graphics <api>       Renderer: auto, opengl, gles, or vulkan\n"
       << "  --socket <name>        Wayland socket name\n"
       << "  --profile              Log event-loop stalls longer than 25 ms\n"
@@ -130,6 +137,15 @@ std::optional<int> chooseOption(const CompositorOptions &options) {
     if (!session.error.empty())
       std::cerr << session.source.string() << ": " << session.error << '\n';
     std::cout << sessionShellName(session.shell) << '\n';
+    return 0;
+  }
+  if (!options.setSession.empty()) {
+    std::string error;
+    if (!updateSessionConfig(
+            nlohmann::json::parse(options.setSession, nullptr, false), &error)) {
+      std::cerr << error << '\n';
+      return 1;
+    }
     return 0;
   }
   return std::nullopt;

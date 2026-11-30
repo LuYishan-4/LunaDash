@@ -1,26 +1,18 @@
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
+#include "config/file/ConfigFile.hpp"
+#include "config/file/FormerFiles.hpp"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <cctype>
-#include <cerrno>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
-#include <limits>
 #include <mutex>
 #include <string_view>
-#include <sys/file.h>
-#include <sys/stat.h>
 #include <system_error>
-#include <unistd.h>
 #include <vector>
 
 namespace LunaDash {
@@ -74,65 +66,13 @@ fs::path picturesDirectory() {
   return home / "Pictures";
 }
 
-fs::path preferencesFilePath() {
-  const auto root = configRoot();
-  if (root.empty())
-    return {};
-  return root / "LunaDash/desktop-preferences.json";
+void setError(std::string *error, std::string message) {
+  if (error)
+    *error = std::move(message);
 }
 
-void setError(std::string *error, std::string message);
-
-class StoreLock final {
-public:
-  explicit StoreLock(std::string *error) {
-    const auto path = preferencesFilePath();
-    if (path.empty()) {
-      setError(error, "Could not locate the XDG configuration directory.");
-      return;
-    }
-    std::error_code filesystemError;
-    fs::create_directories(path.parent_path(), filesystemError);
-    if (filesystemError) {
-      setError(error, "Could not create the desktop preferences directory.");
-      return;
-    }
-    const auto lockPath = path.string() + ".lock";
-    descriptor_ = ::open(lockPath.c_str(),
-                         O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (descriptor_ < 0) {
-      setError(error, "Could not open the desktop preferences lock.");
-      return;
-    }
-    while (::flock(descriptor_, LOCK_EX) != 0) {
-      if (errno == EINTR)
-        continue;
-      setError(error, "Could not lock desktop preferences.");
-      ::close(descriptor_);
-      descriptor_ = -1;
-      return;
-    }
-  }
-
-  ~StoreLock() {
-    if (descriptor_ >= 0) {
-      ::flock(descriptor_, LOCK_UN);
-      ::close(descriptor_);
-    }
-  }
-
-  StoreLock(const StoreLock &) = delete;
-  StoreLock &operator=(const StoreLock &) = delete;
-
-  explicit operator bool() const { return descriptor_ >= 0; }
-
-private:
-  int descriptor_ = -1;
-};
-
 Json emptyStore() {
-  return {{"schema", 1},
-          {"preferences", Json::object()},
+  return {{"preferences", Json::object()},
           {"setupComplete", false},
           {"desktopPreferencesImported", false},
           {"legacyLanguagePreferenceIgnored", false},
@@ -140,184 +80,57 @@ Json emptyStore() {
           {"displays", Json::object()}};
 }
 
-constexpr off_t kMaximumStoreBytes = 1024 * 1024;
-
-Json parseStoreFile(const fs::path &path) {
+// The desktop's part of config.toml and state.toml as one document.
+Json combinedStore(const Json &config, const Json &state) {
   auto result = emptyStore();
-  std::ifstream input(path, std::ios::binary);
-  if (!input)
-    return result;
-  try {
-    auto parsed = Json::parse(input);
-    if (!parsed.is_object() || parsed.value("schema", 0) != 1)
-      return result;
-    const auto preferences = parsed.find("preferences");
-    if (preferences != parsed.end() && preferences->is_object())
-      result["preferences"] = *preferences;
-    const auto setupComplete = parsed.find("setupComplete");
-    if (setupComplete != parsed.end() && setupComplete->is_boolean())
-      result["setupComplete"] = *setupComplete;
-    const auto preferencesImported = parsed.find("desktopPreferencesImported");
-    if (preferencesImported != parsed.end() &&
-        preferencesImported->is_boolean())
-      result["desktopPreferencesImported"] = *preferencesImported;
-    const auto legacyLanguageIgnored =
-        parsed.find("legacyLanguagePreferenceIgnored");
-    if (legacyLanguageIgnored != parsed.end() &&
-        legacyLanguageIgnored->is_boolean())
-      result["legacyLanguagePreferenceIgnored"] = *legacyLanguageIgnored;
-    const auto wallpaper = parsed.find("wallpaper");
-    if (wallpaper != parsed.end() && wallpaper->is_object())
-      result["wallpaper"] = *wallpaper;
-    const auto keybindings = parsed.find("keybindings");
-    if (keybindings != parsed.end() && keybindings->is_object())
-      result["keybindings"] = *keybindings;
-    // The former bindings, until KeyBindings migrates them.
-    const auto shortcuts = parsed.find("shortcuts");
-    if (shortcuts != parsed.end() && shortcuts->is_object())
-      result["shortcuts"] = *shortcuts;
-    const auto displays = parsed.find("displays");
-    if (displays != parsed.end() && displays->is_object())
-      result["displays"] = *displays;
-    const auto windowLayouts = parsed.find("windowLayouts");
-    if (windowLayouts != parsed.end() && windowLayouts->is_object())
-      result["windowLayouts"] = *windowLayouts;
-  } catch (const Json::exception &) {
-  }
+  for (const auto *name : {"preferences", "keybindings", "displays",
+                           "windowLayouts", "wallpaper"})
+    if (const auto table = config.find(name);
+        table != config.end() && table->is_object())
+      result[name] = *table;
+  for (const auto *name : {"setupComplete", "desktopPreferencesImported",
+                           "legacyLanguagePreferenceIgnored"})
+    if (const auto flag = state.find(name);
+        flag != state.end() && flag->is_boolean())
+      result[name] = *flag;
+  // The former bindings, until KeyBindings migrates them.
+  if (const auto shortcuts = state.find("shortcuts");
+      shortcuts != state.end() && shortcuts->is_object())
+    result["shortcuts"] = *shortcuts;
+  if (const auto wallpaper = state.find("wallpaper");
+      wallpaper != state.end() && wallpaper->is_object())
+    result["wallpaper"].update(*wallpaper);
   return result;
 }
 
-// The parsed store, reused while the file stays the same. The compositor reads
-// preferences many times per layout pass; parsing the file each time cost
-// ~0.4 ms a call. writeStore replaces the file by rename, so a write from any
-// process gives it a new inode; an in-place edit changes its size or mtime.
+// The combined store, reused while neither file changes: the compositor reads
+// preferences many times per layout pass.
 struct StoreCache {
   std::mutex mutex;
-  bool valid = false;
-  dev_t device = 0;
-  ino_t inode = 0;
-  off_t size = 0;
-  timespec modified{};
-  // Bumped whenever the file is parsed again (desktopPreferenceStoreGeneration).
-  std::uint64_t generation = 0;
-  Json store;
+  std::uint64_t config = 0;
+  std::uint64_t state = 0;
+  Json store = emptyStore();
 };
 
-StoreCache &storeCache() {
-  static StoreCache cache;
-  return cache;
-}
-
-// The store file's identity, or false when there is no usable file.
-bool statStore(const fs::path &path, struct stat *status) {
-  return !path.empty() && ::stat(path.c_str(), status) == 0 &&
-         S_ISREG(status->st_mode) && status->st_size <= kMaximumStoreBytes;
-}
-
-bool cacheMatches(const StoreCache &cache, const struct stat &status) {
-  return cache.valid && cache.device == status.st_dev &&
-         cache.inode == status.st_ino && cache.size == status.st_size &&
-         cache.modified.tv_sec == status.st_mtim.tv_sec &&
-         cache.modified.tv_nsec == status.st_mtim.tv_nsec;
-}
-
-// Parses the file again unless the cache matches it. Requires cache.mutex.
-// A file replaced between stat and parse is tagged with the older identity,
-// so the next call parses it again: the cache never keeps stale contents.
-void refreshStoreCache(StoreCache &cache, const fs::path &path,
-                       const struct stat &status) {
-  if (cacheMatches(cache, status))
-    return;
-  cache.store = parseStoreFile(path);
-  cache.device = status.st_dev;
-  cache.inode = status.st_ino;
-  cache.size = status.st_size;
-  cache.modified = status.st_mtim;
-  cache.valid = true;
-  ++cache.generation;
-}
-
 Json readStore() {
-  const auto path = preferencesFilePath();
-  struct stat status{};
-  if (!statStore(path, &status))
-    return emptyStore();
-  auto &cache = storeCache();
+  const auto config = configFile().read();
+  const auto state = stateFile().read();
+  static StoreCache cache;
   std::lock_guard lock(cache.mutex);
-  refreshStoreCache(cache, path, status);
+  if (cache.config != config.generation || cache.state != state.generation) {
+    cache.store = combinedStore(*config.values, *state.values);
+    cache.config = config.generation;
+    cache.state = state.generation;
+  }
   return cache.store;
 }
 
-void invalidateStoreCache() {
-  auto &cache = storeCache();
-  std::lock_guard lock(cache.mutex);
-  cache.valid = false;
-}
-
-void setError(std::string *error, std::string message) {
-  if (error)
-    *error = std::move(message);
-}
-
-bool writeAll(int fd, std::string_view bytes) {
-  while (!bytes.empty()) {
-    const auto written = ::write(fd, bytes.data(), bytes.size());
-    if (written < 0) {
-      if (errno == EINTR)
-        continue;
-      return false;
-    }
-    if (written == 0)
-      return false;
-    bytes.remove_prefix(static_cast<std::size_t>(written));
-  }
-  return true;
-}
-
+// Needs a ConfigLock.
 bool writeStore(const Json &store, std::string *error) {
-  const auto path = preferencesFilePath();
-  if (path.empty()) {
-    setError(error, "Could not locate the XDG configuration directory.");
-    return false;
-  }
-  std::error_code filesystemError;
-  fs::create_directories(path.parent_path(), filesystemError);
-  if (filesystemError) {
-    setError(error, "Could not create the desktop preferences directory.");
-    return false;
-  }
-
-  static std::atomic_uint64_t nextTemporary{0};
-  const auto temporary = path.string() + ".tmp." + std::to_string(::getpid()) +
-                         "." + std::to_string(nextTemporary.fetch_add(1));
-  const int fd =
-      ::open(temporary.c_str(),
-             O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-  if (fd < 0) {
-    setError(error, "Could not create a temporary preferences file.");
-    return false;
-  }
-  const auto bytes = store.dump(2) + "\n";
-  bool success = writeAll(fd, bytes) && ::fsync(fd) == 0;
-  const int closeResult = ::close(fd);
-  success = success && closeResult == 0;
-  if (success)
-    success = ::rename(temporary.c_str(), path.c_str()) == 0;
-  // Even a write that failed may have replaced the file.
-  invalidateStoreCache();
-  if (!success) {
-    ::unlink(temporary.c_str());
-    setError(error, "Could not atomically save desktop preferences.");
-    return false;
-  }
-
-  const int directoryFd =
-      ::open(path.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (directoryFd >= 0) {
-    ::fsync(directoryFd);
-    ::close(directoryFd);
-  }
-  return true;
+  auto config = *configFile().read().values;
+  auto state = *stateFile().read().values;
+  splitDesktopSettings(store, &config, &state);
+  return configFile().write(config, error) && stateFile().write(state, error);
 }
 
 bool isString(const Json &value, std::size_t maximumBytes) {
@@ -621,14 +434,8 @@ bool integerWithin(const Json &value, std::int64_t minimum,
 } // namespace
 
 std::uint64_t desktopPreferenceStoreGeneration() {
-  const auto path = preferencesFilePath();
-  struct stat status{};
-  if (!statStore(path, &status))
-    return 0;
-  auto &cache = storeCache();
-  std::lock_guard lock(cache.mutex);
-  refreshStoreCache(cache, path, status);
-  return cache.generation;
+  // Each only grows, so together they change with either file.
+  return configFile().read().generation + stateFile().read().generation;
 }
 
 Json defaultDesktopPreferenceValues() {
@@ -727,14 +534,12 @@ bool saveDesktopPreferences(const Json &changes, std::string *error) {
       return false;
     }
   }
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
-  auto preferences = desktopPreferencesFromStore(store);
   for (auto it = changes.begin(); it != changes.end(); ++it)
-    preferences[it.key()] = it.value();
-  store["preferences"] = std::move(preferences);
+    store["preferences"][it.key()] = it.value();
   store["desktopPreferencesImported"] = true;
   return writeStore(store, error);
 }
@@ -742,7 +547,7 @@ bool saveDesktopPreferences(const Json &changes, std::string *error) {
 bool resetDesktopPreferences(std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -753,28 +558,9 @@ bool resetDesktopPreferences(std::string *error) {
 }
 
 bool hasStoredDesktopPreferences() {
-  const auto path = preferencesFilePath();
-  if (path.empty())
-    return false;
-  std::error_code error;
-  if (!fs::is_regular_file(path, error) || error)
-    return false;
-  const auto size = fs::file_size(path, error);
-  if (error || size > 1024 * 1024)
-    return false;
-  std::ifstream input(path, std::ios::binary);
-  if (!input)
-    return false;
-  try {
-    const auto store = Json::parse(input);
-    if (!store.is_object() || store.value("schema", 0) != 1 ||
-        !store.contains("preferences") || !store.at("preferences").is_object())
-      return false;
-    return store.value("desktopPreferencesImported", false) ||
-           !store.at("preferences").empty();
-  } catch (const Json::exception &) {
-    return false;
-  }
+  const auto store = readStore();
+  return store.value("desktopPreferencesImported", false) ||
+         !store.at("preferences").empty();
 }
 
 bool legacyLanguagePreferenceIgnored() {
@@ -785,7 +571,7 @@ bool importLegacyDesktopPreferences(const Json &values, bool setupComplete,
                                     std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   if (hasStoredDesktopPreferences())
@@ -819,14 +605,12 @@ bool saveWallpaperSettings(const Json &changes, std::string *error) {
       return false;
     }
   }
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
-  auto wallpaper = wallpaperSettingsFromStore(store);
   for (auto it = changes.begin(); it != changes.end(); ++it)
-    wallpaper[it.key()] = it.value();
-  store["wallpaper"] = std::move(wallpaper);
+    store["wallpaper"][it.key()] = it.value();
   return writeStore(store, error);
 }
 
@@ -838,7 +622,7 @@ bool hasStoredWallpaperSettings() {
 bool importLegacyWallpaperSettings(const Json &values, std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   if (hasStoredWallpaperSettings())
@@ -911,7 +695,7 @@ bool saveKeyBindings(const Json &bindings, std::string *error) {
         return false;
       }
   }
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -923,7 +707,7 @@ bool saveKeyBindings(const Json &bindings, std::string *error) {
 bool importActionShortcuts(const Json &shortcuts, std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -941,7 +725,7 @@ bool importActionShortcuts(const Json &shortcuts, std::string *error) {
 bool clearKeyBindings(std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -979,7 +763,7 @@ bool saveWindowLayoutSettings(std::string_view templateKey,
     setError(error, "Window layout settings are invalid or oversized.");
     return false;
   }
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -1051,7 +835,7 @@ bool saveDisplaySettings(std::string_view output, const Json &settings,
     }
   }
 
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();
@@ -1083,7 +867,7 @@ bool isDesktopSetupComplete() {
 bool setDesktopSetupComplete(bool complete, std::string *error) {
   if (error)
     error->clear();
-  StoreLock lock(error);
+  ConfigLock lock(error);
   if (!lock)
     return false;
   auto store = readStore();

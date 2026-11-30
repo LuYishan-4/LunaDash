@@ -1,13 +1,13 @@
 #include "compositor/session/LaunchPolicy.hpp"
 
+#include "config/file/ConfigFile.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <array>
 #include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <string_view>
 #include <system_error>
 
@@ -141,15 +141,6 @@ void applyRules(const Json &rules, const LaunchIdentity &identity,
   }
 }
 
-std::filesystem::path configRoot() {
-  if (const char *configured = std::getenv("XDG_CONFIG_HOME");
-      configured && *configured)
-    return configured;
-  if (const char *home = std::getenv("HOME"); home && *home)
-    return std::filesystem::path(home) / ".config";
-  return {};
-}
-
 } // namespace
 
 LaunchIdentity identifyLaunch(const std::string &desktopId,
@@ -178,11 +169,9 @@ LaunchCapabilities resolveLaunchCapabilities(
     break;
   }
 
-  const auto root = configRoot();
-  if (!root.empty()) {
-    applyRules(applicationsFrom(root / "lunadash/launch-capabilities.json"),
-               identity, &capabilities);
-  }
+  const auto launch = readConfigTable("launch");
+  if (const auto rules = launch.find("applications"); rules != launch.end())
+    applyRules(*rules, identity, &capabilities);
   return capabilities;
 }
 

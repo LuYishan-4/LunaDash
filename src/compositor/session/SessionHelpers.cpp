@@ -14,7 +14,7 @@ void registerBuiltinSessionHelpers(SessionHelperRegistry &registry) {
                    return {};
                  return {"lunadash-polkit-agent"};
                }});
-  // session.json "inputMethodCommand". LUNADASH_DISABLE_FCITX=1 (its historic
+  // config.toml's "inputMethodCommand". LUNADASH_DISABLE_FCITX=1 (its historic
   // name) skips the input method for one session, whichever one is configured.
   registry.add("input-method",
                {[](const SessionConfig &session) -> std::vector<std::string> {

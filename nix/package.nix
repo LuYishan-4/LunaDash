@@ -1,6 +1,6 @@
 { lib, stdenv, runCommand, cmake, ninja, pkg-config, python3, makeWrapper
 , rustPlatform
-, nlohmann_json
+, nlohmann_json, tomlplusplus
 , wayland, wayland-protocols, wayland-scanner, wlroots_0_20
 , libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, libxcb-wm, systemd, dbus, pam
 , coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
@@ -45,7 +45,7 @@ stdenv.mkDerivation {
     fontconfig freetype
     vulkan-headers vulkan-loader wayland wayland-protocols wlroots_0_20 libxkbcommon libGL glib libinput
     # wlroots' xwayland.h includes xcb_ewmh.h (Qt used to bring it in).
-    pixman libdrm libxcb libxcb-wm systemd nlohmann_json libglvnd gdk-pixbuf
+    pixman libdrm libxcb libxcb-wm systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
   ];
   cmakeFlags = [
     "-DCMAKE_INSTALL_SYSCONFDIR=etc"

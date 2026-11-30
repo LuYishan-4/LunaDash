@@ -1,19 +1,16 @@
 #include "compositor/session/DefaultApplications.hpp"
 
+#include "config/file/ConfigFile.hpp"
 #include "core/process/ExecutableLookup.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
-#include <system_error>
-#include <unistd.h>
 
 namespace LunaDash {
 namespace {
@@ -167,19 +164,10 @@ Json readConfigured() {
   if (root.empty())
     return result;
 
-  std::ifstream input(root / "LunaDash/default-applications.json");
-  if (input) {
-    try {
-      const auto stored = Json::parse(input);
-      if (stored.is_object())
-        for (const auto role : roles)
-          if (stored.contains(role) && validCommand(stored[role]))
-            result[role] = stored[role];
-    } catch (const Json::exception &) {
-      // A damaged native settings file should not hide recoverable legacy
-      // settings. Invalid values are ignored and defaults remain available.
-    }
-  }
+  const auto stored = readConfigTable("applications");
+  for (const auto role : roles)
+    if (stored.contains(role) && validCommand(stored[role]))
+      result[role] = stored[role];
 
   for (const auto role : roles)
     if (!result.contains(role)) {
@@ -188,60 +176,6 @@ Json readConfigured() {
         result[role] = legacy;
     }
   return result;
-}
-
-bool writeAll(int descriptor, std::string_view data) {
-  while (!data.empty()) {
-    const auto written = ::write(descriptor, data.data(), data.size());
-    if (written < 0) {
-      if (errno == EINTR)
-        continue;
-      return false;
-    }
-    data.remove_prefix(static_cast<std::size_t>(written));
-  }
-  return true;
-}
-
-bool writeConfigured(const Json &settings, std::string *error) {
-  const auto root = configRoot();
-  if (root.empty()) {
-    setError(error, "Could not locate the XDG configuration directory.");
-    return false;
-  }
-  const auto directory = root / "LunaDash";
-  std::error_code filesystemError;
-  fs::create_directories(directory, filesystemError);
-  if (filesystemError) {
-    setError(error,
-             "Could not create the application configuration directory.");
-    return false;
-  }
-
-  const auto destination = directory / "default-applications.json";
-  const auto temporary = destination.string() + ".tmp." +
-                         std::to_string(static_cast<long long>(::getpid()));
-  const int descriptor =
-      ::open(temporary.c_str(),
-             O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-  if (descriptor < 0) {
-    setError(error, "Could not open the default-application settings file.");
-    return false;
-  }
-
-  const auto serialized = settings.dump(2) + "\n";
-  const bool written =
-      writeAll(descriptor, serialized) && ::fsync(descriptor) == 0;
-  const int closeResult = ::close(descriptor);
-  if (!written || closeResult != 0 ||
-      ::rename(temporary.c_str(), destination.c_str()) != 0) {
-    const int savedError = errno;
-    ::unlink(temporary.c_str());
-    setError(error, "Could not save default-application settings: " +
-                        std::string(std::strerror(savedError)));
-    return false;
-  }
-  return true;
 }
 
 std::string readIniValue(const fs::path &file, std::string_view section,
@@ -365,7 +299,7 @@ bool setDefaultApplications(const Json &changes, std::string *error) {
   auto settings = readConfigured();
   for (auto it = changes.begin(); it != changes.end(); ++it)
     settings[it.key()] = it.value();
-  return writeConfigured(settings, error);
+  return writeConfigTable("applications", settings, error);
 }
 
 Command defaultApplicationCommand(std::string_view role, std::string *error) {

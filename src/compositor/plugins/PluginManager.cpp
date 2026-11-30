@@ -1,4 +1,5 @@
 #include "compositor/plugins/PluginManager.hpp"
+#include "config/file/ConfigFile.hpp"
 #include "config/plugins/ExtensionConfiguration.hpp"
 #include "config/plugins/ExtensionRegistry.hpp"
 #include "core/crypto/Sha256.hpp"
@@ -1056,7 +1057,7 @@ Json PluginManager::snapshot() {
                     {"remote", remote},
                     {"targets", targets},
                     {"document", document},
-                    {"path", extensionConfigurationPath()},
+                    {"path", configFile().path().string()},
                     {"error", configError},
                     {"storeSupported", true},
                     {"storeLoading", storeLoading_},

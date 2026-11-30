@@ -85,7 +85,7 @@ EOF
 Desktop shell: what draws the panel, dock, launcher and notifications.
   1) LunaDash shell (recommended)
   2) Your own command, for example waybar or a Quickshell config
-  3) None: only the compositor and the autostart list in session.json
+  3) None: only the compositor and the autostart list in config.toml
 EOF
         local answer
         while [[ -z $shell_choice ]]; do

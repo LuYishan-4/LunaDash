@@ -15,7 +15,7 @@ guide_mode=auto
 setup_apps=''
 setup_author=false
 setup_requested=false
-# Desktop shell for LunaDash sessions (session.json): lunadash, custom or none.
+# Desktop shell for LunaDash sessions (config.toml): lunadash, custom or none.
 shell_choice=''
 shell_command=''
 # Keep first-install choices separate from the established update/build path.
@@ -58,7 +58,7 @@ Options:
   --shell MODE    Desktop shell for LunaDash sessions, like Hyprland's exec-once:
                   lunadash (the LunaDash shell, default), custom (your own bar or
                   shell, see --shell-command) or none. Written to
-                  ~/.config/LunaDash/session.json; other keys there are kept.
+                  ~/.config/LunaDash/config.toml; other keys there are kept.
                   With custom or none the CMake path skips the LunaDash shell and
                   SlintLu; the Arch package always contains them.
   --shell-command CMD

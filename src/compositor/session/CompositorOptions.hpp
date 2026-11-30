@@ -17,6 +17,7 @@ struct CompositorOptions {
   bool help = false;
   bool version = false;
   bool sessionShell = false;
+  std::string setSession;
 };
 
 } // namespace LunaDash
