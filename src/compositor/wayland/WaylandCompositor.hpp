@@ -32,10 +32,6 @@ namespace LunaDash {
 
 class WindowSwitcher;
 class ScreenCapture;
-class BrightnessSettings;
-class DdcBrightnessSettings;
-class AudioSettings;
-class PowerSettings;
 class XWaylandSupport;
 class PluginManager;
 class SessionActions;
@@ -182,10 +178,6 @@ private:
   TemporaryDirectory windowIcons_;
   std::unique_ptr<VideoWallpaperPlayer> videoWallpaper_;
   std::unique_ptr<ScreenCapture> screenCapture_;
-  std::unique_ptr<BrightnessSettings> brightnessSettings_;
-  std::unique_ptr<DdcBrightnessSettings> ddcBrightnessSettings_;
-  std::unique_ptr<AudioSettings> audioSettings_;
-  std::unique_ptr<PowerSettings> powerSettings_;
   std::unique_ptr<SessionActions> sessionActions_;
   std::unique_ptr<SessionServices> sessionServices_;
   std::unique_ptr<KeyBindings> keyBindings_;
@@ -291,7 +283,6 @@ private:
   Json describePreferences() const;
   Json describeAppearance() const;
   Json describeWallpaper() const;
-  Json describeDevices() const;
   Json describeSession() const;
   Json describeRenderer() const;
   Json describeExtensions() const;

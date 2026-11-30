@@ -5,7 +5,6 @@
 #include "compositor/xwayland/XWaylandSupport.hpp"
 #include "core/text/Url.hpp"
 #include "desktop/app/DefaultApplications.hpp"
-#include "desktop/system/SystemTools.hpp"
 
 #include <glib.h>
 
@@ -85,24 +84,6 @@ void CompositorCommands::registerLaunchCommands(CommandRegistry &registry) {
       return commandError("No application is configured for this role.");
     if (!c.launchExternalCommand(command, &error))
       return commandError(error);
-    return {};
-  });
-  registry.add("system-tool", [](C &c, const R &r) -> CommandResult {
-    auto command = systemSettingsCommand(r.value);
-    if (command.empty())
-      return commandError("This settings tool is unavailable.");
-    const std::string program = command.front();
-    command.erase(command.begin());
-    c.spawn(command, program, false);
-    return {};
-  });
-  registry.add("configure-network", [](C &c, const R &) -> CommandResult {
-    auto command = networkConnectionEditorCommand();
-    if (command.empty())
-      return commandError("No network configuration utility is installed.");
-    const std::string program = command.front();
-    command.erase(command.begin());
-    c.spawn(command, program, false);
     return {};
   });
   // A shell-quoted command line run under XWayland.

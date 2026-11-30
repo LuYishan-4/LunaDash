@@ -73,8 +73,7 @@ bool validCommand(const Json &value) {
   if (program.empty() || program.starts_with('-'))
     return false;
   const auto name = basename(program);
-  return name != "ludash-desktop" && name != "ludashctl" &&
-         name != "lunadash-desktop" && name != "lunadashctl";
+  return name != "ludashctl" && name != "lunadashctl";
 }
 
 std::string trim(std::string value) {
@@ -385,8 +384,6 @@ Command defaultApplicationCommand(std::string_view role, std::string *error) {
     setError(error, "Google Chrome or Chromium is not installed.");
   return browser;
 }
-
-Command konsoleCommand() { return userKonsoleCommand(); }
 
 bool isDefaultApplicationRole(std::string_view role) {
   return std::find(roles.begin(), roles.end(), role) != roles.end();

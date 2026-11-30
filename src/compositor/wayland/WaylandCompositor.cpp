@@ -30,10 +30,6 @@
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
 #include "core/text/Url.hpp"
-#include "desktop/audio/AudioSettings.hpp"
-#include "desktop/display/BrightnessSettings.hpp"
-#include "desktop/display/DdcBrightnessSettings.hpp"
-#include "desktop/power/PowerSettings.hpp"
 #include "desktop/shortcuts/KeyBindings.hpp"
 #include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
 #include "desktop/wallpaper/WallpaperPalette.hpp"
@@ -143,15 +139,11 @@ void WaylandCompositor::createDesktopServices() {
       [this](const std::string &path, const std::string &error) {
         onScreenCaptureFinished(path, error);
       });
-  brightnessSettings_ = std::make_unique<BrightnessSettings>(d->eventLoop);
-  ddcBrightnessSettings_ = std::make_unique<DdcBrightnessSettings>(d->eventLoop);
   d->scheduleCallback(0, [this] {
     const auto path = wallpaperImagePath();
     if (!path.empty())
       refreshWallpaperPalette(d->eventLoop, path, wallpaperIsVideo(path));
   });
-  audioSettings_ = std::make_unique<AudioSettings>(d->eventLoop);
-  powerSettings_ = std::make_unique<PowerSettings>(d->eventLoop);
   sessionActions_ = std::make_unique<SessionActions>();
   // Bindings name actions with their arguments; only registered ones bind.
   keyBindings_ = std::make_unique<KeyBindings>(
@@ -217,10 +209,6 @@ WaylandCompositor::~WaylandCompositor() {
   videoWallpaper_->stop();
   sessionServices_.reset();
   screenCapture_.reset();
-  audioSettings_.reset();
-  powerSettings_.reset();
-  brightnessSettings_.reset();
-  ddcBrightnessSettings_.reset();
   if (windowAnimations_)
     windowAnimations_->clear();
   if (xwayland_) {

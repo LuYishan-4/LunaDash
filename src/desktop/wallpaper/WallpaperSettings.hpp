@@ -12,7 +12,6 @@ nlohmann::json wallpaperLibrarySnapshot();
 nlohmann::json wallpaperSnapshot();
 bool wallpaperIsVideo(const std::filesystem::path &path);
 bool refreshWallpaperLibrary(std::string *error = nullptr);
-bool createWallpaperDirectory(std::string *error);
 bool setWallpaperFavorite(const std::filesystem::path &path, bool favorite,
                           std::string *error);
 bool selectRandomWallpaper(std::string *error);

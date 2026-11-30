@@ -2,10 +2,7 @@
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include "desktop/audio/AudioSettings.hpp"
-#include "desktop/display/BrightnessSettings.hpp"
 #include "desktop/input/InputSettings.hpp"
-#include "desktop/power/PowerSettings.hpp"
 #include "desktop/shortcuts/KeyBindings.hpp"
 
 namespace LunaDash {
@@ -42,14 +39,6 @@ void CompositorCommands::registerQueryCommands(CommandRegistry &registry) {
   });
   registry.add("get-wallpaper", [](C &c, const R &) -> CommandResult {
     return c.describeWallpaper();
-  });
-  registry.add("get-devices", [](C &c, const R &) -> CommandResult {
-    // Read on request rather than polled: this reply has the values as last
-    // read, and the next one the values read now.
-    c.audioSettings_->refresh();
-    c.brightnessSettings_->refresh();
-    c.powerSettings_->refresh();
-    return c.describeDevices();
   });
   registry.add("get-session", [](C &c, const R &) -> CommandResult {
     return c.describeSession();

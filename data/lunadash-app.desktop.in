@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=LunaDash
-Exec=@CMAKE_INSTALL_FULL_BINDIR@/lunadash-desktop --app launcher
-Icon=lunadash
-Type=Application
-NoDisplay=true

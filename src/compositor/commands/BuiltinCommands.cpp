@@ -10,7 +10,7 @@ void CompositorCommands::registerBuiltins(CommandRegistry &registry) {
   registerLaunchCommands(registry);
   registerSettingsCommands(registry);
   registerWallpaperCommands(registry);
-  registerDeviceCommands(registry);
+  registerDisplayCommands(registry);
   registerExtensionCommands(registry);
   registerQueryCommands(registry);
 }

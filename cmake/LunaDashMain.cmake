@@ -125,23 +125,6 @@ target_link_libraries(ludash-process-runner PUBLIC ludash-executable-lookup
 add_library(ludash-crypto src/core/crypto/Sha256.cpp)
 target_include_directories(ludash-crypto PUBLIC src)
 target_link_libraries(ludash-crypto PUBLIC PkgConfig::LUDASH_GIO)
-add_library(ludash-audio-settings src/desktop/audio/AudioSettings.cpp)
-target_include_directories(ludash-audio-settings PUBLIC src)
-target_link_libraries(ludash-audio-settings PUBLIC
-    ludash-process-runner nlohmann_json::nlohmann_json)
-add_library(ludash-power-settings src/desktop/power/PowerSettings.cpp)
-target_include_directories(ludash-power-settings PUBLIC src)
-target_link_libraries(ludash-power-settings PUBLIC
-    ludash-process-runner nlohmann_json::nlohmann_json)
-add_library(ludash-system-tools src/desktop/system/SystemTools.cpp)
-target_include_directories(ludash-system-tools PUBLIC src)
-target_link_libraries(ludash-system-tools PUBLIC ludash-executable-lookup)
-add_library(ludash-display-settings
-    src/desktop/display/BrightnessSettings.cpp
-    src/desktop/display/DdcBrightnessSettings.cpp)
-target_include_directories(ludash-display-settings PUBLIC src)
-target_link_libraries(ludash-display-settings PUBLIC
-    ludash-process-runner nlohmann_json::nlohmann_json)
 add_library(ludash-input-settings src/desktop/input/InputSettings.cpp)
 target_include_directories(ludash-input-settings PUBLIC src)
 target_link_libraries(ludash-input-settings PUBLIC PkgConfig::LUDASH_XKBCOMMON)
@@ -390,7 +373,7 @@ add_library(ludash-wayland
     src/compositor/commands/BuiltinCommands.cpp
     src/compositor/commands/CommandArguments.cpp
     src/compositor/commands/CaptureCommands.cpp
-    src/compositor/commands/DeviceCommands.cpp
+    src/compositor/commands/DisplayCommands.cpp
     src/compositor/commands/ExtensionCommands.cpp
     src/compositor/commands/LaunchCommands.cpp
     src/compositor/commands/QueryCommands.cpp
@@ -466,11 +449,7 @@ target_link_libraries(ludash-wayland
         ludash-desktop-notification
         ludash-key-bindings
         ludash-default-applications
-        ludash-audio-settings
-        ludash-power-settings
-        ludash-system-tools
         ludash-input-settings
-        ludash-display-settings
         ludash-xwayland
         ludash-animation
         ludash-configuration
@@ -493,12 +472,6 @@ target_link_libraries(ludash-wayland
         PkgConfig::LUDASH_XKBCOMMON)
 target_compile_options(ludash-wayland PRIVATE -Wall -Wextra -Wpedantic)
 
-add_executable(ludash-desktop src/desktop/Main.cpp src/desktop/app/DesktopApplication.cpp)
-target_include_directories(ludash-desktop PRIVATE src)
-target_link_libraries(ludash-desktop PRIVATE ludash-default-applications)
-set_target_properties(ludash-desktop PROPERTIES
-    OUTPUT_NAME lunadash-desktop)
-add_custom_command(TARGET ludash-desktop POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludash-desktop> ${CMAKE_CURRENT_BINARY_DIR}/ludash-desktop)
 add_executable(ludash-compositor src/compositor/Main.cpp
     src/compositor/session/CompositorCommandLine.cpp)
 target_link_libraries(ludash-compositor PRIVATE ludash-wayland)
@@ -512,13 +485,11 @@ set_target_properties(ludashctl PROPERTIES OUTPUT_NAME lunadashctl)
 add_custom_command(TARGET ludashctl POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludashctl> ${CMAKE_CURRENT_BINARY_DIR}/ludashctl)
 include(${CMAKE_CURRENT_LIST_DIR}/modules/Plugins.cmake)
 configure_file(data/lunadash.desktop.in lunadash.desktop @ONLY)
-configure_file(data/lunadash-app.desktop.in lunadash-app.desktop @ONLY)
-install(TARGETS ludash-desktop ludash-compositor ludashctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludash-desktop ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor ${CMAKE_CURRENT_BINARY_DIR}/ludashctl DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS ludash-compositor ludashctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor ${CMAKE_CURRENT_BINARY_DIR}/ludashctl DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS scripts/lunadash-session scripts/ludash-session scripts/lunadash-clipboard-history
     scripts/lunadash-screencast-chooser DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lunadash.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lunadash-app.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 # Slint shell files.
 if(LUDASH_INSTALL_SHELL)
     install(DIRECTORY "${LUDASH_SHELL_SOURCE_DIR}/"

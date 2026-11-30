@@ -96,7 +96,7 @@ foreach(LUDASH_TARGET IN LISTS LUDASH_DIRECTORY_TARGETS)
 endforeach()
 
 foreach(LUDASH_RUNTIME_TARGET IN ITEMS
-        ludash-desktop ludash-compositor
+        ludash-compositor
         ludashctl
         lunadash-portal)
     if(TARGET ${LUDASH_RUNTIME_TARGET})

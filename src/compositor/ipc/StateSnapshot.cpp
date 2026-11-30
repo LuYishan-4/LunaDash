@@ -23,13 +23,8 @@
 #include "core/settings/SettingsTarget.hpp"
 #include "core/text/Url.hpp"
 #include "desktop/app/DefaultApplications.hpp"
-#include "desktop/audio/AudioSettings.hpp"
-#include "desktop/display/BrightnessSettings.hpp"
-#include "desktop/display/DdcBrightnessSettings.hpp"
 #include "desktop/input/InputSettings.hpp"
-#include "desktop/power/PowerSettings.hpp"
 #include "desktop/shortcuts/KeyBindings.hpp"
-#include "desktop/system/SystemTools.hpp"
 #include "desktop/theme/ThemeSync.hpp"
 #include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
 #include "desktop/wallpaper/WallpaperPalette.hpp"
@@ -58,19 +53,6 @@ Json sessionActionsJson(const SessionActions &actions) {
   for (const auto &[action, available] : snapshot.availability)
     result[action] = available;
   result["error"] = snapshot.error;
-  return result;
-}
-
-Json settingsToolsJson() {
-  Json result = Json::array();
-  for (const auto &tool : systemSettingsTools())
-    result.push_back(Json::object({{"id", tool.id},
-                                   {"category", tool.category},
-                                   {"name", tool.name},
-                                   {"package", tool.package},
-                                   {"available", tool.available},
-                                   {"configurable", tool.configurable},
-                                   {"host", tool.host}}));
   return result;
 }
 
@@ -336,13 +318,6 @@ Json WaylandCompositor::describeWallpaper() const {
   return result;
 }
 
-Json WaylandCompositor::describeDevices() const {
-  return Json::object({{"audio", audioSettings_->snapshot()},
-                       {"power", powerSettings_->snapshot()},
-                       {"brightness", brightnessSettings_->snapshot()},
-                       {"ddcBrightness", ddcBrightnessSettings_->snapshot()}});
-}
-
 Json WaylandCompositor::describeSession() const {
   Json xwaylandUtilities = Json::array();
   describeClients(xwaylandUtilities);
@@ -357,7 +332,6 @@ Json WaylandCompositor::describeSession() const {
                       {"error", activationEnvironment_.error}})},
        {"launcherOpen", launcherVisible_},
        {"defaultApps", defaultApplications()},
-       {"settingsTools", settingsToolsJson()},
        {"screenCapture",
         Json::object({{"protocol", ScreenCapture::protocol},
                       {"version", ScreenCapture::protocolVersion},

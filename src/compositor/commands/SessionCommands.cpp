@@ -4,9 +4,6 @@
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "core/log/Log.hpp"
-#include "desktop/audio/AudioSettings.hpp"
-#include "desktop/display/BrightnessSettings.hpp"
-#include "desktop/power/PowerSettings.hpp"
 
 namespace LunaDash {
 

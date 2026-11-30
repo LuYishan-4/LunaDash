@@ -110,7 +110,7 @@ fi
 
 write_status "running" 28 "backup" "Saving the current installation for rollback."
 paths=()
-for path in     usr/bin/lunadash-desktop usr/bin/lunadash-compositor usr/bin/lunadashctl     usr/bin/lunadash-session usr/bin/ludash-session usr/bin/lunadash-update     usr/share/lunadash usr/share/wayland-sessions/lunadash.desktop     usr/share/wayland-sessions/ludash.desktop usr/share/applications/lunadash-app.desktop; do
+for path in     usr/bin/lunadash-compositor usr/bin/lunadashctl     usr/bin/lunadash-session usr/bin/ludash-session usr/bin/lunadash-update     usr/share/lunadash usr/share/wayland-sessions/lunadash.desktop     usr/share/wayland-sessions/ludash.desktop; do
     [[ -e "/$path" ]] && paths+=("$path")
 done
 if (("${#paths[@]}" > 0)); then

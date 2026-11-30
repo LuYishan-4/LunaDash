@@ -461,24 +461,6 @@ bool refreshWallpaperLibrary(std::string *error) {
   return saved;
 }
 
-bool createWallpaperDirectory(std::string *error) {
-  const auto directory = std::filesystem::path(
-      desktopPreferences().value("wallpaperDirectory", std::string{}));
-  std::error_code filesystemError;
-  if (!directory.is_absolute()) {
-    if (error)
-      *error = "Could not create the wallpaper library directory.";
-    return false;
-  }
-  std::filesystem::create_directories(directory, filesystemError);
-  if (filesystemError) {
-    if (error)
-      *error = "Could not create the wallpaper library directory.";
-    return false;
-  }
-  return refreshWallpaperLibrary(error);
-}
-
 bool setWallpaperFavorite(const std::filesystem::path &path, bool favorite,
                           std::string *error) {
   const auto canonical = canonicalExistingFile(path);

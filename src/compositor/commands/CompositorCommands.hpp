@@ -14,7 +14,7 @@ struct CompositorCommands {
   static void registerLaunchCommands(CommandRegistry &registry);     // LaunchCommands.cpp
   static void registerSettingsCommands(CommandRegistry &registry);   // SettingsCommands.cpp
   static void registerWallpaperCommands(CommandRegistry &registry);  // WallpaperCommands.cpp
-  static void registerDeviceCommands(CommandRegistry &registry);     // DeviceCommands.cpp
+  static void registerDisplayCommands(CommandRegistry &registry);     // DisplayCommands.cpp
   static void registerExtensionCommands(CommandRegistry &registry);  // ExtensionCommands.cpp
   static void
   registerQueryCommands(CommandRegistry &registry); // QueryCommands.cpp
