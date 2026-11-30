@@ -43,6 +43,7 @@ nlohmann::json defaults() {
       {"Meta+I", "open-control-center"},
       {"Meta+V", "open-clipboard"},
       {"Meta+X", "open-power-menu"},
+      {"Meta+Shift+L", "lock-session"},
       {"Meta+Shift+S", "screenshot"},
       {"Meta+W", "choose-wallpaper"},
       {"Meta+Ctrl+W", "random-wallpaper"},

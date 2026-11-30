@@ -323,6 +323,7 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
   add("open-control-center", none, ActionNoRelayout, shell("control-center"));
   add("open-clipboard", none, ActionNoRelayout, shell("clipboard"));
   add("open-power-menu", none, ActionNoRelayout, shell("power-menu"));
+  add("lock-session", none, ActionNoRelayout, shell("lock"));
   add("screenshot", none, ActionNoRelayout, [](C &c, auto &) { c.captureScreen(); });
   add("choose-wallpaper", none, ActionNone, request("choose-wallpaper"));
   add("random-wallpaper", none, ActionNone, request("wallpaper-random"));
