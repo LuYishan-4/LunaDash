@@ -22,10 +22,30 @@ double edgePush(double position, double extent) {
 
 } // namespace
 
+void WaylandCompositor::beginOverviewDrag() {
+  if (overview_.dragging || !clientById(overview_.pressed))
+    return;
+  overview_.dragging = overview_.rearranging = true;
+  overview_.drop.reset();
+  overview_.columnsLeft.clear();
+  overview_.columnSteps = 0;
+  overview_.edgesWait = false;
+  d->setCursorImage("grabbing");
+}
+
+PointF WaylandCompositor::overviewEdgePush() {
+  const Size output = d->outputSize();
+  const PointF push(edgePush(d->cursor->x, output.width()),
+                    edgePush(d->cursor->y, output.height()));
+  if (push.x() == 0.0 && push.y() == 0.0)
+    overview_.edgesWait = false;
+  return overview_.edgesWait ? PointF(0.0, 0.0) : push;
+}
+
 bool WaylandCompositor::slideOverviewView(double seconds) {
   if (!overview_.dragging)
     return false;
-  const double push = edgePush(d->cursor->y, d->outputSize().height());
+  const double push = overviewEdgePush().y();
   if (push == 0.0)
     return false;
   overview_.viewDragged = true;
@@ -73,10 +93,16 @@ OverviewDrop WaylandCompositor::placeDropped(WindowLayout &layout, int window,
 void WaylandCompositor::previewOverviewDrop(
     double seconds, const Rect &area,
     std::unordered_map<int, OverviewTiles> &shown) {
+  const int steps = std::exchange(overview_.columnSteps, 0);
   const auto *client = clientById(overview_.pressed);
   if (!client)
     return;
-  const int over = overviewWorkspaceAt(d->cursor->y);
+  // The wheel's workspace counts at once, not those the view passes on the way.
+  const double ahead = overview_.viewDragged
+                           ? 0.0
+                           : (workspace_ - overview_.view) * overviewBand();
+  const int over =
+      overviewWorkspaceAt(d->cursor->y + ahead * overviewScale());
   const auto without =
       windowUsesManagedLayout(*client) ? windowLayout_->clone() : nullptr;
   if (!without) {
@@ -99,7 +125,8 @@ void WaylandCompositor::previewOverviewDrop(
     return overviewTiles(*with, place.workspace, area);
   };
   const bool stack = !client->state.fullscreen;
-  const Rect dragged = overviewDraggedRect(over);
+  const Rect dragged = overviewDraggedRect(over).translated(
+      Point(0, static_cast<int>(std::lround(ahead))));
   const PointF center(dragged.x() + dragged.width() / 2.0,
                       dragged.y() + dragged.height() / 2.0);
 
@@ -142,7 +169,18 @@ void WaylandCompositor::previewOverviewDrop(
     tiles = std::move(moved);
   }
 
-  const double push = edgePush(d->cursor->x, d->outputSize().width());
+  if (steps)
+    if (auto next = dropAlong(tiles, window, *drop, steps)) {
+      // The columns pass below the dragged window, which keeps its room.
+      tiles = tilesWith(*next);
+      if (const auto *passed = tiles.find(window))
+        tiles.translate(
+            static_cast<int>(std::lround(center.x() - tileCenter(*passed))));
+      columnsLeft[over] = tiles.left();
+      drop = next;
+    }
+
+  const double push = overviewEdgePush().x();
   if (push != 0.0 && !tiles.tiles.empty()) {
     const int gap = layoutGap();
     const Rect last = tiles.tiles.back().rect;
@@ -165,6 +203,13 @@ void WaylandCompositor::previewOverviewDrop(
 }
 
 void WaylandCompositor::dropOverviewWindow(ClientWindow *client) {
+  if (!client) {
+    // It closed while it was dragged.
+    settleOverviewView();
+    arrange();
+    synchronizeWindowFocus();
+    return;
+  }
   std::unordered_map<int, OverviewTiles> shown;
   const Rect area = workArea();
   previewOverviewDrop(0.0, area, shown);

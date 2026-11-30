@@ -142,6 +142,10 @@ private:
     // Where the columns start in the workspaces the drag moved them in.
     std::unordered_map<int, double> columnsLeft;
 
+    int columnSteps = 0;
+
+    bool edgesWait = false;
+
     bool shellPress = false;
 
     double scroll = 0.0;
@@ -377,7 +381,8 @@ private:
   bool overviewPointerMotion();
   bool overviewPointerButton(std::uint32_t button, bool pressed);
   // A wheel step: vertical switches workspaces, horizontal (or Shift)
-  // focuses the window beside the focused one.
+  // focuses the window beside the focused one. A window held down comes along
+  // to the workspace, or past a column.
   bool overviewAxis(double delta, bool horizontal);
   void rebuildOverviewPreviews();
   double overviewScale() const;
@@ -394,6 +399,9 @@ private:
                               const Rect &area) const;
 
   // Dragging a window in the overview (compositor/window/OverviewDrag.cpp).
+  void beginOverviewDrag();
+  // How hard the pointer is held against the screen's edges, from -1 to 1.
+  PointF overviewEdgePush();
   // Slides the workspaces while the pointer is held against the top or bottom.
   bool slideOverviewView(double seconds);
   // The workspace a drag slid to becomes the current one.

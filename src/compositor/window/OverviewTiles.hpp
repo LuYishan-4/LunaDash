@@ -2,6 +2,7 @@
 
 #include "core/geometry/Geometry.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace LunaDash {
@@ -49,6 +50,10 @@ OverviewDrop dropInPlace(const OverviewTiles &tiles, int window, int workspace);
 // of a column, or in it near the top or bottom of a tile when `stack` allows.
 OverviewDrop dropNearest(const OverviewTiles &tiles, int window, PointF center,
                          int workspace, bool stack);
+// `drop` moved past `steps` columns (negative to the left), or nothing at the
+// end.
+std::optional<OverviewDrop> dropAlong(const OverviewTiles &tiles, int window,
+                                      const OverviewDrop &drop, int steps);
 // Among the tiles without the dragged window, the middle of the column the
 // drop makes or joins.
 double dropCenter(const OverviewTiles &tiles, const OverviewDrop &drop, int gap);

@@ -114,6 +114,27 @@ OverviewDrop dropNearest(const OverviewTiles &tiles, int window, PointF center,
   return drop;
 }
 
+std::optional<OverviewDrop> dropAlong(const OverviewTiles &tiles, int window,
+                                      const OverviewDrop &drop, int steps) {
+  const auto *target = tiles.find(drop.target);
+  if (!target)
+    return std::nullopt;
+  const auto columns = columnsOf(tiles, window);
+  const int index = static_cast<int>(
+      std::ranges::find(columns, target->column, &Column::index) -
+      columns.begin());
+  // How many columns come before it. Out of a column, the first step only
+  // leaves it.
+  const int from = index + ((drop.column ? drop.after : steps < 0) ? 1 : 0);
+  const int to = std::clamp(from + steps, 0, static_cast<int>(columns.size()));
+  if (to == from)
+    return std::nullopt;
+  const bool after = to > 0;
+  return OverviewDrop{
+      drop.workspace,
+      columns[static_cast<std::size_t>(after ? to - 1 : 0)].window, true, after};
+}
+
 double dropCenter(const OverviewTiles &tiles, const OverviewDrop &drop, int gap) {
   const auto *target = tiles.find(drop.target);
   if (!target)

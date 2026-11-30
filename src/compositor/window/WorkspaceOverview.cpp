@@ -7,6 +7,7 @@
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
+#include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTuning.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
@@ -677,13 +678,9 @@ bool WaylandCompositor::overviewPointerMotion() {
       (!overview_.dragging && pointerOverShell()))
     return false;
   wlr_seat_pointer_notify_clear_focus(d->seat);
-  if (overview_.pressed && !overview_.dragging &&
-      std::hypot(d->cursor->x - overview_.pressX, d->cursor->y - overview_.pressY) >
-          WindowTuning::overviewDragThreshold) {
-    overview_.dragging = overview_.rearranging = true;
-    overview_.drop.reset();
-    overview_.columnsLeft.clear();
-  }
+  if (std::hypot(d->cursor->x - overview_.pressX, d->cursor->y - overview_.pressY) >
+      WindowTuning::overviewDragThreshold)
+    beginOverviewDrag();
   const auto *hovered = overviewPreviewAt(d->cursor->x, d->cursor->y);
   overview_.hovered = hovered ? hovered->window : 0;
   d->setCursorImage(overview_.dragging ? "grabbing" : "default");
@@ -743,7 +740,7 @@ bool WaylandCompositor::overviewPointerButton(std::uint32_t button, bool pressed
   }
 
   auto *client = clientById(overview_.pressed);
-  if (overview_.dragging && client) {
+  if (overview_.dragging) {
     dropOverviewWindow(client);
   } else if (client) {
     // A click switches to the window.
@@ -766,7 +763,7 @@ bool WaylandCompositor::overviewPointerButton(std::uint32_t button, bool pressed
 }
 
 bool WaylandCompositor::overviewAxis(double delta, bool horizontal) {
-  if (!overview_.open || pointerOverShell())
+  if (!overview_.open || (!overview_.dragging && pointerOverShell()))
     return false;
   auto &scroll = horizontal ? overview_.scrollHorizontal : overview_.scroll;
   (horizontal ? overview_.scroll : overview_.scrollHorizontal) = 0.0;
@@ -775,6 +772,14 @@ bool WaylandCompositor::overviewAxis(double delta, bool horizontal) {
     return true;
   const int step = scroll > 0 ? 1 : -1;
   scroll = 0.0;
+  beginOverviewDrag();
+  overview_.edgesWait = overview_.dragging;
+  const auto *held = overview_.dragging ? clientById(overview_.pressed) : nullptr;
+  if (horizontal && held && windowUsesManagedLayout(*held) &&
+      !windowTemplate_->allowOverlap) {
+    overview_.columnSteps += step;
+    return true;
+  }
   if (overview_.viewDragged) {
     settleOverviewView();
     arrange();
