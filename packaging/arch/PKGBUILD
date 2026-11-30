@@ -5,10 +5,13 @@ pkgrel=1
 pkgdesc='C++ Wayland tiling desktop with OpenGL and optional Vulkan rendering'
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-only')
-depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'libpulse' 'polkit' 'polkit-kde-agent' 'git' 'python' 'cmake' 'ninja' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'fcitx5' 'fcitx5-qt' 'fcitx5-configtool' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'networkmanager' 'network-manager-applet' 'wireplumber' 'pavucontrol' 'bluez' 'bluez-utils' 'blueman' 'system-config-printer' 'gnome-disk-utility' 'partitionmanager' 'firewalld' 'seahorse' 'pciutils' 'usbutils' 'udisks2' 'power-profiles-daemon' 'gnome-control-center')
+depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
 makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'rust')
 optdepends=('kitty: Optional default terminal'
-            'dolphin: Optional default file manager'
+            'fcitx5: Input method, started with the session when installed'
+            'cmake: One-click plugin installation (with ninja and base-devel)'
+            'ninja: One-click plugin installation (with cmake and base-devel)'
+            'polkit-gnome: Password dialogs for a shell without its own'
             'fish: Optional interactive shell'
             'noto-fonts-cjk: CJK interface fonts'
             'mesa: Mesa OpenGL drivers')

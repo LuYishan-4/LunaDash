@@ -34,15 +34,15 @@ readonly -a base_packages=(base base-devel glibc git curl wget ca-certificates
     xdg-user-dirs xdg-utils dbus sudo polkit jq python cmake ninja pkgconf
     fontconfig noto-fonts noto-fonts-emoji)
 readonly -a app_packages=(google-chrome discord zed visual-studio-code-bin
-    obs-studio spotify protonplus kitty fish dolphin filezilla htop nmap tor)
+    obs-studio spotify protonplus kitty fish filezilla htop nmap tor)
 readonly -a app_names=("Google Chrome" "Discord" "Zed" "Visual Studio Code"
-    "OBS Studio" "Spotify" "ProtonPlus" "Kitty" "Fish" "Dolphin" "FileZilla"
+    "OBS Studio" "Spotify" "ProtonPlus" "Kitty" "Fish" "FileZilla"
     "htop" "Nmap" "Tor")
 readonly -a app_sources=(AUR repository repository AUR repository AUR auto
-    repository repository repository repository repository repository repository)
+    repository repository repository repository repository repository)
 readonly -a flatpak_ids=(com.google.Chrome com.discordapp.Discord dev.zed.Zed
     com.visualstudio.code com.obsproject.Studio com.spotify.Client
-    com.vysp3r.ProtonPlus '' '' org.kde.dolphin org.filezillaproject.Filezilla '' '' '')
+    com.vysp3r.ProtonPlus '' '' org.filezillaproject.Filezilla '' '' '')
 selected=()
 
 say() { if [[ $ui == zh_TW ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
@@ -343,7 +343,7 @@ choose_apps() {
         read -ra tokens <<< "$answer"
         valid=true
         for token in "${tokens[@]}"; do
-            if [[ $token != all && $token != none && ! $token =~ ^-?([1-9]|1[0-4])$ ]]; then valid=false; fi
+            if [[ $token != all && $token != none && ! $token =~ ^-?([1-9]|1[0-3])$ ]]; then valid=false; fi
         done
         if ! $valid; then
             say 'Invalid selection; no choices changed.' '選項無效，未變更選擇。'; continue
@@ -447,18 +447,15 @@ choose_locale() {
     done
     local font_locale=$locale_code
     [[ $font_locale != keep ]] || font_locale=${LANG:-en_US.UTF-8}
-    local -a fonts=(noto-fonts noto-fonts-emoji ttf-dejavu fcitx5-gtk)
+    local -a fonts=(noto-fonts noto-fonts-emoji ttf-dejavu)
     case "$font_locale" in
-        zh_TW*|zh_HK*) fonts+=(noto-fonts-cjk fcitx5-chewing) ;;
-        zh_*) fonts+=(noto-fonts-cjk fcitx5-chinese-addons) ;;
-        ja_*) fonts+=(noto-fonts-cjk fcitx5-mozc) ;;
-        ko_*) fonts+=(noto-fonts-cjk fcitx5-hangul) ;;
+        zh_*|ja_*|ko_*) fonts+=(noto-fonts-cjk) ;;
         en_*|de_*|fr_*|es_*|pt_*) ;;
         *) fonts+=(noto-fonts-extra) ;;
     esac
     say "System locale: $locale_code · keyboard layout and timezone stay unchanged" \
         "系統語系：$locale_code · 鍵盤配置與時區保持不變"
-    say "Fonts and input methods: ${fonts[*]}" "字型與輸入法：${fonts[*]}"
+    say "Fonts: ${fonts[*]}" "字型：${fonts[*]}"
     as_root pacman -S --needed "${fonts[@]}"
     if [[ $locale_code != keep ]]; then
         if $dry_run; then

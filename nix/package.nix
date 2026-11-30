@@ -4,7 +4,7 @@
 , wayland, wayland-protocols, wayland-scanner, wlroots_0_20
 , libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, libxcb-wm, systemd, dbus, pam
 , coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
-, brightnessctl, ddcutil, wireplumber, pulseaudio, kdePackages, fontconfig, freetype
+, brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
 , xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource
 }:
 let
@@ -27,7 +27,7 @@ let
   runtimePath = lib.makeBinPath [
     coreutils bash gnused dbus systemd xwayland xdg-utils wl-clipboard
     grim slurp brightnessctl ddcutil wireplumber pulseaudio
-  ] + ":${xdg-desktop-portal-wlr}/libexec:${kdePackages.polkit-kde-agent-1}/libexec";
+  ] + ":${xdg-desktop-portal-wlr}/libexec";
 in
 stdenv.mkDerivation {
   pname = "lunadash";

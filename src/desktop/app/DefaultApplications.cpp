@@ -379,7 +379,7 @@ Command defaultApplicationCommand(std::string_view role, std::string *error) {
   if (role == "terminal")
     return {"kitty"};
   if (role == "files")
-    return {"dolphin", "--new-window"};
+    return {"nautilus", "--new-window"};
   const auto browser = Browser::defaultCommand();
   if (browser.empty())
     setError(error, "Google Chrome or Chromium is not installed.");
