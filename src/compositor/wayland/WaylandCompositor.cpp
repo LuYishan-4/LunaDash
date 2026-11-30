@@ -5,6 +5,7 @@
 #include "compositor/commands/CompositorCommands.hpp"
 #include "compositor/input/CompositorActions.hpp"
 #include "compositor/client/ClientWindow.hpp"
+#include "compositor/input/KeyBindings.hpp"
 #include "compositor/ipc/ControlServer.hpp"
 #include "compositor/plugins/ExtensionHooks.hpp"
 #include "compositor/plugins/PluginManager.hpp"
@@ -14,6 +15,9 @@
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/session/ShellLocation.hpp"
 #include "compositor/session/ShellRendering.hpp"
+#include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
+#include "compositor/wallpaper/WallpaperPalette.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
@@ -30,10 +34,6 @@
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
 #include "core/text/Url.hpp"
-#include "desktop/shortcuts/KeyBindings.hpp"
-#include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 #include <glib.h>
 

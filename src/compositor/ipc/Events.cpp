@@ -1,9 +1,9 @@
 #include "compositor/client/ClientWindow.hpp"
+#include "compositor/input/KeyBindings.hpp"
 #include "compositor/ipc/ControlServer.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "core/json/JsonAccess.hpp"
-#include "desktop/shortcuts/KeyBindings.hpp"
 
 #include <algorithm>
 #include <array>

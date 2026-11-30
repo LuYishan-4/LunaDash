@@ -1,7 +1,7 @@
 #include "compositor/input/Keyboard.hpp"
+#include "compositor/input/InputSettings.hpp"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
-#include "desktop/input/InputSettings.hpp"
 
 // wlroots 0.18 moved the keyboard's own modifier update to its interfaces.
 #if __has_include(<wlr/interfaces/wlr_keyboard.h>)

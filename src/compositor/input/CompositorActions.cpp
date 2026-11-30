@@ -2,6 +2,7 @@
 
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
+#include "compositor/session/DefaultApplications.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowTemplate.hpp"
@@ -11,7 +12,6 @@
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
 #include "core/log/Log.hpp"
-#include "desktop/app/DefaultApplications.hpp"
 
 #include <algorithm>
 #include <charconv>

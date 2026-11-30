@@ -1,9 +1,9 @@
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/input/InputSettings.hpp"
+#include "compositor/input/KeyBindings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include "desktop/input/InputSettings.hpp"
-#include "desktop/shortcuts/KeyBindings.hpp"
 
 namespace LunaDash {
 

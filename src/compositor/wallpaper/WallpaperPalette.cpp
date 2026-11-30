@@ -1,10 +1,10 @@
-#include "desktop/wallpaper/WallpaperPalette.hpp"
+#include "compositor/wallpaper/WallpaperPalette.hpp"
 
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/process/ExecutableLookup.hpp"
 #include "core/process/LoopTask.hpp"
 #include "core/process/ProcessRunner.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <glib.h>

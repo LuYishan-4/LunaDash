@@ -17,7 +17,7 @@ shell_root = Path(os.environ.get("LUDASH_SHELL_SOURCE_DIR")
 commands = "\n".join(path.read_text(encoding="utf-8")
                      for path in sorted((root / "src/compositor/commands").glob("*.cpp")))
 # Default application roles are declared by the default-applications domain.
-applications = (root / "src/desktop/app/DefaultApplications.hpp").read_text(encoding="utf-8")
+applications = (root / "src/compositor/session/DefaultApplications.hpp").read_text(encoding="utf-8")
 
 if not (shell_root / "shell.slint").is_file():
     sys.exit(f"The pinned LunaDash-Shell checkout has no shell.slint: {shell_root}")

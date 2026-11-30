@@ -1,6 +1,7 @@
 #include "compositor/capture/ScreenCapture.hpp"
 #include "compositor/client/ClientSurface.hpp"
 #include "compositor/plugins/ExtensionHooks.hpp"
+#include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/SurfaceText.hpp"
 #include "compositor/wayland/wlroots/WlrootsCompat.hpp"
@@ -10,7 +11,6 @@
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/log/StallTrace.hpp"
 #include "core/text/Text.hpp"
-#include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
 #include <algorithm>
 
 namespace LunaDash {

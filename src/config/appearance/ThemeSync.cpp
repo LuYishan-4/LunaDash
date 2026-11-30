@@ -1,4 +1,4 @@
-#include "desktop/theme/ThemeSync.hpp"
+#include "config/appearance/ThemeSync.hpp"
 #include "core/process/ExecutableLookup.hpp"
 
 #include <gio/gio.h>

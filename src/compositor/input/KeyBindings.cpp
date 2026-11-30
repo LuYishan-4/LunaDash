@@ -1,4 +1,4 @@
-#include "desktop/shortcuts/KeyBindings.hpp"
+#include "compositor/input/KeyBindings.hpp"
 
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "core/log/Log.hpp"

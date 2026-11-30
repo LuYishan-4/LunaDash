@@ -74,9 +74,9 @@ target_include_directories(ludash-xwayland PUBLIC src)
 target_compile_definitions(ludash-xwayland PRIVATE WLR_USE_UNSTABLE=1)
 target_link_libraries(ludash-xwayland PUBLIC
     ludash-executable-lookup PkgConfig::WLROOTS PkgConfig::WAYLAND_SERVER)
-add_library(ludash-wallpaper src/desktop/wallpaper/WallpaperSettings.cpp
-    src/desktop/wallpaper/WallpaperPalette.cpp
-    src/desktop/wallpaper/VideoWallpaperPlayer.cpp)
+add_library(ludash-wallpaper src/compositor/wallpaper/WallpaperSettings.cpp
+    src/compositor/wallpaper/WallpaperPalette.cpp
+    src/compositor/wallpaper/VideoWallpaperPlayer.cpp)
 target_include_directories(ludash-wallpaper PUBLIC src)
 target_link_libraries(ludash-wallpaper PUBLIC
     ludash-configuration ludash-process-runner
@@ -125,10 +125,10 @@ target_link_libraries(ludash-process-runner PUBLIC ludash-executable-lookup
 add_library(ludash-crypto src/core/crypto/Sha256.cpp)
 target_include_directories(ludash-crypto PUBLIC src)
 target_link_libraries(ludash-crypto PUBLIC PkgConfig::LUDASH_GIO)
-add_library(ludash-input-settings src/desktop/input/InputSettings.cpp)
+add_library(ludash-input-settings src/compositor/input/InputSettings.cpp)
 target_include_directories(ludash-input-settings PUBLIC src)
 target_link_libraries(ludash-input-settings PUBLIC PkgConfig::LUDASH_XKBCOMMON)
-add_library(ludash-theme-sync src/desktop/theme/ThemeSync.cpp)
+add_library(ludash-theme-sync src/config/appearance/ThemeSync.cpp)
 target_include_directories(ludash-theme-sync PUBLIC src)
 target_link_libraries(ludash-theme-sync
     PUBLIC ludash-executable-lookup nlohmann_json::nlohmann_json
@@ -162,7 +162,7 @@ target_link_libraries(ludash-desktop-notification
 add_library(ludash-session-actions src/compositor/session/SessionActions.cpp)
 target_include_directories(ludash-session-actions PUBLIC src)
 target_link_libraries(ludash-session-actions PRIVATE PkgConfig::LUDASH_GIO)
-add_library(ludash-key-bindings src/desktop/shortcuts/KeyBindings.cpp)
+add_library(ludash-key-bindings src/compositor/input/KeyBindings.cpp)
 target_include_directories(ludash-key-bindings PUBLIC src)
 target_link_libraries(ludash-key-bindings
     PUBLIC nlohmann_json::nlohmann_json PkgConfig::LUDASH_XKBCOMMON
@@ -201,7 +201,7 @@ target_link_libraries(ludash-plugins PUBLIC
 target_compile_definitions(ludash-plugins PRIVATE
     LUDASH_PLUGIN_CATALOG_SOURCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/plugins/catalog.json"
     LUDASH_PLUGIN_CATALOG_INSTALL_FILE="${CMAKE_INSTALL_FULL_DATADIR}/lunadash/plugins/catalog.json")
-add_library(ludash-default-applications src/desktop/app/DefaultApplications.cpp src/desktop/browser/Browser.cpp)
+add_library(ludash-default-applications src/compositor/session/DefaultApplications.cpp)
 target_include_directories(ludash-default-applications PUBLIC src)
 target_link_libraries(ludash-default-applications
     PUBLIC ludash-executable-lookup nlohmann_json::nlohmann_json)

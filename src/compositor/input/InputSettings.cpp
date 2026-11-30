@@ -1,4 +1,4 @@
-#include "desktop/input/InputSettings.hpp"
+#include "compositor/input/InputSettings.hpp"
 #include "core/Defines.hpp"
 
 #include <algorithm>

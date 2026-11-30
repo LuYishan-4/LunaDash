@@ -1,10 +1,10 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/LaunchPolicy.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/xwayland/XWaylandSupport.hpp"
 #include "core/text/Url.hpp"
-#include "desktop/app/DefaultApplications.hpp"
 
 #include <glib.h>
 

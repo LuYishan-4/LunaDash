@@ -1,13 +1,13 @@
 #include "compositor/commands/CommandArguments.hpp"
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/wallpaper/WallpaperPalette.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/text/Text.hpp"
 #include "core/text/Url.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 #include <filesystem>
 #include <string>

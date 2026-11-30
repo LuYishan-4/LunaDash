@@ -1,7 +1,6 @@
-#include "desktop/app/DefaultApplications.hpp"
+#include "compositor/session/DefaultApplications.hpp"
 
 #include "core/process/ExecutableLookup.hpp"
-#include "desktop/browser/Browser.hpp"
 
 #include <algorithm>
 #include <array>
@@ -322,6 +321,14 @@ Command normalizeKonsoleCommand(const Command &command) {
   return result;
 }
 
+Command defaultBrowserCommand() {
+  for (const auto candidate : {"google-chrome-stable", "google-chrome",
+                               "chromium", "chromium-browser"})
+    if (!findExecutable(candidate).empty())
+      return {candidate};
+  return {};
+}
+
 } // namespace
 
 Json defaultApplications() {
@@ -379,7 +386,7 @@ Command defaultApplicationCommand(std::string_view role, std::string *error) {
     return {"kitty"};
   if (role == "files")
     return {"nautilus", "--new-window"};
-  const auto browser = Browser::defaultCommand();
+  const auto browser = defaultBrowserCommand();
   if (browser.empty())
     setError(error, "Google Chrome or Chromium is not installed.");
   return browser;

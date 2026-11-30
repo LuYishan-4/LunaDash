@@ -1,7 +1,7 @@
 #include "compositor/session/ShellLocation.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "core/log/Log.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 #include <string>
 #include <string_view>

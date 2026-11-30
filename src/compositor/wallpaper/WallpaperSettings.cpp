@@ -1,11 +1,11 @@
-#include "desktop/wallpaper/WallpaperSettings.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gio/gio.h>
 
+#include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
 
 #include <algorithm>
 #include <array>

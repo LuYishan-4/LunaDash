@@ -1,8 +1,8 @@
-#include "desktop/wallpaper/VideoWallpaperPlayer.hpp"
+#include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 
+#include "compositor/wallpaper/WallpaperPalette.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "core/process/ExecutableLookup.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 namespace LunaDash {
 namespace {

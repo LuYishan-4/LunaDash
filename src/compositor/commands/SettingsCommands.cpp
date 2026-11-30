@@ -1,19 +1,19 @@
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/input/KeyBindings.hpp"
 #include "compositor/plugins/PluginManager.hpp"
 #include "compositor/settings/SettingsApi.hpp"
+#include "compositor/wallpaper/WallpaperPalette.hpp"
+#include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/AppearancePresets.hpp"
+#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/settings/SettingsTarget.hpp"
-#include "desktop/shortcuts/KeyBindings.hpp"
-#include "desktop/theme/ThemeSync.hpp"
-#include "desktop/wallpaper/WallpaperPalette.hpp"
-#include "desktop/wallpaper/WallpaperSettings.hpp"
 
 #include <cstddef>
 #include <string>
