@@ -18,7 +18,14 @@ https://github.com/user-attachments/assets/7f989d41-9e49-4b36-95fc-84470d80edc2
 https://github.com/user-attachments/assets/a7064ac8-eb0a-4235-840b-646a88a396dc
 
 
+</div>
 
+> [!WARNING]
+> LunaDash is **still under active development** and not yet feature-complete. It hasn't been published to any package manager, so expect bugs and breaking changes, and use it at your own risk.
+>
+> Contributions are very welcome! See the [contributing guide][Contribute].
+
+<div align="center">
 
 <br>
 
