@@ -1,5 +1,6 @@
 #include "compositor/renderer/blur/WindowGlass.hpp"
 #include "compositor/renderer/blur/SceneBackdrop.h"
+#include "compositor/renderer/blur/SurfaceOpacity.hpp"
 #include "compositor/renderer/clip/CornerGeometry.h"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "core/log/StallTrace.hpp"
@@ -65,10 +66,14 @@ struct Fingerprint {
   }
 };
 
+struct WindowOpacity {
+  SurfaceOpacity &surfaces;
+  float value;
+};
+
 void setWindowOpacity(wlr_scene_buffer *buffer, int, int, void *data) {
-  const float opacity = *static_cast<float *>(data);
-  if (buffer->opacity != opacity)
-    wlr_scene_buffer_set_opacity(buffer, opacity);
+  auto &opacity = *static_cast<WindowOpacity *>(data);
+  opacity.surfaces.set(buffer, opacity.value);
 }
 } // namespace
 
@@ -313,6 +318,7 @@ public:
   Templates::WaylandSlot rootDestroy;
   std::unordered_map<wlr_scene_tree *, std::unique_ptr<Entry>> entries;
   std::unordered_map<wlr_surface *, std::unique_ptr<SurfaceWatch>> watches;
+  SurfaceOpacity surfaceOpacity;
   bool enabled = true;
   std::uint64_t sceneRevision = 1;
   int radius = 18;
@@ -709,12 +715,12 @@ void WindowGlass::update(const std::vector<Surface> &surfaces,
     // too: rounded corners recreate their views and clients add subsurfaces at
 
     if (!surface.fading) {
-      float value = surface.enabled
-                        ? (surface.opacity >= 0.0f
-                               ? std::clamp(surface.opacity, 0.0f, 1.0f)
-                               : d->opacity)
-                        : 1.0f;
-      wlr_scene_node_for_each_buffer(&tree->node, setWindowOpacity, &value);
+      WindowOpacity opacity{d->surfaceOpacity,
+                            !surface.enabled ? 1.0f
+                            : surface.opacity >= 0.0f
+                                ? std::clamp(surface.opacity, 0.0f, 1.0f)
+                                : d->opacity};
+      wlr_scene_node_for_each_buffer(&tree->node, setWindowOpacity, &opacity);
     }
     int x = 0, y = 0;
     if (!d->enabled || d->radius == 0 || !surface.enabled ||

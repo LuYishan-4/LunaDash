@@ -359,6 +359,8 @@ target_link_libraries(ludash-corner-geometry PUBLIC m)
 add_library(ludash-scene-window-effects
     src/compositor/renderer/clip/WindowCorners.hpp
     src/compositor/renderer/clip/WindowCorners.cpp
+    src/compositor/renderer/blur/SurfaceOpacity.hpp
+    src/compositor/renderer/blur/SurfaceOpacity.cpp
     src/compositor/renderer/blur/WindowGlass.hpp
     src/compositor/renderer/blur/WindowGlass.cpp)
 target_include_directories(ludash-scene-window-effects PUBLIC src)
