@@ -1,12 +1,10 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/SessionServices.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/xwayland/XWaylandSupport.hpp"
-#include "config/desktop/DesktopPreferences.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
@@ -24,8 +22,6 @@ void WaylandCompositor::startSession() {
   if (options_.noShell || lifecycle_.shuttingDown || lifecycle_.testStopping)
     return;
 
-  // Session helpers belong to a real desktop session (one that publishes its
-  // activation environment), not to nested or test compositors.
   if (environmentInt("LUNADASH_PUBLISH_ACTIVATION_ENV") == 1)
     for (const auto &name : sessionHelpers_.names()) {
       const auto *helper = sessionHelpers_.find(name);
@@ -55,7 +51,7 @@ void WaylandCompositor::startSession() {
   }
 }
 
-void WaylandCompositor::startSessionApplications() {
+void WaylandCompositor::startAutostart() {
   if (options_.noShell || lifecycle_.shuttingDown || lifecycle_.testStopping)
     return;
 
@@ -63,23 +59,6 @@ void WaylandCompositor::startSessionApplications() {
   for (const auto &command : session_.autostart)
     if (!launchExternalCommand(command, &error))
       logWarning("Autostart %s failed: %s", command.front().c_str(), error.c_str());
-
-  d->scheduleCallback(SessionTuning::startupAppsDelayMs, [this] {
-    if (lifecycle_.testStopping || lifecycle_.shuttingDown)
-      return;
-
-    if (!setupComplete() && session_.shell == SessionConfig::Shell::LunaDash)
-      return;
-    for (const auto &app :
-         desktopPreferences().value("startupApps", nlohmann::json::array()))
-      if (app == DefaultApplicationRole::files) {
-        std::string error;
-        if (const auto command = defaultApplicationCommand(
-                DefaultApplicationRole::files, &error);
-            command.empty() || !launchExternalCommand(command, &error))
-          logWarning("The file manager could not start: %s", error.c_str());
-      }
-  });
 }
 
 void WaylandCompositor::Impl::showSplash() {
@@ -157,7 +136,7 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
   if (environmentInt("LUNADASH_PUBLISH_ACTIVATION_ENV") != 1 ||
       !sessionServices_) {
     startSession();
-    startSessionApplications();
+    startAutostart();
     return;
   }
   auto environment = clientEnvironment_;
@@ -171,9 +150,9 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
         startSession();
         if (ok)
           sessionServices_->refreshScreencastPortalServices(
-              clientEnvironment_, [this] { startSessionApplications(); });
+              clientEnvironment_, [this] { startAutostart(); });
         else
-          startSessionApplications();
+          startAutostart();
       });
 }
 

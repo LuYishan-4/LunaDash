@@ -212,7 +212,7 @@ private:
   int workspace_ = 0;
   // Direction of a pending workspace change (1 next, -1 previous) for the next arrange().
   int workspaceSlide_ = 0;
-  // The shell, launcher and autostart commands from config.toml.
+  // The shell, launcher, autostart and input method commands from config.toml.
   SessionConfig session_;
   const WindowTemplate *windowTemplate_ = nullptr;
   std::unique_ptr<WindowLayout> windowLayout_;
@@ -235,11 +235,11 @@ private:
 
   // Session lifetime (compositor/session/SessionStartup.cpp).
   void startSession();
-  // Autostart and startupApps.
-  void startSessionApplications();
+  // The autostart commands from config.toml.
+  void startAutostart();
   void requestShutdown();
   // Tells D-Bus and systemd about the session, then starts it; its
-  // applications wait for the portals to restart.
+  // autostart commands wait for the portals to restart.
   void publishSessionActivationEnvironment();
   bool launchExternalCommand(std::vector<std::string> command, std::string *error,
                              bool x11Helper = false);

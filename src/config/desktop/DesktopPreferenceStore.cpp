@@ -262,23 +262,6 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
     return validProxyText(value, true);
   if (key == "proxyBypass")
     return validProxyText(value, false);
-  if (key == "startupApps") {
-    if (!value.is_array() || value.size() > 3)
-      return false;
-    std::vector<std::string> seen;
-    for (const auto &app : value) {
-      if (!isString(app, 32))
-        return false;
-      const auto name = app.get<std::string>();
-      // "packages" and "welcome" (retired apps) stay valid so stored lists
-      // keep their other entries; session startup skips them.
-      if ((name != "files" && name != "packages" && name != "welcome") ||
-          std::find(seen.begin(), seen.end(), name) != seen.end())
-        return false;
-      seen.push_back(name);
-    }
-    return true;
-  }
   if (key == "colorPins") {
     if (!value.is_array() || value.size() > 16)
       return false;
@@ -464,7 +447,6 @@ Json defaultDesktopPreferenceValues() {
       {Preference::windowStyle.name, std::string(Preference::windowStyle.fallback)},
       {"fontFamily", "sans-serif"},
       {"clock24Hour", true},
-      {"startupApps", Json::array()},
       {"proxyEnabled", false},
       {"proxyHttp", ""},
       {"proxyHttps", ""},
