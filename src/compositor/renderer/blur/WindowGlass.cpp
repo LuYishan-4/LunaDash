@@ -251,10 +251,20 @@ public:
       }
     }
 
+    void followTree() {
+      wlr_scene_node_set_position(&glass->node, tree->node.x, tree->node.y);
+    }
+
+    // Moves the glass and shows its part of the backdrop. Every change to a
+    // part would update the scene, so a glass that moves is out of it
+    // meanwhile: moving it then updates the scene once, for all of them.
     void setSharedBuffer(wlr_buffer *buffer, std::uint64_t revision,
                          const Rect &box, int x, int y) {
       const bool replaced = sharedRevision != revision;
       sharedRevision = revision;
+      const bool moved =
+          glass->node.x != tree->node.x || glass->node.y != tree->node.y;
+      const bool enabled = glass->node.enabled;
       const double scaleX = double(buffer->width) / box.width;
       const double scaleY = double(buffer->height) / box.height;
       for (std::size_t i = 0; i < parts.size() && i < bands.size(); ++i) {
@@ -265,20 +275,26 @@ public:
         const int right = std::min(x + band.x + band.width, box.x + box.width);
         const int bottom = std::min(y + band.y + band.height, box.y + box.height);
         const bool visible = right > left && bottom > top;
+        // While it is still in the scene, so that its place is drawn again.
+        if (part->node.enabled && !visible)
+          wlr_scene_node_set_enabled(&part->node, false);
+        if (moved)
+          glass->node.enabled = false;
         // Parts off the output get the new backdrop too: they show it as soon
         // as they come back on screen.
         if (replaced)
           wlr_scene_buffer_set_buffer(part, buffer);
-        if (part->node.enabled != visible)
-          wlr_scene_node_set_enabled(&part->node, visible);
-        if (!visible)
-          continue;
-        wlr_scene_node_set_position(&part->node, left - x, top - y);
-        wlr_scene_buffer_set_dest_size(part, right - left, bottom - top);
-        const wlr_fbox crop{(left - box.x) * scaleX, (top - box.y) * scaleY,
-                            (right - left) * scaleX, (bottom - top) * scaleY};
-        wlr_scene_buffer_set_source_box(part, &crop);
+        if (visible) {
+          wlr_scene_node_set_enabled(&part->node, true);
+          wlr_scene_node_set_position(&part->node, left - x, top - y);
+          wlr_scene_buffer_set_dest_size(part, right - left, bottom - top);
+          const wlr_fbox crop{(left - box.x) * scaleX, (top - box.y) * scaleY,
+                              (right - left) * scaleX, (bottom - top) * scaleY};
+          wlr_scene_buffer_set_source_box(part, &crop);
+        }
+        glass->node.enabled = enabled;
       }
+      followTree();
     }
   };
 
@@ -749,8 +765,9 @@ void WindowGlass::update(const std::vector<Surface> &surfaces,
     }
     if (entry->glass->node.x != tree->node.x ||
         entry->glass->node.y != tree->node.y) {
-      wlr_scene_node_set_position(&entry->glass->node, tree->node.x,
-                                  tree->node.y);
+      // A shared glass moves with its crop, in setSharedBuffer().
+      if (!surface.shared)
+        entry->followTree();
       sceneChanged = true;
     }
     const Rect nextArea{x, y, surface.size.width, surface.size.height};
@@ -815,6 +832,8 @@ void WindowGlass::update(const std::vector<Surface> &surfaces,
     if (available)
       entry->setSharedBuffer(backdrop->buffer, backdrop->revision,
                              backdrop->box, entry->area.x, entry->area.y);
+    else
+      entry->followTree();
     if (entry->glass->node.enabled != available)
       wlr_scene_node_set_enabled(&entry->glass->node, available);
     d->ready = d->ready || available;
