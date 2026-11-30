@@ -22,6 +22,7 @@ public:
   bool setMaximized(LayoutWindowId window, bool maximized) override;
   bool moveToWorkspace(LayoutWindowId window,
                        LayoutWorkspaceId workspace) override;
+  void removeWorkspace(LayoutWorkspaceId workspace) override;
   bool focus(LayoutWindowId window) override;
   bool performAction(const std::string &action,
                      const Json &payload) override;

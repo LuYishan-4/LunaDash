@@ -1,7 +1,9 @@
 #include "compositor/layout/FreeformLayout.hpp"
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace LunaDash {
@@ -218,6 +220,25 @@ bool FreeformLayout::moveToWorkspace(LayoutWindowId window,
     focusRight(previous);
   }
   return focus(window);
+}
+void FreeformLayout::removeWorkspace(LayoutWorkspaceId removed) {
+  std::erase_if(d->entries, [removed](const auto &entry) {
+    return entry.second.workspace == removed;
+  });
+  std::erase_if(d->order,
+                [this](LayoutWindowId id) { return !d->entries.contains(id); });
+  for (auto &[id, entry] : d->entries)
+    if (entry.workspace > removed)
+      --entry.workspace;
+  const auto renumber = [removed](auto &byWorkspace) {
+    std::remove_reference_t<decltype(byWorkspace)> kept;
+    for (auto &[id, value] : byWorkspace)
+      if (id != removed)
+        kept.emplace(id > removed ? id - 1 : id, value);
+    byWorkspace = std::move(kept);
+  };
+  renumber(d->focused);
+  renumber(d->areas);
 }
 bool FreeformLayout::focus(LayoutWindowId window) {
   if (!d->entries.contains(window) || d->entries[window].minimized)

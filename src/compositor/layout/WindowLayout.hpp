@@ -48,6 +48,8 @@ public:
   virtual bool setMaximized(LayoutWindowId window, bool maximized) = 0;
   virtual bool moveToWorkspace(LayoutWindowId window,
                                LayoutWorkspaceId workspace) = 0;
+  // An empty workspace is gone: those after it move down one, as they are.
+  virtual void removeWorkspace(LayoutWorkspaceId workspace) = 0;
   virtual bool focus(LayoutWindowId window) = 0;
 
   // Strategy-specific interaction is dispatched by action ID. The generic

@@ -279,6 +279,14 @@ bool ScrollingLayout::moveToWorkspace(LayoutWindowId window,
   return true;
 }
 
+void ScrollingLayout::removeWorkspace(LayoutWorkspaceId removed) {
+  decltype(d->workspaces) kept;
+  for (auto &[id, workspace] : d->workspaces)
+    if (id != removed)
+      kept.emplace(id > removed ? id - 1 : id, std::move(workspace));
+  d->workspaces = std::move(kept);
+}
+
 bool ScrollingLayout::focus(LayoutWindowId window) {
   auto [workspaceId, workspace] = d->locate(window);
   (void)workspaceId;

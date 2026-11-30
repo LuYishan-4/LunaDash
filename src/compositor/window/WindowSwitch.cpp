@@ -93,6 +93,7 @@ void WaylandCompositor::compactWorkspaces() {
     if (occupied[static_cast<std::size_t>(workspace)] || workspace == workspace_)
       continue;
     --span;
+    windowLayout_->removeWorkspace(workspace);
     for (const auto &client : clients_)
       if (client->state.workspace > workspace)
         --client->state.workspace;
