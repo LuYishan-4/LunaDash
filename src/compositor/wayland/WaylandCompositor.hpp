@@ -159,8 +159,8 @@ private:
     // Each tile on its way to its place, with the workspaces one above the
     // other.
     std::unordered_map<int, SceneAnimation::Motion> tileMotion;
-    // From the start of a drag until its tiles settle, every tile moves on
-    // tileMotion.
+    // From the start of a drag, or a window closing, until the tiles settle,
+    // every tile moves on tileMotion.
     bool rearranging = false;
     // The drag ended as the overview closes: its tiles still move from where
     // they were.
@@ -352,6 +352,8 @@ private:
   void focusNext(int direction);
   void synchronizeWindowFocus();
   void updateClientMetadata(ClientWindow *client);
+  // The window shrinks and fades out, in the overview as its preview.
+  void animateClose(const ClientWindow &client);
   void removeClient(ClientWindow *client);
   ClientWindow *clientById(int id) const;
 

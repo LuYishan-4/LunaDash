@@ -322,10 +322,7 @@ void WaylandCompositor::Impl::ToplevelState::onMap() {
 void WaylandCompositor::Impl::ToplevelState::onUnmap() {
   StallTrace::Section trace("window unmap");
   auto *desktop = impl->q;
-  if (desktop->windowAnimations_ && client->scene.tree) {
-    desktop->windowAnimations_->close(client->scene.tree, impl->animationLayer);
-    desktop->windowAnimations_->cancel(client->scene.tree);
-  }
+  desktop->animateClose(*client);
   if (impl->seat->keyboard_state.focused_surface ==
       client->surface.xdg->surface)
     wlr_seat_keyboard_notify_clear_focus(impl->seat);

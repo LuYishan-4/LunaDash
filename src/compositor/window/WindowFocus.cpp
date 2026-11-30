@@ -235,6 +235,21 @@ void WaylandCompositor::synchronizeWindowFocus() {
   focusNext(1);
 }
 
+void WaylandCompositor::animateClose(const ClientWindow &client) {
+  if (!windowAnimations_ || !client.scene.tree)
+    return;
+  if (overview_.tree) {
+    // Its preview is what shows, and the others spring into its place.
+    if (const auto preview = overview_.previewTrees.find(client.id);
+        preview != overview_.previewTrees.end())
+      windowAnimations_->close(preview->second, overview_.tree);
+    overview_.rearranging = true;
+  } else {
+    windowAnimations_->close(client.scene.tree, d->animationLayer);
+  }
+  windowAnimations_->cancel(client.scene.tree);
+}
+
 void WaylandCompositor::removeClient(ClientWindow *client) {
   if (!client)
     return;

@@ -174,12 +174,8 @@ void WaylandCompositor::Impl::XWaylandState::onUnmap() {
     impl->foreignToplevels->remove(client->id);
   // Closing X11 windows shrink and fade out like Wayland ones (menus and
   // tooltips just vanish).
-  if (desktop->windowAnimations_ && client->scene.tree &&
-      client->state.mapped && !client->utility &&
-      client->scene.tree->node.enabled) {
-    desktop->windowAnimations_->close(client->scene.tree, impl->animationLayer);
-    desktop->windowAnimations_->cancel(client->scene.tree);
-  }
+  if (client->state.mapped && !client->utility)
+    desktop->animateClose(*client);
   if (impl->seat->keyboard_state.focused_surface == clientSurface(*client))
     wlr_seat_keyboard_notify_clear_focus(impl->seat);
   client->state.mapped = false;
