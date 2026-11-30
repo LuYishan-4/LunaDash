@@ -52,8 +52,7 @@ public:
   bool start();
 
   ProcessRunner *spawn(
-      const std::vector<std::string> &arguments, const std::string &program = {},
-      bool required = true,
+      const std::vector<std::string> &arguments, const std::string &program,
       std::function<void(const ProcessResult &)> completion = {});
   bool saveScreenshot(const std::string &path);
   void saveState(const std::string &path);
@@ -91,6 +90,14 @@ private:
     bool processFailure = false;
     bool shellRestartScheduled = false;
     int shellRestartFailures = 0;
+  };
+
+  struct StandbyShell {
+    ProcessRunner *process = nullptr;
+    int input = -1;
+    // Set once it took over: from then on it is the session's shell.
+    std::shared_ptr<bool> started;
+    ProcessEnvironment environment;
   };
 
   // Requests the shell picks up from state(): each serial changes once per request.
@@ -210,6 +217,7 @@ private:
 
   CaptureState capture_;
   LifecycleState lifecycle_;
+  StandbyShell standbyShell_;
   // The shell reported its launcher open (launcher-visible), for toggling it.
   bool launcherVisible_ = false;
   ActivationEnvironmentState activationEnvironment_;
@@ -223,13 +231,35 @@ private:
   void startXWayland();
 
   // Session lifetime (compositor/session/SessionStartup.cpp).
-  void startSessionClients(bool startShell);
+  void startSession();
+  // Autostart and startupApps.
+  void startSessionApplications();
   void requestShutdown();
-  void scheduleShellRestart();
-  void
-  publishSessionActivationEnvironment(const std::function<void()> &ready = {});
+  // Tells D-Bus and systemd about the session, then starts it; its
+  // applications wait for the portals to restart.
+  void publishSessionActivationEnvironment();
   bool launchExternalCommand(std::vector<std::string> command, std::string *error,
                              bool x11Helper = false);
+  ProcessRunner *launch(const std::string &program,
+                        const std::vector<std::string> &arguments,
+                        const ProcessEnvironment &environment,
+                        std::function<void(const ProcessResult &)> completion,
+                        int input = -1);
+
+  // The LunaDash shell (compositor/session/SessionShell.cpp).
+  bool sessionShellCommand(std::string *program,
+                           std::vector<std::string> *arguments,
+                           ProcessEnvironment *environment);
+  // Starts SlintLu before its display is there: it compiles the shell and
+  // opens the GPU, then waits for startShell().
+  void prepareShell();
+  // Hands over to the prepared shell, or starts one.
+  void startShell();
+  bool startStandbyShell(const ProcessEnvironment &environment);
+  void dropStandbyShell();
+  void sessionShellStarted(ProcessRunner *process);
+  // Starts the shell again, after longer each time it fails.
+  void sessionShellExited();
 
   // Shell requests (compositor/session/ShellRequests.cpp).
   void setLauncherVisible(bool visible, bool publish = true);

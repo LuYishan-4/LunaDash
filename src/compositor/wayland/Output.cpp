@@ -238,7 +238,8 @@ void WaylandCompositor::Impl::arrangeLayers() {
                                                    layerRectangle(layer));
     }
   }
-  usableArea = Rect(usable.x, usable.y, usable.width, usable.height);
+  usableArea = shellHold ? shellHold->area()
+                         : Rect(usable.x, usable.y, usable.width, usable.height);
 }
 
 void WaylandCompositor::Impl::loadOutputSizePreferences() {
@@ -358,6 +359,7 @@ void WaylandCompositor::Impl::OutputState::onFrame() {
 #endif
   impl->q->advanceOverview(nowNs + refreshPeriodNs());
   impl->advanceSplash(nowNs + refreshPeriodNs());
+  impl->advanceShellHold(nowNs + refreshPeriodNs());
 #if LUDASH_ENABLE_FRAME_STAGE_TIMING
   stage(1);
 #endif

@@ -113,15 +113,16 @@ bool ProcessRunner::runDetailed(const std::string &program,
                                 const std::vector<std::string> &arguments,
                                 DetailedCompletion completion,
                                 int timeoutMilliseconds,
-                                const ProcessEnvironment &environment) {
+                                const ProcessEnvironment &environment,
+                                int input) {
   return runWithEnvironment(program, arguments, std::move(completion),
-                            timeoutMilliseconds, &environment);
+                            timeoutMilliseconds, &environment, input);
 }
 
 bool ProcessRunner::runWithEnvironment(
     const std::string &program, const std::vector<std::string> &arguments,
     DetailedCompletion completion, int timeoutMilliseconds,
-    const ProcessEnvironment *environmentOverride) {
+    const ProcessEnvironment *environmentOverride, int input) {
   if (busy_ || !eventLoop_ || program.empty() || containsNullByte(program) ||
       !completion ||
       std::any_of(arguments.begin(), arguments.end(), containsNullByte))
@@ -186,6 +187,9 @@ bool ProcessRunner::runWithEnvironment(
   posix_spawn_file_actions_t actions;
   int spawnError = ::posix_spawn_file_actions_init(&actions);
   const bool actionsInitialized = spawnError == 0;
+  if (spawnError == 0 && input >= 0)
+    spawnError =
+        ::posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO);
   if (spawnError == 0 && !forwardOutput_)
     spawnError =
         ::posix_spawn_file_actions_adddup2(&actions, pipeFds[1], STDOUT_FILENO);

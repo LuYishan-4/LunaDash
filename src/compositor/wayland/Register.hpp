@@ -11,6 +11,7 @@
 #include "compositor/renderer/clip/WindowCorners.hpp"
 #include "compositor/renderer/color/NightColor.h"
 #include "compositor/session/SessionSplash.hpp"
+#include "compositor/session/ShellHold.hpp"
 #include "compositor/window/animation/SceneAnimation.hpp"
 #include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "core/templates/LunaClint.hpp"
@@ -250,6 +251,8 @@ public:
     wlr_scene_layer_surface_v1 *const sceneLayer;
     bool mapped = false;
     bool configured = false;
+    // Its last picture stays: nothing to animate as it goes.
+    bool held = false;
     Slot map;
     Slot unmap;
     Slot commit;
@@ -387,6 +390,10 @@ public:
   // The session splash, above everything while the shell starts.
   wlr_scene_tree *splashLayer = nullptr;
   std::unique_ptr<SessionSplash> splash;
+  std::shared_ptr<ShellHold> shellHold;
+  // The session shell's process and its connection, once it has one.
+  pid_t shellProcess = -1;
+  wl_client *shellClient = nullptr;
   wlr_scene_rect *background = nullptr;
   static constexpr float backgroundColor[4] = {0.043f, 0.067f, 0.078f, 1.0f};
   wlr_output *primaryOutput = nullptr;
@@ -572,6 +579,11 @@ public:
   // The desktop is up (or will not come): the splash fades out.
   void finishSplash();
   void advanceSplash(std::uint64_t nowNs);
+  // Keeps the shell's picture if it goes away (SessionShell.cpp).
+  void watchShellClient(wlr_layer_surface_v1 *surface);
+  void holdShell();
+  void finishShellHold(int delayMs);
+  void advanceShellHold(std::uint64_t nowNs);
   void updateWindowCorners();
   void updateNightLight();
 

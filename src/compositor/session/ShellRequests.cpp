@@ -21,7 +21,7 @@ void WaylandCompositor::sendShellRequest(std::string_view action,
     return;
   }
   spawn({"msg", "call", "Shell.request", std::string(action), std::string(argument)},
-        slintlu, false);
+        slintlu);
 }
 
 void WaylandCompositor::setLauncherVisible(bool visible, bool publish) {

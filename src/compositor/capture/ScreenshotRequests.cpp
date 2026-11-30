@@ -85,7 +85,7 @@ void WaylandCompositor::onScreenCaptureFinished(const std::string &path,
     if (helper.empty()) {
       logWarning("Screenshot saved, but clipboard helper is unavailable.");
     } else {
-      spawn({"publish-file", "image/png", path}, helper, false,
+      spawn({"publish-file", "image/png", path}, helper,
             [](const ProcessResult &result) {
               if (!result.success)
                 logWarning("Screenshot saved, but publishing it to the "

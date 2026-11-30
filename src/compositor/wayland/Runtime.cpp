@@ -175,6 +175,7 @@ bool WaylandCompositor::Impl::startRuntime() {
 }
 
 void WaylandCompositor::Impl::destroyRuntime() {
+  shellHold.reset();
   if (scene) {
     wlr_scene_node_destroy(&scene->tree.node);
     scene = nullptr;

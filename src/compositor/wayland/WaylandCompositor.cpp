@@ -14,7 +14,6 @@
 #include "compositor/session/SessionServices.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/session/ShellLocation.hpp"
-#include "compositor/session/ShellRendering.hpp"
 #include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "compositor/wallpaper/WallpaperSettings.hpp"
@@ -33,7 +32,6 @@
 #include "core/json/JsonAccess.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
-#include "core/text/Url.hpp"
 
 #include <glib.h>
 
@@ -64,6 +62,24 @@ bool WaylandCompositor::start() {
       std::filesystem::read_symlink("/proc/self/exe", executablePathError);
   logInfo("LunaDash version: %s (%s) executable: %s", BuildConfig::version,
           BuildConfig::commit, executablePath.string().c_str());
+
+  controlPath_ = environmentValue("LUNADASH_CONTROL");
+  if (controlPath_.empty())
+    controlPath_ =
+        std::string(g_get_user_runtime_dir()) + "/" + options_.socket + "-control";
+  ensureLegacyDesktopSettingsImported();
+  clientEnvironment_ = createClientEnvironment(
+      options_.socket, controlPath_, executableDirectory(),
+      loadDesktopPreferences());
+  // The shell is compiled while the outputs and the portals come up.
+  if (!options_.noShell) {
+    session_ = loadSessionConfig();
+    if (!session_.error.empty())
+      logWarning("Ignoring %s: %s", session_.source.c_str(),
+                 session_.error.c_str());
+    if (session_.shell == SessionConfig::Shell::LunaDash)
+      prepareShell();
+  }
 
   if (!d->initialize())
     return false;
@@ -108,16 +124,11 @@ bool WaylandCompositor::start() {
     return false;
   watchEvents();
 
-  ensureLegacyDesktopSettingsImported();
-  clientEnvironment_ = createClientEnvironment(
-      options_.socket, controlPath_, executableDirectory(),
-      loadDesktopPreferences());
   publishClientEnvironment(clientEnvironment_);
 
   startXWayland();
 
-  publishSessionActivationEnvironment(
-      [this] { startSessionClients(!options_.noShell); });
+  publishSessionActivationEnvironment();
 
   logInfo("LunaDash compositor backend: wlroots socket: %s input: "
           "libinput/xkbcommon",
@@ -156,10 +167,6 @@ void WaylandCompositor::createDesktopServices() {
 }
 
 bool WaylandCompositor::startControlServer() {
-  controlPath_ = environmentValue("LUNADASH_CONTROL");
-  if (controlPath_.empty())
-    controlPath_ =
-        std::string(g_get_user_runtime_dir()) + "/" + options_.socket + "-control";
   windowSwitcher_->setChannelPath(controlPath_ + "-interaction.json");
   try {
     controlServer_ = std::make_unique<ControlServer>(
@@ -209,6 +216,7 @@ WaylandCompositor::~WaylandCompositor() {
   videoWallpaper_->stop();
   sessionServices_.reset();
   screenCapture_.reset();
+  dropStandbyShell();
   if (windowAnimations_)
     windowAnimations_->clear();
   if (xwayland_) {
@@ -236,82 +244,29 @@ WaylandCompositor::~WaylandCompositor() {
 }
 
 ProcessRunner *WaylandCompositor::spawn(
-    const std::vector<std::string> &arguments, const std::string &program, bool required,
+    const std::vector<std::string> &arguments, const std::string &program,
     std::function<void(const ProcessResult &)> completion) {
   auto environment = clientEnvironment_;
   applyXWaylandEnvironment(environment, xwayland_.get());
+  return launch(program, arguments, environment, std::move(completion));
+}
 
-  const bool sessionShell =
-      program.empty() &&
-      std::find(arguments.cbegin(), arguments.cend(), "--session") !=
-          arguments.cend();
-  std::vector<std::string> nativeArguments;
-  std::string executable = program;
-  if (sessionShell) {
-    const auto shell = locateSessionShell();
-    if (shell.empty()) {
-      if (required)
-        lifecycle_.processFailure = true;
-      logWarning("The LunaDash shell (shell.slint) was not found in any search location.");
-      return nullptr;
-    }
-    logInfo("LunaDash shell: %s", shell.c_str());
-    const auto wallpaperPath = wallpaperImagePath();
-    environment["LUNADASH_WALLPAPER"] =
-        wallpaperPath.empty() ? std::string{} : localFileUri(wallpaperPath);
-    const std::string slintlu = findSlintLu();
-    if (slintlu.empty()) {
-      if (required)
-        lifecycle_.processFailure = true;
-      logWarning("SlintLu is unavailable; install it to run the LunaDash shell.");
-      return nullptr;
-    }
-    ShellRenderingEnvironment shellRenderingEnvironment;
-    for (const auto *key : {"LUDASH_SHELL_RENDERER", "SLINTLU_RENDERER"}) {
-      const auto value = environment.find(key);
-      if (value != environment.end())
-        shellRenderingEnvironment.emplace(key, value->second);
-    }
-    if (!configureSlintLuRendering(shellRenderingEnvironment)) {
-      logWarning(
-          "LUDASH_SHELL_RENDERER must be auto, opengl, vulkan, or software.");
-      lifecycle_.processFailure = true;
-      return nullptr;
-    }
-    for (const auto &[key, value] : shellRenderingEnvironment)
-      environment[key] = value;
-    executable = slintlu;
-    nativeArguments = {"--config", shell};
-  } else {
-    nativeArguments = arguments;
-  }
-
-  if (executable.empty()) {
-    if (required)
-      lifecycle_.processFailure = true;
-    return nullptr;
-  }
-
+ProcessRunner *WaylandCompositor::launch(
+    const std::string &program, const std::vector<std::string> &arguments,
+    const ProcessEnvironment &environment,
+    std::function<void(const ProcessResult &)> completion, int input) {
   auto process = std::make_shared<ProcessRunner>(d->eventLoop, false, true);
   auto *raw = process.get();
   processes_.push_back(process);
   const std::weak_ptr<ProcessRunner> weakProcess = process;
   const bool started = process->runDetailed(
-      executable, nativeArguments,
-      [this, raw, weakProcess, required, sessionShell,
+      program, arguments,
+      [this, raw, weakProcess,
        completion = std::move(completion)](const ProcessResult &result) {
-        if (!lifecycle_.shuttingDown && !result.success) {
-          if (required)
-            lifecycle_.processFailure = true;
+        if (!lifecycle_.shuttingDown && !result.success)
           logWarning("LunaDash child process exited unsuccessfully.");
-        }
         if (completion)
           completion(result);
-        if (sessionShell && !lifecycle_.shuttingDown &&
-            !lifecycle_.testStopping && !lifecycle_.logoutPending) {
-          logWarning("LunaDash shell exited; scheduling restart.");
-          scheduleShellRestart();
-        }
         const auto weakOwner = weakProcess;
         if (d)
           d->scheduleCallback(0, [this, raw, weakOwner] {
@@ -324,19 +279,11 @@ ProcessRunner *WaylandCompositor::spawn(
               });
           });
       },
-      0, environment);
-  if (!started) {
-    std::erase(processes_, process);
-    if (required)
-      lifecycle_.processFailure = true;
-    return nullptr;
-  }
-  if (sessionShell)
-    d->scheduleCallback(SessionTuning::shellHealthyAfterMs, [this, weakProcess] {
-      if (const auto active = weakProcess.lock(); active && active->busy())
-        lifecycle_.shellRestartFailures = 0;
-    });
-  return raw;
+      0, environment, input);
+  if (started)
+    return raw;
+  std::erase(processes_, process);
+  return nullptr;
 }
 
 void WaylandCompositor::saveState(const std::string &path) {

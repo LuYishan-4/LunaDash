@@ -42,10 +42,12 @@ public:
                    const std::vector<std::string> &arguments,
                    DetailedCompletion completion,
                    int timeoutMilliseconds = 2500);
+  // `input` becomes the child's standard input; the caller still closes it.
   bool runDetailed(const std::string &program,
                    const std::vector<std::string> &arguments,
                    DetailedCompletion completion, int timeoutMilliseconds,
-                   const ProcessEnvironment &environment);
+                   const ProcessEnvironment &environment,
+                   int input = -1);
   bool busy() const noexcept;
   pid_t processId() const noexcept;
   // The program of the current or last run, for diagnostics.
@@ -65,7 +67,7 @@ private:
   bool runWithEnvironment(const std::string &program,
                           const std::vector<std::string> &arguments,
                           DetailedCompletion completion, int timeoutMilliseconds,
-                          const ProcessEnvironment *environment);
+                          const ProcessEnvironment *environment, int input = -1);
 
   wl_event_loop *eventLoop_ = nullptr;
   std::string program_;

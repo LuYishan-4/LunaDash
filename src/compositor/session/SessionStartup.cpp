@@ -20,13 +20,9 @@
 
 namespace LunaDash {
 
-void WaylandCompositor::startSessionClients(bool startShell) {
-  if (!startShell || lifecycle_.shuttingDown || lifecycle_.testStopping)
+void WaylandCompositor::startSession() {
+  if (options_.noShell || lifecycle_.shuttingDown || lifecycle_.testStopping)
     return;
-
-  session_ = loadSessionConfig();
-  if (!session_.error.empty())
-    logWarning("Ignoring %s: %s", session_.source.c_str(), session_.error.c_str());
 
   // Session helpers belong to a real desktop session (one that publishes its
   // activation environment), not to nested or test compositors.
@@ -39,13 +35,13 @@ void WaylandCompositor::startSessionClients(bool startShell) {
         continue;
       const std::string program = findExecutable(command.front());
       if (!program.empty())
-        spawn({command.begin() + 1, command.end()}, program, false);
+        spawn({command.begin() + 1, command.end()}, program);
     }
   std::string error;
   switch (session_.shell) {
   case SessionConfig::Shell::LunaDash:
     d->showSplash();
-    spawn({"--session"}, {}, false);
+    startShell();
     break;
   case SessionConfig::Shell::Custom:
     d->showSplash();
@@ -57,6 +53,13 @@ void WaylandCompositor::startSessionClients(bool startShell) {
     logInfo("LunaDash shell: none");
     break;
   }
+}
+
+void WaylandCompositor::startSessionApplications() {
+  if (options_.noShell || lifecycle_.shuttingDown || lifecycle_.testStopping)
+    return;
+
+  std::string error;
   for (const auto &command : session_.autostart)
     if (!launchExternalCommand(command, &error))
       logWarning("Autostart %s failed: %s", command.front().c_str(), error.c_str());
@@ -115,28 +118,6 @@ void WaylandCompositor::Impl::advanceSplash(std::uint64_t nowNs) {
       wlr_output_schedule_frame(state->output);
 }
 
-void WaylandCompositor::scheduleShellRestart() {
-  if (lifecycle_.shuttingDown || lifecycle_.testStopping ||
-      lifecycle_.logoutPending || lifecycle_.shellRestartScheduled)
-    return;
-
-  const int exponent = std::min(lifecycle_.shellRestartFailures,
-                                SessionTuning::shellRestartMaxExponent);
-  const int delayMs = std::min(SessionTuning::shellRestartMaxMs,
-                               SessionTuning::shellRestartBaseMs * (1 << exponent));
-  ++lifecycle_.shellRestartFailures;
-  lifecycle_.shellRestartScheduled = true;
-  logWarning("LunaDash shell restart scheduled in %d ms", delayMs);
-
-  d->scheduleCallback(delayMs, [this] {
-    lifecycle_.shellRestartScheduled = false;
-    if (lifecycle_.shuttingDown || lifecycle_.testStopping ||
-        lifecycle_.logoutPending)
-      return;
-    spawn({"--session"}, {}, false);
-  });
-}
-
 bool WaylandCompositor::launchExternalCommand(std::vector<std::string> command,
                                               std::string *error, bool x11Helper) {
   if (command.empty() || command.front().empty()) {
@@ -168,36 +149,31 @@ bool WaylandCompositor::launchExternalCommand(std::vector<std::string> command,
 
   const std::string executable = command.front();
   command.erase(command.begin());
-  spawn(command, executable, false);
+  spawn(command, executable);
   return true;
 }
 
-void WaylandCompositor::publishSessionActivationEnvironment(
-    const std::function<void()> &ready) {
-  if (environmentInt("LUNADASH_PUBLISH_ACTIVATION_ENV") != 1) {
-    if (ready)
-      ready();
+void WaylandCompositor::publishSessionActivationEnvironment() {
+  if (environmentInt("LUNADASH_PUBLISH_ACTIVATION_ENV") != 1 ||
+      !sessionServices_) {
+    startSession();
+    startSessionApplications();
     return;
   }
   auto environment = clientEnvironment_;
   applyXWaylandEnvironment(environment, xwayland_.get());
-  if (!sessionServices_) {
-    if (ready)
-      ready();
-    return;
-  }
   sessionServices_->publishActivationEnvironment(
-      environment,
-      [this, ready](bool ok, const std::string &error) {
+      environment, [this](bool ok, const std::string &error) {
         activationEnvironment_.published = ok;
         activationEnvironment_.error = error;
-        if (!ok) {
-          if (ready)
-            ready();
-          return;
-        }
-        sessionServices_->refreshScreencastPortalServices(
-            clientEnvironment_, ready);
+        // Applications may ask the portals at once; the shell hears from them
+        // when they are up.
+        startSession();
+        if (ok)
+          sessionServices_->refreshScreencastPortalServices(
+              clientEnvironment_, [this] { startSessionApplications(); });
+        else
+          startSessionApplications();
       });
 }
 

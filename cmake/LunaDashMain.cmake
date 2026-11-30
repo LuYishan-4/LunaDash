@@ -382,6 +382,8 @@ add_library(ludash-wayland
     src/compositor/window/animation/AnimationProfile.cpp
     src/compositor/wayland/WaylandCompositor.cpp
     src/compositor/session/SessionStartup.cpp
+    src/compositor/session/SessionShell.cpp
+    src/compositor/session/ShellHold.cpp
     src/compositor/session/SessionSplash.cpp
     src/compositor/session/SessionHelpers.cpp
     src/compositor/session/ShellLocation.cpp

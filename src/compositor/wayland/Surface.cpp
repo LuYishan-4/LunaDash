@@ -2,6 +2,7 @@
 #include "compositor/client/ClientSurface.hpp"
 #include "compositor/plugins/ExtensionHooks.hpp"
 #include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
+#include "compositor/session/SessionTuning.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/SurfaceText.hpp"
 #include "compositor/wayland/wlroots/WlrootsCompat.hpp"
@@ -497,8 +498,11 @@ WaylandCompositor::Impl::LayerState::LayerState(
 void WaylandCompositor::Impl::LayerState::onMap() {
   StallTrace::Section trace("layer map", surface && surface->namespace_ ? surface->namespace_ : "");
   mapped = true;
-  if (surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+  impl->watchShellClient(surface);
+  if (surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
     impl->finishSplash();
+    impl->finishShellHold(SessionTuning::shellHoldSettleMs);
+  }
   impl->arrangeLayers();
   impl->q->arrange();
   if (impl->animatesLayer(this)) {
@@ -513,7 +517,7 @@ void WaylandCompositor::Impl::LayerState::onMap() {
 
 void WaylandCompositor::Impl::LayerState::onUnmap() {
   StallTrace::Section trace("layer unmap");
-  if (impl->animatesLayer(this)) {
+  if (!held && impl->animatesLayer(this)) {
     // wlroots disables the layer's tree before this listener runs; the snapshot needs its
     // buffers, which stay attached until the surface commit completes.
     auto *tree = sceneLayer->tree;
