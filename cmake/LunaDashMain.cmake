@@ -49,6 +49,7 @@ pkg_check_modules(LUDASH_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(LUDASH_GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
 pkg_check_modules(LUDASH_XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+pkg_check_modules(LUDASH_LIBINPUT REQUIRED IMPORTED_TARGET libinput)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DATADIR wayland-protocols pkgdatadir)
 pkg_search_module(WLROOTS REQUIRED IMPORTED_TARGET
@@ -435,6 +436,7 @@ add_library(ludash-wayland
     src/compositor/window/WindowPointer.cpp
     src/compositor/window/WindowSwitch.cpp
     src/compositor/input/Keyboard.cpp
+    src/compositor/input/Pointer.cpp
     src/compositor/ipc/ControlServer.cpp
     ${LUDASH_WLR_LAYER_PROTOCOL_HEADER}
     ${LUDASH_XDG_SHELL_PROTOCOL_HEADER}
@@ -491,6 +493,7 @@ target_link_libraries(ludash-wayland
         ludash-log
         PkgConfig::WAYLAND_SERVER
         PkgConfig::WLROOTS
+        PkgConfig::LUDASH_LIBINPUT
         PkgConfig::LUDASH_XKBCOMMON)
 target_compile_options(ludash-wayland PRIVATE -Wall -Wextra -Wpedantic)
 

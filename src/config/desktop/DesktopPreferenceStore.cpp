@@ -237,6 +237,20 @@ bool validProxyText(const Json &value, bool url) {
          validHostPort(hostPort);
 }
 
+bool integerWithin(const Json &value, std::int64_t minimum,
+                   std::int64_t maximum) {
+  if (!value.is_number_integer())
+    return false;
+  if (value.is_number_unsigned()) {
+    const auto number = value.get<std::uint64_t>();
+    return maximum >= 0 &&
+           number >= static_cast<std::uint64_t>(std::max<std::int64_t>(0, minimum)) &&
+           number <= static_cast<std::uint64_t>(maximum);
+  }
+  const auto number = value.get<std::int64_t>();
+  return number >= minimum && number <= maximum;
+}
+
 bool validDesktopPreference(std::string_view key, const Json &value) {
   if (key == "themeMode")
     return value.is_string() &&
@@ -247,8 +261,19 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
            value.get_ref<const std::string &>().find('\n') == std::string::npos;
   if (key == "wallpaperColors" || key == "eyeCare" ||
       key == "syncApplicationThemes" || key == "dockEnabled" ||
-      key == "dockAutoHide")
+      key == "dockAutoHide" || key == Preference::mouseMotion.acceleration ||
+      key == Preference::mouseMotion.naturalScroll ||
+      key == Preference::touchpadMotion.acceleration ||
+      key == Preference::touchpadMotion.naturalScroll ||
+      key == Preference::touchpadTap ||
+      key == Preference::touchpadDisableWhileTyping)
     return value.is_boolean();
+  if (key == Preference::mouseMotion.speed ||
+      key == Preference::touchpadMotion.speed)
+    return integerWithin(value, -100, 100);
+  if (key == Preference::mouseScrollSpeed.name ||
+      key == Preference::touchpadScrollSpeed.name)
+    return integerWithin(value, 20, 300);
   if (key == "keyboardLayout")
     return value.is_string() &&
            (value == "us" || value == "gb" || value == "de" || value == "fr" ||
@@ -400,20 +425,6 @@ Json wallpaperSettingsFromStore(const Json &store) {
   return result;
 }
 
-bool integerWithin(const Json &value, std::int64_t minimum,
-                   std::int64_t maximum) {
-  if (!value.is_number_integer())
-    return false;
-  if (value.is_number_unsigned()) {
-    const auto number = value.get<std::uint64_t>();
-    return maximum >= 0 &&
-           number >= static_cast<std::uint64_t>(std::max<std::int64_t>(0, minimum)) &&
-           number <= static_cast<std::uint64_t>(maximum);
-  }
-  const auto number = value.get<std::int64_t>();
-  return number >= minimum && number <= maximum;
-}
-
 } // namespace
 
 std::uint64_t desktopPreferenceStoreGeneration() {
@@ -445,6 +456,8 @@ Json defaultDesktopPreferenceValues() {
       {Preference::keyboardLayout.name, std::string(Preference::keyboardLayout.fallback)},
       {Preference::cursorSize.name, Preference::cursorSize.fallback},
       {Preference::windowStyle.name, std::string(Preference::windowStyle.fallback)},
+      {Preference::mouseScrollSpeed.name, Preference::mouseScrollSpeed.fallback},
+      {Preference::touchpadScrollSpeed.name, Preference::touchpadScrollSpeed.fallback},
       {"fontFamily", "sans-serif"},
       {"clock24Hour", true},
       {"proxyEnabled", false},

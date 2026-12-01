@@ -762,13 +762,16 @@ bool WaylandCompositor::overviewPointerButton(std::uint32_t button, bool pressed
   return true;
 }
 
-bool WaylandCompositor::overviewAxis(double delta, bool horizontal) {
+bool WaylandCompositor::overviewAxis(double delta, bool horizontal,
+                                     bool finger) {
   if (!overview_.open || (!overview_.dragging && pointerOverShell()))
     return false;
   auto &scroll = horizontal ? overview_.scrollHorizontal : overview_.scroll;
   (horizontal ? overview_.scroll : overview_.scrollHorizontal) = 0.0;
-  scroll += delta;
-  if (std::abs(scroll) < WindowTuning::overviewScrollStep)
+  // Fingers lifted off the touchpad end their scrolling with a 0.
+  scroll = delta == 0.0 ? 0.0 : scroll + delta;
+  if (std::abs(scroll) < (finger ? WindowTuning::overviewFingerStep
+                                 : WindowTuning::overviewScrollStep))
     return true;
   const int step = scroll > 0 ? 1 : -1;
   scroll = 0.0;

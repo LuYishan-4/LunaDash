@@ -385,7 +385,7 @@ private:
   // A wheel step: vertical switches workspaces, horizontal (or Shift)
   // focuses the window beside the focused one. A window held down comes along
   // to the workspace, or past a column.
-  bool overviewAxis(double delta, bool horizontal);
+  bool overviewAxis(double delta, bool horizontal, bool finger);
   void rebuildOverviewPreviews();
   double overviewScale() const;
   // From one workspace to the next, before scaling.
@@ -427,7 +427,7 @@ private:
   bool runAction(std::string_view action, std::string *error = nullptr);
   // Keyboard (compositor/input/Input.cpp).
   void resendKeyboardModifiers();
-  void applyKeyboardConfiguration();
+  void applyInputConfiguration();
 
 };
 

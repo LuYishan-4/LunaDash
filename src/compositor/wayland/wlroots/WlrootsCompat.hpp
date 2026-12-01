@@ -51,6 +51,15 @@ inline bool verticalAxis(const wlr_pointer_axis_event *event) {
 #endif
 }
 
+// Fingers on a touchpad.
+inline bool fingerAxis(const wlr_pointer_axis_event *event) {
+#if WLR_VERSION_MINOR < 18
+  return event->source == WLR_AXIS_SOURCE_FINGER;
+#else
+  return event->source == WL_POINTER_AXIS_SOURCE_FINGER;
+#endif
+}
+
 inline wl_signal *newInputMethodSignal(wlr_input_method_manager_v2 *manager) {
 #if WLR_VERSION_MINOR < 20
   return &manager->events.input_method;

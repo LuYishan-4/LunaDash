@@ -2,6 +2,7 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/wayland/wlroots/WlrootsCompat.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
+#include <cmath>
 #include <linux/input-event-codes.h>
 
 namespace LunaDash {
@@ -203,8 +204,14 @@ void WaylandCompositor::Impl::PointerComponent::onAxis(
     return;
   if (impl->idleNotify)
     impl->idleNotify->activity();
+  const bool finger = WlrootsCompat::fingerAxis(event);
+  const double speed = finger ? impl->touchpadScroll : impl->mouseScroll;
+  auto scaled = *event;
+  scaled.delta *= speed;
+  scaled.delta_discrete =
+      static_cast<int32_t>(std::lround(event->delta_discrete * speed));
   if (impl->sessionLocked()) {
-    WlrootsCompat::notifyPointerAxis(impl->seat, event);
+    WlrootsCompat::notifyPointerAxis(impl->seat, &scaled);
     return;
   }
   // In the overview a horizontal wheel, or Shift with the vertical one, moves
@@ -212,8 +219,10 @@ void WaylandCompositor::Impl::PointerComponent::onAxis(
   auto *keyboard = impl->preferredKeyboard();
   const bool shift =
       keyboard && (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_SHIFT);
-  if (impl->q->overviewAxis(event->delta,
-                            !WlrootsCompat::verticalAxis(event) || shift))
+  // A wheel's notch is always one step there.
+  if (impl->q->overviewAxis(finger ? scaled.delta : event->delta,
+                            !WlrootsCompat::verticalAxis(event) || shift,
+                            finger))
     return;
   auto *switcher = impl->q->windowSwitcher_.get();
   if (switcher->active()) {
@@ -221,7 +230,7 @@ void WaylandCompositor::Impl::PointerComponent::onAxis(
       switcher->step(event->delta < 0 ? -1 : 1);
     return;
   }
-  WlrootsCompat::notifyPointerAxis(impl->seat, event);
+  WlrootsCompat::notifyPointerAxis(impl->seat, &scaled);
 }
 
 void WaylandCompositor::Impl::PointerComponent::onFrame() {

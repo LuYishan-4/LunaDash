@@ -71,6 +71,7 @@ void WaylandCompositor::Impl::releaseRuntime() {
   destroyStates(outputs);
   destroyStates(xwaylandSurfaces);
   destroyStates(layers);
+  destroyStates(pointers);
   destroyStates(keyboards);
   destroyStates(textInputs);
   destroyStates(inputPopups);

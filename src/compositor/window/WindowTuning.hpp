@@ -49,7 +49,9 @@ inline constexpr double overviewDragThreshold = 6.0;
 // faster the closer it is: up to this many logical pixels a second.
 inline constexpr double overviewDragEdge = 48.0;
 inline constexpr double overviewDragSpeed = 900.0;
-// Scroll distance (wheel units) per workspace step.
+// Scroll distance per workspace step: a wheel's notch, and for two fingers on
+// a touchpad, which report every bit they move.
 inline constexpr double overviewScrollStep = 15.0;
+inline constexpr double overviewFingerStep = 60.0;
 
 } // namespace LunaDash::WindowTuning

@@ -25,6 +25,22 @@ inline constexpr PreferenceKey<int> gap{"gap", 12};
 inline constexpr PreferenceKey<int> cursorSize{"cursorSize", 24};
 inline constexpr PreferenceKey<std::string_view> keyboardLayout{"keyboardLayout", "us"};
 inline constexpr PreferenceKey<std::string_view> windowStyle{"windowStyle", "tiling"};
+// Percent of the distance the device reports.
+inline constexpr PreferenceKey<int> mouseScrollSpeed{"mouseScrollSpeed", 100};
+inline constexpr PreferenceKey<int> touchpadScrollSpeed{"touchpadScrollSpeed", 100};
+
+// Unset until changed: each device has defaults of its own.
+struct PointerMotionKeys {
+  const char *speed;
+  const char *acceleration;
+  const char *naturalScroll;
+};
+inline constexpr PointerMotionKeys mouseMotion{
+    "mouseSpeed", "mouseAcceleration", "mouseNaturalScroll"};
+inline constexpr PointerMotionKeys touchpadMotion{
+    "touchpadSpeed", "touchpadAcceleration", "touchpadNaturalScroll"};
+inline constexpr const char *touchpadTap = "touchpadTap";
+inline constexpr const char *touchpadDisableWhileTyping = "touchpadDisableWhileTyping";
 } // namespace Preference
 
 template <typename T>

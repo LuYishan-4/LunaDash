@@ -278,6 +278,18 @@ public:
     Slot destroy;
   };
 
+  struct PointerState : LunaClint<PointerState> {
+    PointerState(Impl *owner, wlr_input_device *inputDevice);
+    PointerState(const PointerState &) = delete;
+    PointerState &operator=(const PointerState &) = delete;
+
+    void onDestroy();
+
+    Impl *const impl;
+    wlr_input_device *const device;
+    Slot destroy;
+  };
+
   struct KeyboardState : LunaClint<KeyboardState> {
     KeyboardState(Impl *owner, wlr_keyboard *wlrKeyboard, bool isVirtual,
                   wl_client *owningClient);
@@ -467,6 +479,7 @@ public:
   std::vector<XWaylandState *> xwaylandSurfaces;
   std::vector<LayerState *> layers;
   std::vector<XdgPopupState *> xdgPopups;
+  std::vector<PointerState *> pointers;
   std::vector<KeyboardState *> keyboards;
   // The physical keyboard that produced the latest key or modifier change.
   // Power buttons, mice and webcams also register as keyboards, so the first
@@ -478,7 +491,9 @@ public:
   std::vector<std::unique_ptr<ScheduledCallback>> scheduledCallbacks;
   InputMethodState *inputMethod = nullptr;
   TextInputState *activeTextInput = nullptr;
-  int pointerDevices = 0;
+  // What scrolling is multiplied by.
+  double mouseScroll = 1.0;
+  double touchpadScroll = 1.0;
   int pointerWindow = 0;
   int pointerTarget = 0;
   int pointerEdge = 0;
@@ -635,6 +650,8 @@ public:
   bool inputMethodVirtualKeyboard(const KeyboardState *state) const;
 
   void applyKeyboardConfig();
+
+  void applyPointerConfig();
 
   TextInputState *textState(wlr_text_input_v3 *text) const;
 

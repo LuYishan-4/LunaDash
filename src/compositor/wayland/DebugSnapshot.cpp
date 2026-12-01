@@ -136,7 +136,7 @@ Json WaylandCompositor::debugSnapshot() const {
       {"input",
        {
            {"keyboards", keyboards},
-           {"pointerDevices", d->pointerDevices},
+           {"pointerDevices", d->pointers.size()},
            {"keyboardFocus",
             describe(seat ? seat->keyboard_state.focused_surface : nullptr)},
            {"pointerFocus",

@@ -117,7 +117,7 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
       c.d->loadOutputSizePreferences();
       c.d->updateNightLight();
     }
-    c.applyKeyboardConfiguration();
+    c.applyInputConfiguration();
     c.arrange();
     return {};
   });
@@ -132,7 +132,7 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     // clients and gsettings-aware GTK applications follow the desktop switch
     // without waiting for the next shell status poll.
     synchronizeThemeWithPreferences();
-    c.applyKeyboardConfiguration();
+    c.applyInputConfiguration();
     if (jsonBool(changes, "wallpaperColors")) {
       const auto path = wallpaperImagePath();
       refreshWallpaperPalette(c.d->eventLoop, path, wallpaperIsVideo(path));

@@ -251,7 +251,7 @@ void WaylandCompositor::Impl::focusSurface(wlr_surface *surface) {
 
 void WaylandCompositor::Impl::updateSeatCapabilities() {
   uint32_t caps = 0;
-  if (pointerDevices > 0)
+  if (!pointers.empty())
     caps |= WL_SEAT_CAPABILITY_POINTER;
   if (!keyboards.empty())
     caps |= WL_SEAT_CAPABILITY_KEYBOARD;
@@ -584,9 +584,11 @@ void WaylandCompositor::Impl::KeyboardState::onDestroy() {
 }
 
 
-void WaylandCompositor::applyKeyboardConfiguration() {
-  if (d)
-    d->applyKeyboardConfig();
+void WaylandCompositor::applyInputConfiguration() {
+  if (!d)
+    return;
+  d->applyKeyboardConfig();
+  d->applyPointerConfig();
 }
 
 void WaylandCompositor::resendKeyboardModifiers() {
