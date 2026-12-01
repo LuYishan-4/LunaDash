@@ -179,6 +179,9 @@ void WaylandCompositor::Impl::PointerComponent::onButton(
     auto *surface = impl->surfaceAt(impl->cursor->x, impl->cursor->y, &sx, &sy);
     if (auto *client = impl->clientForSurface(surface))
       desktop->focus(client);
+    else if (auto *layer = impl->onDemandLayer(surface);
+             layer && !impl->shellOverlayHasKeyboard())
+      impl->focusSurface(layer->surface->surface);
   }
   if (pressed && seat->pointer_state.button_count == 0) {
     // The first button down starts the implicit grab on the focused surface.

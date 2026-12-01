@@ -586,6 +586,21 @@ void WaylandCompositor::Impl::LayerState::onDestroy() {
   owner->restoreLayerFocus();
 }
 
+WaylandCompositor::Impl::LayerState *
+WaylandCompositor::Impl::onDemandLayer(wlr_surface *surface) const {
+  if (!surface)
+    return nullptr;
+  const auto *root = wlr_surface_get_root_surface(surface);
+  const auto found =
+      std::find_if(layers.begin(), layers.end(), [root](const auto *layer) {
+        return layer->mapped && layer->surface &&
+               layer->surface->surface == root &&
+               layer->surface->current.keyboard_interactive ==
+                   ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND;
+      });
+  return found == layers.end() ? nullptr : *found;
+}
+
 bool WaylandCompositor::Impl::shellOverlayHasKeyboard() const {
   return std::any_of(layers.begin(), layers.end(), [](const LayerState *layer) {
     return layer->mapped && layer->surface &&
@@ -632,6 +647,8 @@ void WaylandCompositor::Impl::restoreLayerFocus() {
   }
   if (target)
     focusSurface(target->surface->surface);
+  else if (seat && onDemandLayer(seat->keyboard_state.focused_surface))
+    return;
   else if (q->focused_ && q->focused_->state.mapped &&
            !q->focused_->state.minimized && clientSurface(*q->focused_))
     focusSurface(clientSurface(*q->focused_));

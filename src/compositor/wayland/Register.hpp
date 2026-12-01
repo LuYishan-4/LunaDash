@@ -603,6 +603,9 @@ public:
 
   void arrangeLayers();
   void restoreLayerFocus();
+  // The on-demand layer `surface` is part of: it takes the keyboard when
+  // pressed and keeps it until something else does, or until it is gone.
+  LayerState *onDemandLayer(wlr_surface *surface) const;
   // A shell overlay (a layer surface taking the keyboard) is up.
   bool shellOverlayHasKeyboard() const;
   // A window mapping now: it is a dialog for the shell's overlay when one is up.
