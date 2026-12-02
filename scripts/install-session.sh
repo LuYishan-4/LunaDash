@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build/install LunaDash and optionally configure SDDM login.
+# Build/install LunaDash and optionally set up greetd with tuigreet as the login screen.
 set -euo pipefail
 
 project_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-enable_sddm=false
+enable_greetd=false
 autologin=""
 dry_run=false
 skip_deps=false
@@ -33,7 +33,7 @@ usage() {
     cat <<'EOF'
 Usage: ./scripts/install-session.sh [--guided|--skip-guide] [--apps GROUPS]
        [--author-config] [--shell lunadash|custom|none]
-       [--shell-command CMD] [--enable-sddm] [--autologin USER]
+       [--shell-command CMD] [--enable-greetd] [--autologin USER]
        [--skip-deps] [--non-interactive] [--dry-run]
 
 Supported installation paths:
@@ -63,14 +63,16 @@ Options:
                   SlintLu; the Arch package always contains them.
   --shell-command CMD
                   The custom shell's command line, for example 'waybar'.
-  --enable-sddm   Install/enable SDDM on systemd systems; never restart a desktop.
+  --enable-greetd Install/enable greetd with tuigreet as the login screen on systemd
+                  systems; never restart a desktop. A greeter greetd already starts,
+                  other than its default agreety, is kept.
   --autologin USER
-                  Opt into passwordless SDDM login for this user on boot.
-                  Requires --enable-sddm. Existing auto-login config is preserved.
+                  Opt into passwordless login into LunaDash for this user on boot.
+                  Requires --enable-greetd. Existing auto-login config is preserved.
   --skip-deps     Do not invoke scripts/install-dependencies.sh.
   --non-interactive
                   Accept package confirmation prompts and never read terminal input.
-                  Requires --skip-deps; cannot configure SDDM/autologin.
+                  Requires --skip-deps; cannot configure the login screen.
                   Administrator authorization is still required.
   --dry-run       Print commands without building or modifying the system.
 
@@ -82,7 +84,7 @@ EOF
 
 while (($#)); do
     case "$1" in
-        --enable-sddm) enable_sddm=true ;;
+        --enable-greetd) enable_greetd=true ;;
         --autologin)
             (($# >= 2)) && [[ -n $2 ]] || { usage >&2; exit 2; }
             autologin=$2
@@ -116,7 +118,7 @@ while (($#)); do
     shift
 done
 
-if $non_interactive && { ! $skip_deps || $enable_sddm || [[ -n $autologin ]]; }; then
+if $non_interactive && { ! $skip_deps || $enable_greetd || [[ -n $autologin ]]; }; then
     echo 'Non-interactive updates require --skip-deps and cannot configure the display manager.' >&2
     exit 2
 fi
@@ -175,8 +177,8 @@ setup_choose
 setup_validate
 
 if [[ -n $autologin ]]; then
-    if ! $enable_sddm; then
-        echo '--autologin requires --enable-sddm.' >&2
+    if ! $enable_greetd; then
+        echo '--autologin requires --enable-greetd.' >&2
         exit 2
     fi
     if [[ ! $autologin =~ ^[a-z_][a-z0-9_-]*[$]?$ ]] ||
@@ -184,20 +186,16 @@ if [[ -n $autologin ]]; then
         echo 'Auto-login requires an existing, non-root local account name.' >&2
         exit 2
     fi
-    if [[ -e /etc/sddm.conf.d/90-ludash-autologin.conf || -L /etc/sddm.conf.d/90-ludash-autologin.conf ]]; then
-        echo 'Auto-login configuration already exists. Review it manually before reinstalling with this option.' >&2
-        exit 1
-    fi
 fi
 
-if $enable_sddm; then
+if $enable_greetd; then
     command -v systemctl >/dev/null 2>&1 || {
-        echo '--enable-sddm currently supports systemd systems only. Install/enable your display manager manually on OpenRC/runit systems.' >&2
+        echo '--enable-greetd currently supports systemd systems only. Install/enable your display manager manually on OpenRC/runit systems.' >&2
         exit 1
     }
     manager=$(readlink -f /etc/systemd/system/display-manager.service || true)
-    if [[ -n $manager && -e $manager && ${manager##*/} != sddm.service ]]; then
-        echo 'Another display manager is enabled. Install LunaDash without --enable-sddm and select it there.' >&2
+    if [[ -n $manager && -e $manager && ${manager##*/} != greetd.service ]]; then
+        echo 'Another display manager is enabled. Install LunaDash without --enable-greetd and select it there.' >&2
         exit 1
     fi
 fi
@@ -296,7 +294,7 @@ else
         command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required. Run bash scripts/install-dependencies.sh first." >&2; exit 1; }
     done
     command -v cargo >/dev/null 2>&1 || { echo 'cargo is required to build Slint and SlintLu. Run bash scripts/install-dependencies.sh first.' >&2; exit 1; }
-    shell_override=${LUDASH_SHELL_SOURCE_DIR:-${LUDASH_QML_SOURCE_DIR:-}}
+    shell_override=${LUDASH_SHELL_SOURCE_DIR:-}
     install_shell=ON
     [[ ${shell_choice:-lunadash} == lunadash ]] || install_shell=OFF
     if [[ $install_shell == OFF ]]; then
@@ -355,40 +353,61 @@ share/wayland-sessions, share/dbus-1/services, share/xdg-desktop-portal, lib/sys
 EOF
 fi
 
-install_sddm() {
+install_greetd() {
     case "$package_manager" in
-        pacman) run "${elevate[@]}" pacman -S --needed sddm ;;
-        apt) run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y sddm ;;
-        dnf) run "${elevate[@]}" dnf install -y sddm ;;
-        zypper) run "${elevate[@]}" zypper --non-interactive install sddm ;;
-        apk) run "${elevate[@]}" apk add sddm ;;
-        xbps) run "${elevate[@]}" xbps-install -Sy sddm ;;
-        emerge) run "${elevate[@]}" emerge --noreplace x11-misc/sddm ;;
+        pacman) run "${elevate[@]}" pacman -S --needed greetd greetd-tuigreet ;;
+        apt) run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y greetd tuigreet ;;
+        dnf) run "${elevate[@]}" dnf install -y greetd tuigreet ;;
+        zypper) run "${elevate[@]}" zypper --non-interactive install greetd tuigreet ;;
+        apk) run "${elevate[@]}" apk add greetd greetd-tuigreet ;;
+        xbps) run "${elevate[@]}" xbps-install -Sy greetd tuigreet ;;
+        emerge) run "${elevate[@]}" emerge --noreplace gui-libs/greetd gui-apps/tuigreet ;;
         *)
-            command -v sddm >/dev/null 2>&1 || {
-                echo 'Install SDDM with your distribution package manager, then rerun --enable-sddm.' >&2
+            command -v greetd >/dev/null 2>&1 && command -v tuigreet >/dev/null 2>&1 || {
+                echo 'Install greetd and tuigreet with your distribution package manager, then rerun --enable-greetd.' >&2
                 exit 1
             }
             ;;
     esac
 }
 
-if $enable_sddm; then
-    install_sddm
-    run "${elevate[@]}" systemctl enable sddm.service
-    run "${elevate[@]}" systemctl set-default graphical.target
-fi
-
-if [[ -n $autologin ]]; then
+# tuigreet lists LunaDash with the other Wayland sessions; --autologin starts it once at boot.
+configure_greetd() {
+    local config=/etc/greetd/config.toml status=0
+    local -a helper=(python3 "$project_dir/scripts/greetd-config.py" "$config")
+    [[ -z $autologin ]] || helper+=(--autologin "$autologin")
+    $dry_run && helper+=(--dry-run)
+    greetd_config=$(mktemp)
+    trap 'rm -f -- "$greetd_config"; cleanup_auth_agent' EXIT
+    "${helper[@]}" > "$greetd_config" || status=$?
+    case $status in
+        0) ;;
+        3)
+            [[ -z $autologin ]] || { echo "greetd starts a greeter of its own in $config: set up auto-login there." >&2; exit 1; }
+            echo "Keeping the greeter set in $config; choose LunaDash (Wayland) there."
+            return
+            ;;
+        4) echo "Auto-login is already set in $config. Review it manually before reinstalling with this option." >&2; exit 1 ;;
+        *) exit 1 ;;
+    esac
     if $dry_run; then
-        printf 'Would create /etc/sddm.conf.d/90-ludash-autologin.conf for %s, session lunadash.desktop (Relogin=false).\n' "$autologin"
-    else
-        config=$(mktemp)
-        trap 'rm -f -- "$config"' EXIT
-        printf '[Autologin]\nUser=%s\nSession=lunadash.desktop\nRelogin=false\n' "$autologin" > "$config"
-        run "${elevate[@]}" install -d -m 755 /etc/sddm.conf.d
-        run "${elevate[@]}" sh -c 'set -C; umask 022; cat "$1" > /etc/sddm.conf.d/90-ludash-autologin.conf' sh "$config"
+        printf 'Would write %s, and /var/cache/tuigreet for the greeter account:\n' "$config"
+        cat -- "$greetd_config"
+        return
     fi
+    [[ ! -e $config ]] || run "${elevate[@]}" cp -n -- "$config" "$config.lunadash-backup"
+    run "${elevate[@]}" install -D -m 644 -- "$greetd_config" "$config"
+    # Where tuigreet remembers the last user and session; the greeter account must own it.
+    local greeter
+    greeter=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["default_session"]["user"])' "$greetd_config")
+    run "${elevate[@]}" install -d -m 755 -o "$greeter" -g "$(id -gn -- "$greeter")" /var/cache/tuigreet
+}
+
+if $enable_greetd; then
+    install_greetd
+    configure_greetd
+    run "${elevate[@]}" systemctl enable greetd.service
+    run "${elevate[@]}" systemctl set-default graphical.target
 fi
 
 setup_write_profile
@@ -407,6 +426,6 @@ cat <<EOF
 Finished using installation path: $package_manager
 Save your work, then log out or reboot when ready.
 Choose LunaDash (Wayland) in the login screen. The first-run guide opens on login.
-Recovery: select your previous desktop; remove only the optional LunaDash
-auto-login file from a TTY if needed. See docs/en/LOGIN_SESSION.md (English) or docs/zh/LOGIN_SESSION.md (繁體中文).
+Recovery: select your previous desktop; remove only the optional
+[initial_session] in /etc/greetd/config.toml from a TTY if needed. See docs/en/LOGIN_SESSION.md (English) or docs/zh/LOGIN_SESSION.md (繁體中文).
 EOF

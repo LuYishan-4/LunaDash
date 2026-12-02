@@ -15,7 +15,7 @@ source_dir=
 # Empty keeps the existing choice; without one, sessions start the LunaDash shell.
 shell_choice=
 shell_command=
-sddm_enabled=false
+greetd_enabled=false
 readonly repository=LuYishan-4/LunaDash
 readonly official_url="https://github.com/$repository.git"
 readonly default_ref=dev
@@ -502,6 +502,31 @@ other_network_service() {
     done
     return 1
 }
+# tuigreet lists LunaDash with the other Wayland sessions. A greeter greetd already starts,
+# other than its default agreety, is kept.
+configure_greetd() {
+    local config=/etc/greetd/config.toml new greeter status=0
+    if $dry_run; then
+        say "Plan: point $config at tuigreet and create /var/cache/tuigreet for its account." \
+            "計畫：將 $config 改為使用 tuigreet，並為其帳號建立 /var/cache/tuigreet。"
+        return
+    fi
+    new=$(mktemp)
+    python3 "$source_dir/scripts/greetd-config.py" "$config" > "$new" || status=$?
+    if ((status == 3)); then
+        rm -f -- "$new"
+        say "Keeping the greeter set in $config; choose LunaDash (Wayland) there." \
+            "保留 $config 中設定的登入畫面；請在其中選擇 LunaDash (Wayland)。"
+        return
+    fi
+    ((status == 0)) || { rm -f -- "$new"; die "Could not prepare $config." "無法準備 $config。"; }
+    [[ ! -e $config ]] || as_root cp -n -- "$config" "$config.lunadash-backup"
+    as_root install -D -m 644 -- "$new" "$config"
+    greeter=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["default_session"]["user"])' "$new")
+    rm -f -- "$new"
+    # Where tuigreet remembers the last user and session; the greeter account must own it.
+    as_root install -d -m 755 -o "$greeter" -g "$(id -gn -- "$greeter")" /var/cache/tuigreet
+}
 configure_login() {
     stage=login
     say 'Step 5/5 · Wallpaper library, login screen and network' '步驟 5/5 · 桌布庫、登入畫面與網路'
@@ -517,12 +542,13 @@ configure_login() {
     fi
     if [[ -e /etc/systemd/system/display-manager.service ]]; then
         say 'Keeping your existing display manager.' '保留目前的登入管理器。'
-    elif yes_no 'No login screen is set up. Install and enable SDDM for the next boot? The current session keeps running.' \
-                 '尚未設定登入畫面。安裝並啟用 SDDM，於下次開機使用？目前的工作階段不受影響。'; then
-        as_root pacman -S --needed sddm
-        as_root systemctl enable sddm.service
+    elif yes_no 'No login screen is set up. Install greetd with the tuigreet login screen for the next boot? The current session keeps running.' \
+                 '尚未設定登入畫面。安裝 greetd 與 tuigreet 登入畫面，於下次開機使用？目前的工作階段不受影響。'; then
+        as_root pacman -S --needed greetd greetd-tuigreet
+        configure_greetd
+        as_root systemctl enable greetd.service
         as_root systemctl set-default graphical.target
-        sddm_enabled=true
+        greetd_enabled=true
     fi
     if ! command -v systemctl >/dev/null 2>&1; then
         :
@@ -544,9 +570,9 @@ finish_message() {
     if $update_mode; then
         say 'LunaDash is updated. Log out and back in to use the new version.' \
             'LunaDash 已更新。登出後重新登入即可使用新版本。'
-    elif $sddm_enabled; then
-        say 'Installation complete. Reboot to reach the SDDM login screen and choose LunaDash: sudo systemctl reboot' \
-            '安裝完成。重新開機後會出現 SDDM 登入畫面，請選擇 LunaDash：sudo systemctl reboot'
+    elif $greetd_enabled; then
+        say 'Installation complete. Reboot to reach the tuigreet login screen and choose LunaDash: sudo systemctl reboot' \
+            '安裝完成。重新開機後會出現 tuigreet 登入畫面，請選擇 LunaDash：sudo systemctl reboot'
     else
         say 'Installation complete. Log out and choose LunaDash in your login manager. Super+W opens the wallpaper gallery.' \
             '安裝完成。登出後在登入管理器選擇 LunaDash；Super+W 可開啟桌布選單。'
