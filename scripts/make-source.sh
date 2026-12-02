@@ -19,7 +19,7 @@ trap 'rm -rf "$metadata"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-shell_source=${LUDASH_SHELL_SOURCE_DIR:-${LUDASH_QML_SOURCE_DIR:-}}
+shell_source=${LUDASH_SHELL_SOURCE_DIR:-}
 if [ -z "$shell_source" ]; then
   shell_source="$metadata/LunaDash-Shell"
   bash "$project_dir/scripts/fetch-shell.sh" "$shell_source"

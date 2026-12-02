@@ -120,8 +120,7 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
                           std::string(item.substr(separator + 1)));
   }
 
-  for (const auto *name : {"DISPLAY", "XAUTHORITY", "QT_QPA_EGLFS_INTEGRATION",
-                           "KITTY_DISABLE_WAYLAND"})
+  for (const auto *name : {"DISPLAY", "XAUTHORITY", "KITTY_DISABLE_WAYLAND"})
     environment.erase(name);
   environment["WAYLAND_DISPLAY"] = socketName;
   environment["QT_QPA_PLATFORM"] = "wayland;xcb";

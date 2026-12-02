@@ -11,8 +11,7 @@ import re
 import sys
 
 root = Path(__file__).resolve().parents[2]
-shell_root = Path(os.environ.get("LUDASH_SHELL_SOURCE_DIR")
-                  or os.environ.get("LUDASH_QML_SOURCE_DIR", root / "shell")).resolve()
+shell_root = Path(os.environ.get("LUDASH_SHELL_SOURCE_DIR") or root / "shell").resolve()
 # Control methods are registered per domain in src/compositor/commands/*Commands.cpp.
 commands = "\n".join(path.read_text(encoding="utf-8")
                      for path in sorted((root / "src/compositor/commands").glob("*.cpp")))

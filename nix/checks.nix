@@ -49,7 +49,7 @@ in {
       ${package}/share/dbus-1/services/org.freedesktop.impl.portal.desktop.lunadash.service
     ${package}/bin/lunadash-session --check
     export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman
-    export LUDASH_DISABLE_XWAYLAND=1 LUDASH_SKIP_SETUP=1 QT_QPA_PLATFORM=offscreen
+    export LUDASH_DISABLE_XWAYLAND=1 LUDASH_SKIP_SETUP=1
     dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
       -- ${package}/bin/lunadash-compositor \
       --no-shell --socket lunadash-nix-check --exit-after 2500 --state "$TMPDIR/state.json"

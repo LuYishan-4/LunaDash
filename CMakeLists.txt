@@ -21,7 +21,6 @@ endif()
 #                                      session.json with {"shell": "none"}.
 #   LUDASH_SHELL_SOURCE_DIR=<path>     LunaDash-Shell checkout (default: ./shell).
 #                                      Fetch with: scripts/fetch-shell.sh <dir>
-#   LUDASH_QML_SOURCE_DIR=<path>       Legacy alias of LUDASH_SHELL_SOURCE_DIR.
 #   LUDASH_SLINTLU_SOURCE_DIR=<path>   SlintLu checkout built into libexec/lunadash (optional).
 #                                      Empty uses `slintlu` from PATH.
 #                                      Fetch with: scripts/fetch-slintlu.sh <dir>
@@ -47,12 +46,7 @@ endif()
 
 # The session shell is the external LunaDash-Shell repository: Slint files run by SlintLu
 # (shell.slint).
-# LUDASH_QML_SOURCE_DIR is the former name of this setting and still works.
-set(LUDASH_SHELL_DEFAULT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shell")
-if(DEFINED LUDASH_QML_SOURCE_DIR AND NOT DEFINED LUDASH_SHELL_SOURCE_DIR)
-    set(LUDASH_SHELL_DEFAULT_DIR "${LUDASH_QML_SOURCE_DIR}")
-endif()
-set(LUDASH_SHELL_SOURCE_DIR "${LUDASH_SHELL_DEFAULT_DIR}" CACHE PATH
+set(LUDASH_SHELL_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shell" CACHE PATH
     "External LunaDash-Shell checkout used for development and installation")
 # OFF builds the compositor for a custom shell or none (session.json): no shell files and no
 # SlintLu are built or installed.
