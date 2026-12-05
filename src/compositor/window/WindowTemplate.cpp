@@ -20,7 +20,6 @@ WindowTemplateRegistry &registryStorage() {
   return storage;
 }
 
-// Lookups see the built-in templates even before anything else registered.
 WindowTemplateRegistry &registry() {
   static std::once_flag builtins;
   std::call_once(builtins, [] { registerBuiltinWindowTemplates(); });

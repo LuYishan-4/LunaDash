@@ -13,7 +13,6 @@
 #include "compositor/renderer/color/HexColor.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/ThemeSync.hpp"
-#include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
@@ -154,11 +153,7 @@ int WaylandCompositor::layoutGap() const {
 }
 
 Rect WaylandCompositor::workArea() const {
-  Rect area = d ? d->usableArea : Rect();
-  if (!d) {
-    const Size size = virtualOutputSize(desktopPreferences());
-    area = Rect(0, 0, size.width(), size.height());
-  }
+  Rect area = d->usableArea;
   const int gap = layoutGap();
   area.adjust(gap, gap, -gap, -gap);
   if (area.width() < 1)
