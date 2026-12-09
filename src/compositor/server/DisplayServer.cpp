@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <drm_fourcc.h>
 #include <glib.h>
 #include <poll.h>
@@ -26,6 +27,23 @@ using kwx::wayland::SceneOutput;
 constexpr int kDefaultRefreshMilliHz = 60000;
 // The colour shown where nothing is (premultiplied sRGB).
 constexpr kwx::render::Color kBackground{0.043f, 0.067f, 0.078f, 1.0f};
+
+// Colour gains of a black body at `kelvin` relative to 6500 K (Tanner
+// Helland's fit), applied to linear light.
+std::optional<kwx::render::Encoding> nightLightEncoding(int kelvin) {
+  if (kelvin >= DisplayServer::kNeutralTemperature)
+    return std::nullopt;
+  const double temperature = kelvin / 100.0;
+  const auto gain = [](double value) {
+    return static_cast<float>(std::clamp(value / 255.0, 0.0, 1.0));
+  };
+  kwx::render::Encoding encoding;
+  encoding.matrix = kwx::Mat3::scale(
+      1, gain(99.4708025861 * std::log(temperature) - 161.1195681661));
+  encoding.matrix.m[8] =
+      gain(138.5177312231 * std::log(temperature - 10.0) - 305.0447927307);
+  return encoding;
+}
 
 bool fail(std::string *error, std::string message) {
   if (error)
@@ -53,22 +71,60 @@ DisplayServer::Output::Output(DisplayServer &server,
       config.mode = modes.front();
     configure(config);
   });
+  presented_ = output.presented.connect(
+      [this](const kwx::wayland::Presentation &presentation) {
+        if (global_)
+          server_.presentationTime_->presented(*global_, presentation);
+      });
   destroying_ =
       output.destroying.connect([this] { server_.removeOutput(*this); });
 }
 
 Rect DisplayServer::Output::area() const {
+  if (!shown_.config().enabled)
+    return {};
   const auto box = shown_.sceneOutput().layoutBox();
-  return Rect(static_cast<int>(box.x), static_cast<int>(box.y),
-              static_cast<int>(box.width), static_cast<int>(box.height));
+  const auto round = [](float value) {
+    return static_cast<int>(std::lround(value));
+  };
+  return Rect(round(box.x), round(box.y), round(box.width), round(box.height));
 }
 
 bool DisplayServer::Output::configure(const SceneOutput::Config &config) {
   if (!shown_.configure(config))
     return false;
-  server_.updateBackground();
-  server_.layoutChanged.emit();
+  server_.arrange();
   return true;
+}
+
+void DisplayServer::Output::announce() {
+  const auto &config = shown_.config();
+  if (!config.enabled) {
+    global_.reset();
+    return;
+  }
+  const kwx::wayland::Output &output = shown_.output();
+  const Rect place = area();
+  kwx::wayland::OutputInfo info{
+      .name = output.name(),
+      .description = output.description(),
+      .make = output.make(),
+      .model = output.model(),
+      .physicalWidth = output.physicalWidth(),
+      .physicalHeight = output.physicalHeight(),
+      .mode = config.mode,
+      .x = place.x(),
+      .y = place.y(),
+      .logicalWidth = place.width(),
+      .logicalHeight = place.height(),
+      .scale = config.scale,
+      .transform = config.transform,
+  };
+  if (global_)
+    global_->update(std::move(info));
+  else
+    global_ =
+        kwx::wayland::OutputGlobal::create(*server_.display_, std::move(info));
 }
 
 SceneOutput::Config DisplayServer::Output::initialConfig() const {
@@ -110,10 +166,6 @@ SceneOutput::Config DisplayServer::Output::initialConfig() const {
   }
   config.scale =
       std::clamp(static_cast<float>(settings.value("scale", 1.0)), 1.0f, 3.0f);
-  // Right of the outputs before it, as they came.
-  for (const auto &other : server_.outputs_)
-    if (other.get() != this)
-      config.x = std::max(config.x, other->area().x() + other->area().width());
   return config;
 }
 
@@ -184,6 +236,10 @@ bool DisplayServer::init(std::string *error) {
                   DRM_FORMAT_XBGR8888});
   if (!compositor_)
     return fail(error, "Could not create the wl_compositor global.");
+  presentationTime_ = kwx::wayland::PresentationTime::create(*display_);
+  xdgOutputManager_ = kwx::wayland::XdgOutputManager::create(*display_);
+  if (!presentationTime_ || !xdgOutputManager_)
+    return fail(error, "Could not create the output globals.");
 
   newOutput_ = platform_->newOutput.connect(
       [this](kwx::wayland::Output &output) { addOutput(output); });
@@ -216,8 +272,8 @@ bool DisplayServer::openDisplays(std::string *error) {
     if (!platform)
       return fail(error, "Could not connect to the host Wayland compositor.");
     auto *raw = platform.get();
-    addInitialOutputs_ = [raw, width, height] {
-      raw->addOutput(width, height);
+    addInitialOutputs_ = [this, raw, width, height] {
+      raw->addOutput(width, height, options_.fullscreen);
     };
     platform_ = std::move(platform);
   } else if (name == "x11") {
@@ -225,8 +281,8 @@ bool DisplayServer::openDisplays(std::string *error) {
     if (!platform)
       return fail(error, "Could not connect to the host X server.");
     auto *raw = platform.get();
-    addInitialOutputs_ = [raw, width, height] {
-      raw->addOutput(width, height);
+    addInitialOutputs_ = [this, raw, width, height] {
+      raw->addOutput(width, height, options_.fullscreen);
     };
     platform_ = std::move(platform);
   } else if (name == "drm") {
@@ -263,6 +319,7 @@ void DisplayServer::addOutput(kwx::wayland::Output &output) {
   auto added = std::make_unique<Output>(*this, output);
   Output &shown = *added;
   outputs_.push_back(std::move(added));
+  applyNightLight(shown);
   if (!shown.configure(shown.initialConfig())) {
     // The saved mode or scale may no longer fit: try the plain preferred one.
     auto fallback = shown.initialConfig();
@@ -288,6 +345,26 @@ void DisplayServer::removeOutput(Output &output) {
     return;
   outputRemoved.emit(output);
   outputs_.erase(it);
+  arrange();
+}
+
+void DisplayServer::arrange() {
+  // Left to right, as they came.
+  int x = 0;
+  for (const auto &output : outputs_) {
+    auto config = output->config();
+    if (!config.enabled) {
+      output->announce();
+      continue;
+    }
+    if (config.x != x || config.y != 0) {
+      config.x = x;
+      config.y = 0;
+      output->shown_.configure(config);
+    }
+    output->announce();
+    x += output->area().width();
+  }
   updateBackground();
   layoutChanged.emit();
 }
@@ -308,6 +385,22 @@ void DisplayServer::updateBackground() {
                           static_cast<float>(box.y()));
   background_.setSize(static_cast<float>(box.width()),
                       static_cast<float>(box.height()));
+}
+
+bool DisplayServer::setNightTemperature(int kelvin) {
+  if (kelvin < 2500 || kelvin > kNeutralTemperature)
+    return false;
+  if (kelvin == nightTemperature_)
+    return true;
+  nightTemperature_ = kelvin;
+  for (const auto &output : outputs_)
+    applyNightLight(*output);
+  return true;
+}
+
+void DisplayServer::applyNightLight(Output &output) const {
+  output.shown().sceneOutput().setEncoding(
+      nightLightEncoding(nightTemperature_));
 }
 
 void DisplayServer::scheduleFrames() {

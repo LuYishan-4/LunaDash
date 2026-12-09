@@ -374,11 +374,14 @@ target_link_libraries(ludash-scene-window-effects
            PkgConfig::WAYLAND_SERVER PkgConfig::WLROOTS
     PRIVATE ludash-log)
 pkg_check_modules(LUDASH_LIBDRM REQUIRED IMPORTED_TARGET libdrm)
-add_library(ludash-display-server src/compositor/server/DisplayServer.cpp)
+add_library(ludash-display-server
+    src/compositor/server/DisplayServer.cpp
+    src/compositor/server/DisplaySettings.cpp)
 target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ludash-display-server
-    PUBLIC KrakenWX::wayland
-    PRIVATE ludash-configuration ludash-file-io ludash-log PkgConfig::LUDASH_GIO
+    PUBLIC KrakenWX::wayland ludash-json
+    PRIVATE ludash-configuration ludash-desktop-preferences ludash-file-io ludash-log
+            PkgConfig::LUDASH_GIO
             PkgConfig::LUDASH_LIBDRM)
 
 add_library(ludash-wayland

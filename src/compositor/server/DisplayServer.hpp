@@ -8,7 +8,10 @@
 #include "krakenwx/wayland/output/SceneOutput.hpp"
 #include "krakenwx/wayland/platform/Platform.hpp"
 #include "krakenwx/wayland/server/Display.hpp"
+#include "krakenwx/wayland/server/OutputGlobal.hpp"
 #include "krakenwx/wayland/server/Surface.hpp"
+#include "krakenwx/wayland/server/protocols/PresentationTime.hpp"
+#include "krakenwx/wayland/server/protocols/XdgOutput.hpp"
 #include "krakenwx/wayland/session/Session.hpp"
 
 #include <functional>
@@ -34,6 +37,8 @@ public:
     // A nested session fills its host's screen.
     bool fullscreen = false;
   };
+
+  static constexpr int kNeutralTemperature = 6500;
 
   // The scene's layers, bottom to top.
   struct Layers {
@@ -63,10 +68,12 @@ public:
 
     kwx::wayland::Output &output() const { return shown_.output(); }
     kwx::wayland::SceneOutput &shown() { return shown_; }
+    // What clients see of it; null while it is off.
+    kwx::wayland::OutputGlobal *global() const { return global_.get(); }
     const kwx::wayland::SceneOutput::Config &config() const {
       return shown_.config();
     }
-    // Its area in layout coordinates.
+    // Its area in layout coordinates; empty while it is off.
     Rect area() const;
     // Applies `config`; false when the output refuses it.
     bool configure(const kwx::wayland::SceneOutput::Config &config);
@@ -76,9 +83,13 @@ public:
     // The mode it starts with: saved, else its best at its preferred size,
     // else the server's output size.
     kwx::wayland::SceneOutput::Config initialConfig() const;
+    // Tells clients its current mode, scale and place.
+    void announce();
 
     DisplayServer &server_;
     kwx::wayland::SceneOutput shown_;
+    std::unique_ptr<kwx::wayland::OutputGlobal> global_;
+    kwx::Signal<const kwx::wayland::Presentation &>::Connection presented_;
     kwx::Signal<kwx::anim::Time>::Connection beforePaint_;
     kwx::Signal<>::Connection needsConfiguration_;
     kwx::Signal<>::Connection destroying_;
@@ -98,12 +109,17 @@ public:
   kwx::gfx::Device &device();
   kwx::scene::Graphics &graphics() { return *graphics_; }
   kwx::wayland::Compositor &compositor() { return *compositor_; }
+  kwx::wayland::PresentationTime &presentationTime() {
+    return *presentationTime_;
+  }
   kwx::scene::Scene &scene() { return scene_; }
   Layers &layers() { return layers_; }
   // Black under a fullscreen window that does not fill the screen.
   kwx::scene::RectNode &fullscreenBackdrop() { return fullscreenBackdrop_; }
   // True when another Wayland or X11 display hosts this one.
   bool nested() const { return nested_; }
+  // A nested session filling its host's screen.
+  bool fullscreen() const { return options_.fullscreen; }
   const std::string &platformName() const { return platformName_; }
 
   // In the order they came; the first is the primary output.
@@ -117,6 +133,10 @@ public:
   Rect layoutBox() const;
   // Asks every output for a frame.
   void scheduleFrames();
+  // Warms every output's colours to `kelvin`, 2500 to 6500 (neutral); false
+  // out of that range.
+  bool setNightTemperature(int kelvin);
+  int nightTemperature() const { return nightTemperature_; }
 
   // Opens the client sockets and starts announcing outputs. Clients connect
   // to `socket`; a session on real hardware also offers wayland-0.
@@ -129,7 +149,7 @@ public:
 
   kwx::Signal<Output &> outputAdded;
   kwx::Signal<Output &> outputRemoved;
-  // The layout box or an output's configuration changed.
+  // An output's configuration or place changed.
   kwx::Signal<> layoutChanged;
   // Before each frame is painted on `output`, at when it is expected on
   // screen: animations step to it.
@@ -141,7 +161,10 @@ private:
   bool openDisplays(std::string *error);
   void addOutput(kwx::wayland::Output &output);
   void removeOutput(Output &output);
+  // Places the outputs, tells clients, and resizes the background.
+  void arrange();
   void updateBackground();
+  void applyNightLight(Output &output) const;
 
   Options options_;
   std::unique_ptr<kwx::EventLoop> loop_;
@@ -152,6 +175,8 @@ private:
   std::function<void()> addInitialOutputs_;
   std::unique_ptr<kwx::scene::Graphics> graphics_;
   std::unique_ptr<kwx::wayland::Compositor> compositor_;
+  std::unique_ptr<kwx::wayland::PresentationTime> presentationTime_;
+  std::unique_ptr<kwx::wayland::XdgOutputManager> xdgOutputManager_;
   kwx::scene::Scene scene_;
   Layers layers_;
   kwx::scene::RectNode background_;
@@ -159,6 +184,7 @@ private:
   std::vector<std::unique_ptr<Output>> outputs_;
   std::string platformName_;
   bool nested_ = false;
+  int nightTemperature_ = kNeutralTemperature;
   bool running_ = false;
   int status_ = 0;
   std::vector<std::unique_ptr<kwx::EventLoop::Timer>> callbacks_;

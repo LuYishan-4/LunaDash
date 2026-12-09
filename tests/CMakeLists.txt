@@ -11,4 +11,5 @@ function(ludash_test name)
         "XDG_RUNTIME_DIR=set:${LUDASH_TEST_RUNTIME_DIR};WAYLAND_DISPLAY=unset:;DISPLAY=unset:;XDG_CONFIG_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/config;XDG_STATE_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/state;XDG_DATA_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/data")
 endfunction()
 
-ludash_test(DisplayServerTest ludash-display-server PkgConfig::LUDASH_GIO)
+ludash_test(DisplayServerTest ludash-display-server ludash-desktop-preferences
+    PkgConfig::LUDASH_GIO)
