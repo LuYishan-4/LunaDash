@@ -6,10 +6,12 @@
 #include "krakenwx/scene/Graphics.hpp"
 #include "krakenwx/scene/Scene.hpp"
 #include "krakenwx/wayland/output/SceneOutput.hpp"
+#include "krakenwx/wayland/platform/NestedInput.hpp"
 #include "krakenwx/wayland/platform/Platform.hpp"
 #include "krakenwx/wayland/server/Display.hpp"
 #include "krakenwx/wayland/server/OutputGlobal.hpp"
 #include "krakenwx/wayland/server/Surface.hpp"
+#include "krakenwx/wayland/server/XdgShell.hpp"
 #include "krakenwx/wayland/server/protocols/PresentationTime.hpp"
 #include "krakenwx/wayland/server/protocols/XdgOutput.hpp"
 #include "krakenwx/wayland/session/Session.hpp"
@@ -112,6 +114,9 @@ public:
   kwx::wayland::PresentationTime &presentationTime() {
     return *presentationTime_;
   }
+  // Windows and popups: windows are the compositor's, popups go with what
+  // they pop up from.
+  kwx::wayland::XdgShell &xdgShell() { return *xdgShell_; }
   kwx::scene::Scene &scene() { return scene_; }
   Layers &layers() { return layers_; }
   // Black under a fullscreen window that does not fill the screen.
@@ -121,6 +126,12 @@ public:
   // A nested session filling its host's screen.
   bool fullscreen() const { return options_.fullscreen; }
   const std::string &platformName() const { return platformName_; }
+  // The seat taken on real hardware; nullptr when nested or headless.
+  kwx::wayland::Session *session() const { return session_.get(); }
+  // The host's input when nested; nullptr otherwise.
+  kwx::wayland::NestedInput *nestedInput() const { return nestedInput_; }
+  // The output showing `output`; nullptr when it shows none.
+  Output *outputFor(const kwx::wayland::Output &output) const;
 
   // In the order they came; the first is the primary output.
   const std::vector<std::unique_ptr<Output>> &outputs() const {
@@ -177,12 +188,14 @@ private:
   std::unique_ptr<kwx::wayland::Compositor> compositor_;
   std::unique_ptr<kwx::wayland::PresentationTime> presentationTime_;
   std::unique_ptr<kwx::wayland::XdgOutputManager> xdgOutputManager_;
+  std::unique_ptr<kwx::wayland::XdgShell> xdgShell_;
   kwx::scene::Scene scene_;
   Layers layers_;
   kwx::scene::RectNode background_;
   kwx::scene::RectNode fullscreenBackdrop_;
   std::vector<std::unique_ptr<Output>> outputs_;
   std::string platformName_;
+  kwx::wayland::NestedInput *nestedInput_ = nullptr;
   bool nested_ = false;
   int nightTemperature_ = kNeutralTemperature;
   bool running_ = false;

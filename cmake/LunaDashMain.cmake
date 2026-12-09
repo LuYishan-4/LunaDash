@@ -375,13 +375,18 @@ target_link_libraries(ludash-scene-window-effects
     PRIVATE ludash-log)
 pkg_check_modules(LUDASH_LIBDRM REQUIRED IMPORTED_TARGET libdrm)
 add_library(ludash-display-server
+    src/compositor/server/CursorShake.cpp
     src/compositor/server/DisplayServer.cpp
-    src/compositor/server/DisplaySettings.cpp)
+    src/compositor/server/DisplaySettings.cpp
+    src/compositor/server/InputDevices.cpp
+    src/compositor/server/InputPreferences.cpp
+    src/compositor/server/InputSeat.cpp
+    src/compositor/server/LayerSurfaces.cpp)
 target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ludash-display-server
     PUBLIC KrakenWX::wayland ludash-json
     PRIVATE ludash-configuration ludash-desktop-preferences ludash-file-io ludash-log
-            PkgConfig::LUDASH_GIO
+            ludash-input-settings PkgConfig::LUDASH_GIO
             PkgConfig::LUDASH_LIBDRM)
 
 add_library(ludash-wayland

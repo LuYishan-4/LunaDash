@@ -1,3 +1,5 @@
+#include "Check.hpp"
+
 #include "compositor/server/DisplayServer.hpp"
 #include "compositor/server/DisplaySettings.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
@@ -13,23 +15,11 @@
 #include <filesystem>
 #include <thread>
 
-#define CHECK(condition)                                                       \
-  do {                                                                         \
-    if (!(condition)) {                                                        \
-      std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__,    \
-                   #condition);                                                \
-      std::exit(1);                                                            \
-    }                                                                          \
-  } while (0)
-
 using namespace LunaDash;
 
 int main() {
-  // Saved display settings start empty, and only in ctest's own folders.
-  const char *config = std::getenv("XDG_CONFIG_HOME");
-  CHECK(config && std::filesystem::path(config).filename() == "config" &&
-        std::filesystem::path(config).parent_path().filename() == "tests");
-  std::filesystem::remove_all(config);
+  // Saved display settings start empty.
+  test::startClean();
 
   DisplayServer::Options options;
   options.platform = "headless";

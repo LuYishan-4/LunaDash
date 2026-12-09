@@ -240,6 +240,9 @@ bool DisplayServer::init(std::string *error) {
   xdgOutputManager_ = kwx::wayland::XdgOutputManager::create(*display_);
   if (!presentationTime_ || !xdgOutputManager_)
     return fail(error, "Could not create the output globals.");
+  xdgShell_ = kwx::wayland::XdgShell::create(*display_);
+  if (!xdgShell_)
+    return fail(error, "Could not create the xdg-shell global.");
 
   newOutput_ = platform_->newOutput.connect(
       [this](kwx::wayland::Output &output) { addOutput(output); });
@@ -275,6 +278,7 @@ bool DisplayServer::openDisplays(std::string *error) {
     addInitialOutputs_ = [this, raw, width, height] {
       raw->addOutput(width, height, options_.fullscreen);
     };
+    nestedInput_ = &raw->input;
     platform_ = std::move(platform);
   } else if (name == "x11") {
     auto platform = kwx::wayland::nested::X11Platform::create(*loop_);
@@ -284,6 +288,7 @@ bool DisplayServer::openDisplays(std::string *error) {
     addInitialOutputs_ = [this, raw, width, height] {
       raw->addOutput(width, height, options_.fullscreen);
     };
+    nestedInput_ = &raw->input;
     platform_ = std::move(platform);
   } else if (name == "drm") {
     session_ = kwx::wayland::Session::create(*loop_);
@@ -367,6 +372,14 @@ void DisplayServer::arrange() {
   }
   updateBackground();
   layoutChanged.emit();
+}
+
+DisplayServer::Output *
+DisplayServer::outputFor(const kwx::wayland::Output &output) const {
+  for (const auto &shown : outputs_)
+    if (&shown->output() == &output)
+      return shown.get();
+  return nullptr;
 }
 
 Rect DisplayServer::layoutBox() const {
