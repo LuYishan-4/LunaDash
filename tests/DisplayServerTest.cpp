@@ -119,14 +119,14 @@ int main() {
   std::function<void()> poll = [&] {
     if (roundtrip && glibRan && painted >= 2) {
       stopped = true;
-      server->stop(7);
+      server->mainLoop().stop(7);
     } else {
-      server->schedule(5, poll);
+      server->mainLoop().schedule(5, poll);
     }
   };
-  CHECK(server->schedule(1, poll));
-  CHECK(server->schedule(5000, [&] { server->stop(1); }));
-  CHECK(server->run() == 7);
+  CHECK(server->mainLoop().schedule(1, poll));
+  CHECK(server->mainLoop().schedule(5000, [&] { server->mainLoop().stop(1); }));
+  CHECK(server->mainLoop().run() == 7);
   client.join();
   CHECK(stopped && roundtrip && glibRan && painted >= 2);
 }

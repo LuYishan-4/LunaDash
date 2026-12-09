@@ -3,7 +3,6 @@
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
-#include "core/log/StallTrace.hpp"
 
 #include "krakenwx/wayland/platform/drm/Drm.hpp"
 #include "krakenwx/wayland/platform/headless/Headless.hpp"
@@ -12,11 +11,8 @@
 #include "krakenwx/wayland/session/Session.hpp"
 
 #include <algorithm>
-#include <cerrno>
 #include <cmath>
 #include <drm_fourcc.h>
-#include <glib.h>
-#include <poll.h>
 #include <wayland-server-core.h>
 
 namespace LunaDash {
@@ -25,26 +21,6 @@ namespace {
 using kwx::wayland::SceneOutput;
 
 constexpr int kDefaultRefreshMilliHz = 60000;
-// The colour shown where nothing is (premultiplied sRGB).
-constexpr kwx::render::Color kBackground{0.043f, 0.067f, 0.078f, 1.0f};
-
-// Colour gains of a black body at `kelvin` relative to 6500 K (Tanner
-// Helland's fit), applied to linear light.
-std::optional<kwx::render::Encoding> nightLightEncoding(int kelvin) {
-  if (kelvin >= DisplayServer::kNeutralTemperature)
-    return std::nullopt;
-  const double temperature = kelvin / 100.0;
-  const auto gain = [](double value) {
-    return static_cast<float>(std::clamp(value / 255.0, 0.0, 1.0));
-  };
-  kwx::render::Encoding encoding;
-  encoding.matrix = kwx::Mat3::scale(
-      1, gain(99.4708025861 * std::log(temperature) - 161.1195681661));
-  encoding.matrix.m[8] =
-      gain(138.5177312231 * std::log(temperature - 10.0) - 305.0447927307);
-  return encoding;
-}
-
 bool fail(std::string *error, std::string message) {
   if (error)
     *error = std::move(message);
@@ -172,7 +148,7 @@ SceneOutput::Config DisplayServer::Output::initialConfig() const {
 
 std::unique_ptr<DisplayServer> DisplayServer::create(const Options &options,
                                                      std::string *error) {
-  auto loop = kwx::EventLoop::create();
+  auto loop = MainLoop::create();
   if (!loop) {
     fail(error, "Could not create the event loop.");
     return nullptr;
@@ -185,15 +161,14 @@ std::unique_ptr<DisplayServer> DisplayServer::create(const Options &options,
 }
 
 DisplayServer::DisplayServer(const Options &options,
-                             std::unique_ptr<kwx::EventLoop> loop)
+                             std::unique_ptr<MainLoop> loop)
     : options_(options), loop_(std::move(loop)), layers_(scene_.root()),
-      background_(layers_.background, 1, 1, kBackground),
+      background_(layers_.background, 1, 1, kDesktopBackground),
       fullscreenBackdrop_(layers_.fullscreen, 1, 1, {0, 0, 0, 1}) {
   fullscreenBackdrop_.setEnabled(false);
 }
 
 DisplayServer::~DisplayServer() {
-  callbacks_.clear();
   newOutput_.disconnect();
   // Clients first: their surfaces hold buffers the renderer imported.
   if (display_)
@@ -230,33 +205,17 @@ bool DisplayServer::createSurfaceProtocols() {
 }
 
 bool DisplayServer::init(std::string *error) {
-  display_ = kwx::wayland::Display::create(*loop_);
+  display_ = kwx::wayland::Display::create(loop());
   if (!display_)
     return fail(error, "Could not create the Wayland display.");
   if (!openDisplays(error))
     return false;
 
-  const std::string &graphics = options_.graphics;
-  if (graphics != "auto" && graphics != "opengl" && graphics != "gles" &&
-      graphics != "vulkan")
-    return fail(error, "Unknown graphics API: " + graphics);
-  using Api = kwx::scene::Graphics::Api;
-  const Api api = graphics == "vulkan" ? Api::Vulkan : Api::Gles;
-  graphics_ = kwx::scene::Graphics::create(device(), api);
-  // Automatic selection takes Vulkan when OpenGL ES cannot start; an
-  // explicit choice never turns into another.
-  if (!graphics_ && graphics == "auto")
-    graphics_ = kwx::scene::Graphics::create(device(), Api::Vulkan);
+  std::string reason;
+  graphics_ = createDesktopGraphics(device(), options_.graphics, &reason);
   if (!graphics_)
-    return fail(error, graphics == "vulkan"
-                           ? "Vulkan could not start; check the render node, "
-                             "the Vulkan driver and its external-memory "
-                             "support, or choose --graphics auto."
-                           : "No renderer could start on the render node.");
-  graphics_->setBackground(kBackground);
-  logInfo("LunaDash renderer: %s on the %s platform",
-          graphics_->api() == Api::Vulkan ? "vulkan" : "gles",
-          platformName_.c_str());
+    return fail(error, reason);
+  logInfo("LunaDash platform: %s", platformName_.c_str());
 
   compositor_ = kwx::wayland::Compositor::create(
       *display_, {DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DRM_FORMAT_ABGR8888,
@@ -290,7 +249,7 @@ bool DisplayServer::openDisplays(std::string *error) {
   const int width = options_.outputSize.width();
   const int height = options_.outputSize.height();
   if (name == "headless") {
-    auto platform = kwx::wayland::headless::Platform::create(*loop_);
+    auto platform = kwx::wayland::headless::Platform::create(loop());
     if (!platform)
       return fail(error, "The headless platform found no render node.");
     auto *raw = platform.get();
@@ -300,7 +259,7 @@ bool DisplayServer::openDisplays(std::string *error) {
     };
     platform_ = std::move(platform);
   } else if (name == "wayland") {
-    auto platform = kwx::wayland::nested::WaylandPlatform::create(*loop_);
+    auto platform = kwx::wayland::nested::WaylandPlatform::create(loop());
     if (!platform)
       return fail(error, "Could not connect to the host Wayland compositor.");
     auto *raw = platform.get();
@@ -310,7 +269,7 @@ bool DisplayServer::openDisplays(std::string *error) {
     nestedInput_ = &raw->input;
     platform_ = std::move(platform);
   } else if (name == "x11") {
-    auto platform = kwx::wayland::nested::X11Platform::create(*loop_);
+    auto platform = kwx::wayland::nested::X11Platform::create(loop());
     if (!platform)
       return fail(error, "Could not connect to the host X server.");
     auto *raw = platform.get();
@@ -320,10 +279,10 @@ bool DisplayServer::openDisplays(std::string *error) {
     nestedInput_ = &raw->input;
     platform_ = std::move(platform);
   } else if (name == "drm") {
-    session_ = kwx::wayland::Session::create(*loop_);
+    session_ = kwx::wayland::Session::create(loop());
     if (!session_)
       return fail(error, "Could not take the seat (logind, seatd or direct).");
-    platform_ = kwx::wayland::drm::Platform::create(*loop_, *session_);
+    platform_ = kwx::wayland::drm::Platform::create(loop(), *session_);
     if (!platform_)
       return fail(error, "No GPU with a display could be opened.");
   } else {
@@ -430,7 +389,7 @@ void DisplayServer::updateBackground() {
 }
 
 bool DisplayServer::setNightTemperature(int kelvin) {
-  if (kelvin < 2500 || kelvin > kNeutralTemperature)
+  if (kelvin < kNightLightMinimum || kelvin > kNeutralTemperature)
     return false;
   if (kelvin == nightTemperature_)
     return true;
@@ -448,92 +407,6 @@ void DisplayServer::applyNightLight(Output &output) const {
 void DisplayServer::scheduleFrames() {
   for (const auto &output : outputs_)
     output->output().scheduleFrame();
-}
-
-int DisplayServer::run() {
-  running_ = true;
-  GMainContext *context = g_main_context_default();
-  const bool ownsContext = g_main_context_acquire(context);
-  std::vector<GPollFD> glibDescriptors(16);
-  std::vector<pollfd> descriptors;
-  while (running_) {
-    if (!loop_->dispatch(0)) {
-      logCritical("LunaDash event dispatch failed.");
-      status_ = 2;
-      break;
-    }
-    if (!running_)
-      break;
-    gint maxPriority = 0;
-    gint timeout = -1;
-    gint glibCount = 0;
-    if (ownsContext) {
-      g_main_context_prepare(context, &maxPriority);
-      while ((glibCount = g_main_context_query(
-                  context, maxPriority, &timeout, glibDescriptors.data(),
-                  static_cast<gint>(glibDescriptors.size()))) >
-             static_cast<gint>(glibDescriptors.size()))
-        glibDescriptors.resize(static_cast<std::size_t>(glibCount));
-    }
-    // What the handlers queued for clients leaves before the loop sleeps.
-    loop_->beforeWait.emit();
-    descriptors.clear();
-    descriptors.push_back({loop_->fd(), POLLIN, 0});
-    for (gint index = 0; index < glibCount; ++index) {
-      const GPollFD &glib = glibDescriptors[static_cast<std::size_t>(index)];
-      descriptors.push_back({glib.fd, static_cast<short>(glib.events), 0});
-    }
-    int result;
-    do {
-      result = ::poll(descriptors.data(), descriptors.size(), timeout);
-    } while (result < 0 && errno == EINTR);
-    if (result < 0) {
-      logCritical("LunaDash could not poll its event loop.");
-      status_ = 2;
-      break;
-    }
-    if (ownsContext) {
-      for (gint index = 0; index < glibCount; ++index)
-        glibDescriptors[static_cast<std::size_t>(index)].revents =
-            static_cast<gushort>(
-                descriptors[static_cast<std::size_t>(index) + 1].revents);
-      if (g_main_context_check(context, maxPriority, glibDescriptors.data(),
-                               glibCount)) {
-        StallTrace::beginDispatch();
-        g_main_context_dispatch(context);
-        StallTrace::endDispatch("GLib");
-      }
-    }
-  }
-  if (ownsContext)
-    g_main_context_release(context);
-  return status_;
-}
-
-void DisplayServer::stop(int status) {
-  status_ = status;
-  running_ = false;
-}
-
-bool DisplayServer::schedule(int delayMilliseconds,
-                             std::function<void()> callback) {
-  if (!callback)
-    return false;
-  auto *slot = &callbacks_.emplace_back();
-  auto timer = loop_->timer([this, slot, run = std::move(callback)] {
-    // The timer goes before the callback runs: it may schedule more.
-    auto keep = std::move(run);
-    std::erase_if(callbacks_, [slot](const auto &t) { return &t == slot; });
-    keep();
-  });
-  if (!timer) {
-    callbacks_.pop_back();
-    logCritical("Could not schedule a compositor event-loop callback.");
-    return false;
-  }
-  timer->armAfter(std::chrono::milliseconds(std::max(1, delayMilliseconds)));
-  *slot = std::move(timer);
-  return true;
 }
 
 } // namespace LunaDash

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "compositor/display/DesktopScene.hpp"
+#include "compositor/display/MainLoop.hpp"
 #include "core/geometry/Geometry.hpp"
 
 #include "krakenwx/core/EventLoop.hpp"
@@ -47,29 +49,6 @@ public:
     bool fullscreen = false;
   };
 
-  static constexpr int kNeutralTemperature = 6500;
-
-  // The scene's layers, bottom to top.
-  struct Layers {
-    explicit Layers(kwx::scene::Tree &root)
-        : background(root), bottom(root), normal(root), animation(root),
-          overview(root), top(root), fullscreen(root), overlay(root),
-          splash(root), lock(root) {}
-    kwx::scene::Tree background;
-    kwx::scene::Tree bottom;
-    kwx::scene::Tree normal;
-    kwx::scene::Tree animation;
-    // Window previews of the workspace overview, below the shell's panels.
-    kwx::scene::Tree overview;
-    kwx::scene::Tree top;
-    kwx::scene::Tree fullscreen;
-    kwx::scene::Tree overlay;
-    // The session splash, above everything while the shell starts.
-    kwx::scene::Tree splash;
-    // The lock screen, above everything while the session is locked.
-    kwx::scene::Tree lock;
-  };
-
   // An output and what it shows of the scene.
   class Output {
   public:
@@ -114,7 +93,7 @@ public:
   DisplayServer(const DisplayServer &) = delete;
   DisplayServer &operator=(const DisplayServer &) = delete;
 
-  kwx::EventLoop &loop() { return *loop_; }
+  kwx::EventLoop &loop() { return loop_->loop(); }
   kwx::wayland::Display &display() { return *display_; }
   kwx::wayland::Platform &platform() { return *platform_; }
   kwx::gfx::Device &device();
@@ -127,7 +106,7 @@ public:
   // they pop up from.
   kwx::wayland::XdgShell &xdgShell() { return *xdgShell_; }
   kwx::scene::Scene &scene() { return scene_; }
-  Layers &layers() { return layers_; }
+  SceneLayers &layers() { return layers_; }
   // Black under a fullscreen window that does not fill the screen.
   kwx::scene::RectNode &fullscreenBackdrop() { return fullscreenBackdrop_; }
   // True when another Wayland or X11 display hosts this one.
@@ -161,11 +140,7 @@ public:
   // Opens the client sockets and starts announcing outputs. Clients connect
   // to `socket`; a session on real hardware also offers wayland-0.
   bool start(const std::string &socket, std::string *error);
-  // Dispatches this loop and GLib's until stop(); returns stop()'s status.
-  int run();
-  void stop(int status);
-  // Runs `callback` once on the loop after `delayMilliseconds`.
-  bool schedule(int delayMilliseconds, std::function<void()> callback);
+  MainLoop &mainLoop() { return *loop_; }
 
   kwx::Signal<Output &> outputAdded;
   kwx::Signal<Output &> outputRemoved;
@@ -176,7 +151,7 @@ public:
   kwx::Signal<Output &, kwx::anim::Time> beforePaint;
 
 private:
-  DisplayServer(const Options &options, std::unique_ptr<kwx::EventLoop> loop);
+  DisplayServer(const Options &options, std::unique_ptr<MainLoop> loop);
   bool init(std::string *error);
   bool createSurfaceProtocols();
   bool openDisplays(std::string *error);
@@ -188,7 +163,7 @@ private:
   void applyNightLight(Output &output) const;
 
   Options options_;
-  std::unique_ptr<kwx::EventLoop> loop_;
+  std::unique_ptr<MainLoop> loop_;
   std::unique_ptr<kwx::wayland::Display> display_;
   std::unique_ptr<kwx::wayland::Session> session_;
   std::unique_ptr<kwx::wayland::Platform> platform_;
@@ -214,7 +189,7 @@ private:
     std::unique_ptr<kwx::wayland::SecurityContextManager> securityContext;
   } surfaceProtocols_;
   kwx::scene::Scene scene_;
-  Layers layers_;
+  SceneLayers layers_;
   kwx::scene::RectNode background_;
   kwx::scene::RectNode fullscreenBackdrop_;
   std::vector<std::unique_ptr<Output>> outputs_;
@@ -222,9 +197,6 @@ private:
   kwx::wayland::NestedInput *nestedInput_ = nullptr;
   bool nested_ = false;
   int nightTemperature_ = kNeutralTemperature;
-  bool running_ = false;
-  int status_ = 0;
-  std::vector<std::unique_ptr<kwx::EventLoop::Timer>> callbacks_;
   kwx::Signal<kwx::wayland::Output &>::Connection newOutput_;
 };
 

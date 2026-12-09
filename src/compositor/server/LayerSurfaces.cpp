@@ -61,7 +61,7 @@ Rect LayerSurfaces::usableArea(const DisplayServer::Output &output) const {
 }
 
 kwx::scene::Tree &LayerSurfaces::treeFor(LayerState::Layer layer) {
-  DisplayServer::Layers &layers = server_.layers();
+  SceneLayers &layers = server_.layers();
   switch (layer) {
   case LayerState::Layer::Background:
     return layers.background;

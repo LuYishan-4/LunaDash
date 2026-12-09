@@ -59,6 +59,16 @@ elseif(NOT EXISTS "${LUDASH_SHELL_SOURCE_DIR}/shell.slint")
         "LunaDash-Shell source is required. Run scripts/fetch-shell.sh <directory> and configure with -DLUDASH_SHELL_SOURCE_DIR=<directory>.")
 endif()
 
+# The session the compositor is built for, like KDE's Wayland and X11 sessions: a Wayland
+# compositor, or the compositing window manager of an X11 session.
+set(LUDASH_SESSION "wayland" CACHE STRING "The LunaDash session to build: wayland or x11")
+set_property(CACHE LUDASH_SESSION PROPERTY STRINGS wayland x11)
+if(NOT LUDASH_SESSION MATCHES "^(wayland|x11)$")
+    message(FATAL_ERROR "LUDASH_SESSION must be wayland or x11, not ${LUDASH_SESSION}.")
+endif()
+# Tests run compositors headless in a private XDG_RUNTIME_DIR under the build tree.
+option(LUDASH_BUILD_TESTS "Build LunaDash's tests (ctest)" OFF)
+
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashMain.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashSlintLu.cmake)
 
@@ -75,8 +85,6 @@ endif()
 # libinput context and does not route compositor input through Qt.
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashExtras.cmake)
 
-# Tests run compositors headless in a private XDG_RUNTIME_DIR under the build tree.
-option(LUDASH_BUILD_TESTS "Build LunaDash's tests (ctest)" OFF)
 if(LUDASH_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)

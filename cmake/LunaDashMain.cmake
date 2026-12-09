@@ -374,23 +374,46 @@ target_link_libraries(ludash-scene-window-effects
            PkgConfig::WAYLAND_SERVER PkgConfig::WLROOTS
     PRIVATE ludash-log)
 pkg_check_modules(LUDASH_LIBDRM REQUIRED IMPORTED_TARGET libdrm)
-add_library(ludash-display-server
-    src/compositor/server/CursorShake.cpp
-    src/compositor/server/DisplayServer.cpp
-    src/compositor/server/DisplaySettings.cpp
-    src/compositor/server/InputDevices.cpp
-    src/compositor/server/InputPreferences.cpp
-    src/compositor/server/InputSeat.cpp
-    src/compositor/server/LayerSurfaces.cpp
-    src/compositor/server/LockScreen.cpp
-    src/compositor/server/OutputCapture.cpp
-    src/compositor/server/X11Display.cpp)
-target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(ludash-display-server
-    PUBLIC KrakenWX::wayland ludash-json
-    PRIVATE ludash-configuration ludash-desktop-preferences ludash-file-io ludash-log
-            ludash-input-settings ludash-executable-lookup PkgConfig::LUDASH_GIO
-            PkgConfig::LUDASH_LIBDRM)
+# What both sessions' display servers share: the scene's layers, night light and the main
+# loop with GLib's.
+add_library(ludash-display-common
+    src/compositor/display/DesktopScene.cpp
+    src/compositor/display/MainLoop.cpp)
+target_include_directories(ludash-display-common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ludash-display-common
+    PUBLIC KrakenWX::common
+    PRIVATE ludash-log PkgConfig::LUDASH_GIO)
+
+if(LUDASH_SESSION STREQUAL "wayland")
+    add_library(ludash-display-server
+        src/compositor/server/CursorShake.cpp
+        src/compositor/server/DisplayServer.cpp
+        src/compositor/server/DisplaySettings.cpp
+        src/compositor/server/InputDevices.cpp
+        src/compositor/server/InputPreferences.cpp
+        src/compositor/server/InputSeat.cpp
+        src/compositor/server/LayerSurfaces.cpp
+        src/compositor/server/LockScreen.cpp
+        src/compositor/server/OutputCapture.cpp
+        src/compositor/server/X11Display.cpp)
+    target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ludash-display-server
+        PUBLIC ludash-display-common KrakenWX::wayland ludash-json
+        PRIVATE ludash-configuration ludash-desktop-preferences ludash-file-io ludash-log
+                ludash-input-settings ludash-executable-lookup PkgConfig::LUDASH_LIBDRM)
+endif()
+
+# The X11 session: LunaDash as the compositing window manager of an X display.
+if(LUDASH_SESSION STREQUAL "x11")
+    add_library(ludash-x11-session
+        src/compositor/xsession/X11Compositor.cpp
+        src/compositor/xsession/X11InputPreferences.cpp
+        src/compositor/xsession/X11Windows.cpp)
+    target_include_directories(ludash-x11-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(ludash-x11-session
+        PUBLIC ludash-display-common KrakenWX::x11 ludash-json
+        PRIVATE ludash-log ludash-desktop-preferences)
+endif()
 
 add_library(ludash-wayland
     src/compositor/wayland/NightLight.cpp
