@@ -75,6 +75,13 @@ endif()
 # libinput context and does not route compositor input through Qt.
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashExtras.cmake)
 
+# Tests run compositors headless in a private XDG_RUNTIME_DIR under the build tree.
+option(LUDASH_BUILD_TESTS "Build LunaDash's tests (ctest)" OFF)
+if(LUDASH_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 # Slint enables BUILD_SHARED_LIBS for its runtime. Install LunaDash's shared
 # components as well so installed executables do not retain build-tree-only
 # dependencies. Static builds need no separate component installation.

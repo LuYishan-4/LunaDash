@@ -8,6 +8,8 @@ DOMAINS = {"compositor", "config", "core", "ctl", "desktop", "service"}
 CPP_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\Z")
 DIRECTORY = re.compile(r"[a-z][a-z0-9]*\Z")
 LEGACY = re.compile(r"\b(?:[A-Za-z]\w*Backend|Backend)\w*\b")
+# KrakenWX's own names (its backends) are not LunaDash's.
+KRAKENWX_NAME = re.compile(r'\bkwx::[\w:]+|[<"]krakenwx/[^>"\n]+[>"]')
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"\n]+)[>"]', re.M)
 GL_IMPLEMENTATION = re.compile(
     r'#\s*include\s*[<"](?:GL/|GLES\w*/|QOpenGL\w*)|'
@@ -59,7 +61,7 @@ def violations(root: Path) -> list[str]:
         if path.suffix not in {".c", ".cpp", ".h", ".hpp"}:
             continue
         text = path.read_text(encoding="utf-8")
-        if LEGACY.search(text) or LEGACY.search(path.name):
+        if LEGACY.search(KRAKENWX_NAME.sub("", text)) or LEGACY.search(path.name):
             errors.append(f"source-naming: generic Backend naming is prohibited: {label}")
         if re.search(r'\bnamespace\s+LuDash\b|\bLuDash::', text):
             errors.append(f"source-naming: project namespace must be LunaDash: {label}")

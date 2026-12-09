@@ -1,0 +1,168 @@
+#pragma once
+
+#include "core/geometry/Geometry.hpp"
+
+#include "krakenwx/core/EventLoop.hpp"
+#include "krakenwx/scene/Graphics.hpp"
+#include "krakenwx/scene/Scene.hpp"
+#include "krakenwx/wayland/backend/Backend.hpp"
+#include "krakenwx/wayland/output/SceneOutput.hpp"
+#include "krakenwx/wayland/server/Display.hpp"
+#include "krakenwx/wayland/server/Surface.hpp"
+#include "krakenwx/wayland/session/Session.hpp"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace LunaDash {
+
+// LunaDash's display server on KrakenWX: the event loop (with GLib's), the
+// Wayland display, where outputs come from, the renderer, and the scene in
+// LunaDash's layers, shown on every output.
+class DisplayServer {
+public:
+  struct Options {
+    // auto (nested when WAYLAND_DISPLAY or DISPLAY is set, else DRM), drm,
+    // wayland, x11 or headless.
+    std::string backend = "auto";
+    // auto, opengl, gles or vulkan.
+    std::string graphics = "auto";
+    // Windowed nested outputs and headless outputs are this big.
+    Size outputSize{1280, 720};
+    // A nested session fills its host's screen.
+    bool fullscreen = false;
+  };
+
+  // The scene's layers, bottom to top.
+  struct Layers {
+    explicit Layers(kwx::scene::Tree &root)
+        : background(root), bottom(root), normal(root), animation(root),
+          overview(root), top(root), fullscreen(root), overlay(root),
+          splash(root) {}
+    kwx::scene::Tree background;
+    kwx::scene::Tree bottom;
+    kwx::scene::Tree normal;
+    kwx::scene::Tree animation;
+    // Window previews of the workspace overview, below the shell's panels.
+    kwx::scene::Tree overview;
+    kwx::scene::Tree top;
+    kwx::scene::Tree fullscreen;
+    kwx::scene::Tree overlay;
+    // The session splash, above everything while the shell starts.
+    kwx::scene::Tree splash;
+  };
+
+  // An output and what it shows of the scene.
+  class Output {
+  public:
+    Output(DisplayServer &server, kwx::wayland::Output &output);
+    Output(const Output &) = delete;
+    Output &operator=(const Output &) = delete;
+
+    kwx::wayland::Output &output() const { return shown_.output(); }
+    kwx::wayland::SceneOutput &shown() { return shown_; }
+    const kwx::wayland::SceneOutput::Config &config() const {
+      return shown_.config();
+    }
+    // Its area in layout coordinates.
+    Rect area() const;
+    // Applies `config`; false when the output refuses it.
+    bool configure(const kwx::wayland::SceneOutput::Config &config);
+
+  private:
+    friend DisplayServer;
+    // The mode it starts with: saved, else its best at its preferred size,
+    // else the server's output size.
+    kwx::wayland::SceneOutput::Config initialConfig() const;
+
+    DisplayServer &server_;
+    kwx::wayland::SceneOutput shown_;
+    kwx::Signal<kwx::anim::Time>::Connection beforePaint_;
+    kwx::Signal<>::Connection needsConfiguration_;
+    kwx::Signal<>::Connection destroying_;
+  };
+
+  // nullptr, with `error` set, when the backend or the renderer could not
+  // start.
+  static std::unique_ptr<DisplayServer> create(const Options &options,
+                                               std::string *error);
+  ~DisplayServer();
+  DisplayServer(const DisplayServer &) = delete;
+  DisplayServer &operator=(const DisplayServer &) = delete;
+
+  kwx::EventLoop &loop() { return *loop_; }
+  kwx::wayland::Display &display() { return *display_; }
+  kwx::wayland::Backend &backend() { return *backend_; }
+  kwx::gfx::Device &device();
+  kwx::scene::Graphics &graphics() { return *graphics_; }
+  kwx::wayland::Compositor &compositor() { return *compositor_; }
+  kwx::scene::Scene &scene() { return scene_; }
+  Layers &layers() { return layers_; }
+  // Black under a fullscreen window that does not fill the screen.
+  kwx::scene::RectNode &fullscreenBackdrop() { return fullscreenBackdrop_; }
+  // True when another Wayland or X11 display hosts this one.
+  bool nested() const { return nested_; }
+  const std::string &backendName() const { return backendName_; }
+
+  // In the order they came; the first is the primary output.
+  const std::vector<std::unique_ptr<Output>> &outputs() const {
+    return outputs_;
+  }
+  Output *primaryOutput() const {
+    return outputs_.empty() ? nullptr : outputs_.front().get();
+  }
+  // What all outputs cover, in layout coordinates.
+  Rect layoutBox() const;
+  // Asks every output for a frame.
+  void scheduleFrames();
+
+  // Opens the client sockets and starts announcing outputs. Clients connect
+  // to `socket`; a session on real hardware also offers wayland-0.
+  bool start(const std::string &socket, std::string *error);
+  // Dispatches this loop and GLib's until stop(); returns stop()'s status.
+  int run();
+  void stop(int status);
+  // Runs `callback` once on the loop after `delayMilliseconds`.
+  bool schedule(int delayMilliseconds, std::function<void()> callback);
+
+  kwx::Signal<Output &> outputAdded;
+  kwx::Signal<Output &> outputRemoved;
+  // The layout box or an output's configuration changed.
+  kwx::Signal<> layoutChanged;
+  // Before each frame is painted on `output`, at when it is expected on
+  // screen: animations step to it.
+  kwx::Signal<Output &, kwx::anim::Time> beforePaint;
+
+private:
+  DisplayServer(const Options &options, std::unique_ptr<kwx::EventLoop> loop);
+  bool init(std::string *error);
+  bool openDisplays(std::string *error);
+  void addOutput(kwx::wayland::Output &output);
+  void removeOutput(Output &output);
+  void updateBackground();
+
+  Options options_;
+  std::unique_ptr<kwx::EventLoop> loop_;
+  std::unique_ptr<kwx::wayland::Display> display_;
+  std::unique_ptr<kwx::wayland::Session> session_;
+  std::unique_ptr<kwx::wayland::Backend> backend_;
+  // Outputs a headless or nested backend gets once it is created.
+  std::function<void()> addInitialOutputs_;
+  std::unique_ptr<kwx::scene::Graphics> graphics_;
+  std::unique_ptr<kwx::wayland::Compositor> compositor_;
+  kwx::scene::Scene scene_;
+  Layers layers_;
+  kwx::scene::RectNode background_;
+  kwx::scene::RectNode fullscreenBackdrop_;
+  std::vector<std::unique_ptr<Output>> outputs_;
+  std::string backendName_;
+  bool nested_ = false;
+  bool running_ = false;
+  int status_ = 0;
+  std::vector<std::unique_ptr<kwx::EventLoop::Timer>> callbacks_;
+  kwx::Signal<kwx::wayland::Output &>::Connection newOutput_;
+};
+
+} // namespace LunaDash
