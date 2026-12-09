@@ -3,6 +3,9 @@
 #include "compositor/server/InputSeat.hpp"
 #include "compositor/server/LayerSurfaces.hpp"
 
+#include "pointer-constraints-unstable-v1-client-protocol.h"
+#include "relative-pointer-unstable-v1-client-protocol.h"
+
 #include <linux/input-event-codes.h>
 
 #include <cmath>
@@ -21,6 +24,8 @@ struct Events {
   std::int32_t axis120 = 0;
   wl_surface *keyboardFocus = nullptr;
   std::vector<std::uint32_t> keys;
+  bool locked = false;
+  double relativeX = 0;
 };
 
 const wl_pointer_listener kPointer = {
@@ -83,6 +88,25 @@ const wl_keyboard_listener kKeyboard = {
     .modifiers = [](void *, wl_keyboard *, std::uint32_t, std::uint32_t,
                     std::uint32_t, std::uint32_t, std::uint32_t) {},
     .repeat_info = [](void *, wl_keyboard *, std::int32_t, std::int32_t) {},
+};
+
+const zwp_locked_pointer_v1_listener kLocked = {
+    .locked =
+        [](void *data, zwp_locked_pointer_v1 *) {
+          static_cast<Events *>(data)->locked = true;
+        },
+    .unlocked =
+        [](void *data, zwp_locked_pointer_v1 *) {
+          static_cast<Events *>(data)->locked = false;
+        },
+};
+
+const zwp_relative_pointer_v1_listener kRelative = {
+    .relative_motion =
+        [](void *data, zwp_relative_pointer_v1 *, std::uint32_t, std::uint32_t,
+           wl_fixed_t dx, wl_fixed_t, wl_fixed_t, wl_fixed_t) {
+          static_cast<Events *>(data)->relativeX += wl_fixed_to_double(dx);
+        },
 };
 
 void shakeCheck() {
@@ -195,6 +219,27 @@ int main() {
     CHECK(events.keys == std::vector<std::uint32_t>({KEY_S, KEY_S}));
     // Scrolled at twice the speed.
     CHECK(events.axis == 20 && events.axis120 == 240);
+
+    // A game locks the pointer and reads raw motion.
+    auto *constraints = client.keep(static_cast<zwp_pointer_constraints_v1 *>(
+        client.bind(zwp_pointer_constraints_v1_interface, 1)));
+    auto *relatives =
+        client.keep(static_cast<zwp_relative_pointer_manager_v1 *>(
+            client.bind(zwp_relative_pointer_manager_v1_interface, 1)));
+    zwp_locked_pointer_v1_add_listener(
+        client.keep(zwp_pointer_constraints_v1_lock_pointer(
+            constraints, square.surface, pointer, nullptr,
+            ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT)),
+        &kLocked, &events);
+    zwp_relative_pointer_v1_add_listener(
+        client.keep(zwp_relative_pointer_manager_v1_get_relative_pointer(
+            relatives, pointer)),
+        &kRelative, &events);
+    CHECK(client.roundtrip());
+    CHECK(events.locked);
+    steps.reached(7);
+    CHECK(client.roundtrip());
+    CHECK(events.relativeX == 30);
     client.disconnect();
     steps.finished = true;
   });
@@ -239,6 +284,12 @@ int main() {
                                   120, kwx::wayland::Seat::AxisSource::Wheel,
                                   false, false});
       devices.pointerFrame.emit();
+      break;
+    case 7:
+      // Locked: raw motion goes out, the pointer stays.
+      devices.pointerMotion.emit(8, 30, 0, 30, 0);
+      devices.pointerFrame.emit();
+      CHECK(input.x() == 60 && input.y() == 60);
       break;
     }
   });

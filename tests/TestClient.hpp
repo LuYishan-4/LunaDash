@@ -89,6 +89,32 @@ struct Client {
     wl_display_roundtrip(display);
   }
 
+  // Binds a global the constructor does not; not kept.
+  void *bind(const wl_interface &type, std::uint32_t version) {
+    struct Find {
+      const wl_interface *type;
+      std::uint32_t version;
+      void *proxy = nullptr;
+    } find{&type, version};
+    static const wl_registry_listener kFind = {
+        .global =
+            [](void *data, wl_registry *registry, std::uint32_t name,
+               const char *interface, std::uint32_t offered) {
+              auto *f = static_cast<Find *>(data);
+              if (!f->proxy && std::strcmp(interface, f->type->name) == 0)
+                f->proxy = wl_registry_bind(registry, name, f->type,
+                                            std::min(offered, f->version));
+            },
+        .global_remove = [](void *, wl_registry *, std::uint32_t) {},
+    };
+    wl_registry *registry = wl_display_get_registry(display);
+    wl_registry_add_listener(registry, &kFind, &find);
+    wl_display_roundtrip(display);
+    wl_registry_destroy(registry);
+    CHECK(find.proxy);
+    return find.proxy;
+  }
+
   template <typename T> T *keep(T *proxy) {
     proxies.push_back(proxy);
     return proxy;

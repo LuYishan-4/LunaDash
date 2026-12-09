@@ -12,7 +12,14 @@
 #include "krakenwx/wayland/server/OutputGlobal.hpp"
 #include "krakenwx/wayland/server/Surface.hpp"
 #include "krakenwx/wayland/server/XdgShell.hpp"
+#include "krakenwx/wayland/server/protocols/FractionalScale.hpp"
+#include "krakenwx/wayland/server/protocols/LinuxDmabuf.hpp"
 #include "krakenwx/wayland/server/protocols/PresentationTime.hpp"
+#include "krakenwx/wayland/server/protocols/SecurityContext.hpp"
+#include "krakenwx/wayland/server/protocols/SinglePixelBuffer.hpp"
+#include "krakenwx/wayland/server/protocols/SurfaceHints.hpp"
+#include "krakenwx/wayland/server/protocols/SurfaceSync.hpp"
+#include "krakenwx/wayland/server/protocols/Viewporter.hpp"
 #include "krakenwx/wayland/server/protocols/XdgOutput.hpp"
 #include "krakenwx/wayland/session/Session.hpp"
 
@@ -169,6 +176,7 @@ public:
 private:
   DisplayServer(const Options &options, std::unique_ptr<kwx::EventLoop> loop);
   bool init(std::string *error);
+  bool createSurfaceProtocols();
   bool openDisplays(std::string *error);
   void addOutput(kwx::wayland::Output &output);
   void removeOutput(Output &output);
@@ -189,6 +197,20 @@ private:
   std::unique_ptr<kwx::wayland::PresentationTime> presentationTime_;
   std::unique_ptr<kwx::wayland::XdgOutputManager> xdgOutputManager_;
   std::unique_ptr<kwx::wayland::XdgShell> xdgShell_;
+  // Globals that only extend surfaces: sizes, buffers, timing, hints.
+  struct SurfaceProtocols {
+    std::unique_ptr<kwx::wayland::Viewporter> viewporter;
+    std::unique_ptr<kwx::wayland::SinglePixelBuffer> singlePixelBuffer;
+    std::unique_ptr<kwx::wayland::FractionalScaleManager> fractionalScale;
+    std::unique_ptr<kwx::wayland::LinuxDmabuf> linuxDmabuf;
+    std::unique_ptr<kwx::wayland::DrmSyncobjManager> drmSyncobj;
+    std::unique_ptr<kwx::wayland::FifoManager> fifo;
+    std::unique_ptr<kwx::wayland::CommitTimingManager> commitTiming;
+    std::unique_ptr<kwx::wayland::AlphaModifier> alphaModifier;
+    std::unique_ptr<kwx::wayland::TearingControlManager> tearingControl;
+    std::unique_ptr<kwx::wayland::ContentTypeManager> contentType;
+    std::unique_ptr<kwx::wayland::SecurityContextManager> securityContext;
+  } surfaceProtocols_;
   kwx::scene::Scene scene_;
   Layers layers_;
   kwx::scene::RectNode background_;

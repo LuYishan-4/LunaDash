@@ -122,9 +122,10 @@ void DisplayServer::Output::announce() {
   };
   if (global_)
     global_->update(std::move(info));
-  else
-    global_ =
-        kwx::wayland::OutputGlobal::create(*server_.display_, std::move(info));
+  else if ((global_ = kwx::wayland::OutputGlobal::create(*server_.display_,
+                                                         std::move(info))))
+    // Surfaces shown on it are told so.
+    global_->setSceneOutput(&shown_.sceneOutput());
 }
 
 SceneOutput::Config DisplayServer::Output::initialConfig() const {
@@ -202,6 +203,32 @@ DisplayServer::~DisplayServer() {
 
 kwx::gfx::Device &DisplayServer::device() { return platform_->device(); }
 
+bool DisplayServer::createSurfaceProtocols() {
+  using namespace kwx::wayland;
+  SurfaceProtocols &p = surfaceProtocols_;
+  p.viewporter = Viewporter::create(*display_);
+  p.singlePixelBuffer = SinglePixelBuffer::create(*display_);
+  p.fractionalScale = FractionalScaleManager::create(*display_);
+  p.linuxDmabuf = LinuxDmabuf::create(
+      *display_, device().id(), graphics_->textureFormats(),
+      [this](const std::shared_ptr<kwx::gfx::Buffer> &buffer) {
+        return graphics_->canSample(buffer);
+      });
+  // Explicit sync needs the device's sync timelines.
+  if (device().timelines())
+    p.drmSyncobj = DrmSyncobjManager::create(*display_, device().fd());
+  p.fifo = FifoManager::create(*display_);
+  p.commitTiming = CommitTimingManager::create(*display_);
+  p.alphaModifier = AlphaModifier::create(*display_);
+  p.tearingControl = TearingControlManager::create(*display_);
+  p.contentType = ContentTypeManager::create(*display_);
+  p.securityContext = SecurityContextManager::create(*display_);
+  return p.viewporter && p.singlePixelBuffer && p.fractionalScale &&
+         p.linuxDmabuf && (p.drmSyncobj || !device().timelines()) && p.fifo &&
+         p.commitTiming && p.alphaModifier && p.tearingControl &&
+         p.contentType && p.securityContext;
+}
+
 bool DisplayServer::init(std::string *error) {
   display_ = kwx::wayland::Display::create(*loop_);
   if (!display_)
@@ -243,6 +270,8 @@ bool DisplayServer::init(std::string *error) {
   xdgShell_ = kwx::wayland::XdgShell::create(*display_);
   if (!xdgShell_)
     return fail(error, "Could not create the xdg-shell global.");
+  if (!createSurfaceProtocols())
+    return fail(error, "Could not create the surface protocol globals.");
 
   newOutput_ = platform_->newOutput.connect(
       [this](kwx::wayland::Output &output) { addOutput(output); });

@@ -5,6 +5,8 @@ file(CHMOD "${LUDASH_TEST_RUNTIME_DIR}" DIRECTORY_PERMISSIONS OWNER_READ OWNER_W
 # What the test clients speak.
 set(LUDASH_TEST_PROTOCOLS
     "${WAYLAND_PROTOCOLS_DATADIR}/stable/xdg-shell/xdg-shell.xml"
+    "${WAYLAND_PROTOCOLS_DATADIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml"
+    "${WAYLAND_PROTOCOLS_DATADIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml"
     "${PROJECT_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml")
 set(LUDASH_TEST_PROTOCOL_SOURCES)
 foreach(xml IN LISTS LUDASH_TEST_PROTOCOLS)
