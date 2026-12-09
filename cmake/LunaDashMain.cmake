@@ -383,12 +383,13 @@ add_library(ludash-display-server
     src/compositor/server/InputSeat.cpp
     src/compositor/server/LayerSurfaces.cpp
     src/compositor/server/LockScreen.cpp
-    src/compositor/server/OutputCapture.cpp)
+    src/compositor/server/OutputCapture.cpp
+    src/compositor/server/X11Display.cpp)
 target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ludash-display-server
     PUBLIC KrakenWX::wayland ludash-json
     PRIVATE ludash-configuration ludash-desktop-preferences ludash-file-io ludash-log
-            ludash-input-settings PkgConfig::LUDASH_GIO
+            ludash-input-settings ludash-executable-lookup PkgConfig::LUDASH_GIO
             PkgConfig::LUDASH_LIBDRM)
 
 add_library(ludash-wayland
