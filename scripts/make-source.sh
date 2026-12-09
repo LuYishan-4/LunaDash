@@ -6,7 +6,8 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 # plugin projects itself. Keep required inputs strict instead of skipping omissions.
 set -- CMakeLists.txt .clang-format cmake LICENSE README.md install.sh src data \
   protocols scripts docs packaging/arch/PKGBUILD \
-  packaging/shell-revision packaging/slintlu-revision flake.nix flake.lock nix
+  packaging/shell-revision packaging/slintlu-revision packaging/krakenwx-revision \
+  flake.nix flake.lock nix
 for entry do
   if [ ! -e "$project_dir/$entry" ]; then
     printf 'Missing required source path: %s\n' "$entry" >&2
@@ -54,6 +55,16 @@ if [ ! -f "$slintlu_source/Cargo.toml" ]; then
   printf 'SlintLu source is unavailable or incomplete: %s\n' "$slintlu_source" >&2
   exit 1
 fi
+# KrakenWX, the display-server library, at the pinned revision (sources only).
+krakenwx_source=${LUDASH_KRAKENWX_SOURCE_DIR:-}
+if [ -z "$krakenwx_source" ]; then
+  krakenwx_source="$metadata/KrakenWX"
+  bash "$project_dir/scripts/fetch-krakenwx.sh" "$krakenwx_source"
+fi
+if [ ! -f "$krakenwx_source/CMakeLists.txt" ]; then
+  printf 'KrakenWX source is unavailable or incomplete: %s\n' "$krakenwx_source" >&2
+  exit 1
+fi
 # The guided installer records the exact fetched commit before invoking this
 # packager. Never borrow a parent directory's Git revision or trust arbitrary
 # version-file contents.
@@ -89,9 +100,14 @@ tar -czf "$metadata/ludash-shell.tar.gz" \
 tar -czf "$metadata/ludash-slintlu.tar.gz" \
   --exclude='.git' --exclude='target' \
   --transform="s,^\\.,SlintLu," -C "$slintlu_source" .
+tar -czf "$metadata/ludash-krakenwx.tar.gz" \
+  --exclude='.git' --exclude='build' \
+  --transform="s,^\\.,KrakenWX," -C "$krakenwx_source" .
 mv -f -- "$metadata/ludash-${ludash_version}.tar.gz" \
   "$project_dir/packaging/arch/ludash-${ludash_version}.tar.gz"
 mv -f -- "$metadata/ludash-shell.tar.gz" \
   "$project_dir/packaging/arch/ludash-shell.tar.gz"
 mv -f -- "$metadata/ludash-slintlu.tar.gz" \
   "$project_dir/packaging/arch/ludash-slintlu.tar.gz"
+mv -f -- "$metadata/ludash-krakenwx.tar.gz" \
+  "$project_dir/packaging/arch/ludash-krakenwx.tar.gz"

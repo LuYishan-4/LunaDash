@@ -3,6 +3,8 @@
 pkgname=ludash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
 _slintver=1.18.1
+# KrakenWX at packaging/krakenwx-revision of $_commit.
+_krakenwx=91f24fe51ddb11d846105f06c328f2601903601d
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
 pkgrel=1
@@ -13,7 +15,7 @@ license=('GPL-3.0-only')
 provides=('lunadash')
 conflicts=('lunadash')
 depends=('lunadash-shell' 'slintlu'
-         'ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
+         'ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
          'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome'
          'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4'
          'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python'
@@ -37,9 +39,11 @@ optdepends=('kitty: Optional default terminal'
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
 source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
-        "slint-$_slintver.tar.gz::https://github.com/slint-ui/slint/archive/refs/tags/v$_slintver.tar.gz")
+        "slint-$_slintver.tar.gz::https://github.com/slint-ui/slint/archive/refs/tags/v$_slintver.tar.gz"
+        "krakenwx-$_krakenwx.tar.gz::https://github.com/LunaDashWM/KrakenWX/archive/$_krakenwx.tar.gz")
 sha256sums=('f898b17cfbdb06c50a9c8cae71aca0249dd5f2c941d16df68df2cf27cf5f3523'
-            'fe485305ed303215e76c04918ee9aefbffbe229f18f979098ec36c7fa1dab28b')
+            'fe485305ed303215e76c04918ee9aefbffbe229f18f979098ec36c7fa1dab28b'
+            'SKIP')
 
 prepare() {
   cd "slint-$_slintver"
@@ -56,7 +60,8 @@ build() {
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
     -DBUILD_TESTING=OFF \
     -DLUDASH_INSTALL_SHELL=OFF \
-    -DFETCHCONTENT_SOURCE_DIR_SLINT="$srcdir/slint-$_slintver"
+    -DFETCHCONTENT_SOURCE_DIR_SLINT="$srcdir/slint-$_slintver" \
+    -DFETCHCONTENT_SOURCE_DIR_KRAKENWX="$srcdir/KrakenWX-$_krakenwx"
   cmake --build build
 }
 

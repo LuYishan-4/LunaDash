@@ -59,6 +59,7 @@ pkg_search_module(WLROOTS REQUIRED IMPORTED_TARGET
 pkg_check_modules(LUDASH_WLROOTS_HEADERS REQUIRED IMPORTED_TARGET pixman-1 libdrm)
 target_link_libraries(PkgConfig::WLROOTS INTERFACE PkgConfig::LUDASH_WLROOTS_HEADERS)
 message(STATUS "LunaDash compositor backend: wlroots ${WLROOTS_VERSION} (${WLROOTS_MODULE_NAME})")
+include(${CMAKE_CURRENT_LIST_DIR}/LunaDashKrakenWX.cmake)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.lunadash-revision")
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/.lunadash-revision" LUNADASH_GIT_COMMIT LIMIT_COUNT 1)

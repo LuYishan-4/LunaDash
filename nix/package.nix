@@ -5,7 +5,8 @@
 , libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, libxcb-wm, systemd, dbus, pam
 , coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
 , brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
-, xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource
+, xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource, krakenwxSource
+, shaderc, libdisplay-info, libxcvt, seatd, libgbm
 }:
 let
   # SlintLu, the shell runtime, at the revision in packaging/slintlu-revision. EGL and Vulkan
@@ -40,17 +41,20 @@ stdenv.mkDerivation {
     ];
   };
 
-  nativeBuildInputs = [ cmake ninja pkg-config python3 makeWrapper wayland-scanner ];
+  nativeBuildInputs = [ cmake ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
   buildInputs = [
     fontconfig freetype
     vulkan-headers vulkan-loader wayland wayland-protocols wlroots_0_20 libxkbcommon libGL glib libinput
     # wlroots' xwayland.h includes xcb_ewmh.h (Qt used to bring it in).
     pixman libdrm libxcb libxcb-wm systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
+    # KrakenWX
+    shaderc libdisplay-info libxcvt seatd libgbm
   ];
   cmakeFlags = [
     "-DCMAKE_INSTALL_SYSCONFDIR=etc"
     "-DCMAKE_INSTALL_LIBEXECDIR=libexec"
     "-DLUDASH_SHELL_SOURCE_DIR=${shellSource}"
+    "-DFETCHCONTENT_SOURCE_DIR_KRAKENWX=${krakenwxSource}"
   ];
   postPatch = ''
     printf '%s\n' '${revision}' > .lunadash-revision

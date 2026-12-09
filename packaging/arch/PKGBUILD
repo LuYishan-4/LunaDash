@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='C++ Wayland tiling desktop with OpenGL and optional Vulkan rendering'
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-only')
-depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
+depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
 makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
@@ -21,14 +21,15 @@ optdepends+=('vulkan-icd-loader: Vulkan loader for Vulkan rendering'
              'vulkan-driver: GPU-specific Vulkan driver')
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
-source=("ludash-${pkgver}.tar.gz" "ludash-shell.tar.gz" "ludash-slintlu.tar.gz")
-sha256sums=('SKIP' 'SKIP' 'SKIP') # Locally generated sources, not downloaded releases.
+source=("ludash-${pkgver}.tar.gz" "ludash-shell.tar.gz" "ludash-slintlu.tar.gz" "ludash-krakenwx.tar.gz")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP') # Locally generated sources, not downloaded releases.
 
 build() {
   cmake -S "ludash-${pkgver}" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
     -DLUDASH_SHELL_SOURCE_DIR="$srcdir/LunaDash-Shell" \
-    -DLUDASH_SLINTLU_SOURCE_DIR="$srcdir/SlintLu"
+    -DLUDASH_SLINTLU_SOURCE_DIR="$srcdir/SlintLu" \
+    -DFETCHCONTENT_SOURCE_DIR_KRAKENWX="$srcdir/KrakenWX"
 
   cmake --build build
 }

@@ -90,6 +90,7 @@ case "$manager" in
             base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
             systemd glib2 ffmpeg \
+            shaderc libdisplay-info libxcvt seatd libdrm pixman libxcb xorg-xwayland \
             shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire "${pulse_server[@]}" \
             networkmanager nm-connection-editor \
@@ -119,6 +120,11 @@ case "$manager" in
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
             libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
             "$wlroots_package" \
+            glslc libshaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libgbm-dev libdrm-dev \
+            libgles-dev libpixman-1-dev libxkbcommon-x11-dev libxcb1-dev libxcb-composite0-dev \
+            libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev \
+            libxcb-shape0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev \
+            xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
@@ -129,6 +135,8 @@ case "$manager" in
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel \
+            glslc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel mesa-libgbm-devel \
+            libdrm-devel pixman-devel libxcb-devel libxkbcommon-x11-devel xorg-x11-server-Xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils dbus-daemon
@@ -149,6 +157,8 @@ case "$manager" in
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             wlroots-devel gdk-pixbuf-devel \
+            shaderc shaderc-devel libdisplay-info-devel libxcvt-devel seatd-devel libgbm-devel \
+            libdrm-devel libpixman-1-0-devel libxcb-devel libxkbcommon-x11-devel xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
@@ -158,6 +168,8 @@ case "$manager" in
             build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
             glib-dev linux-pam-dev wlroots-dev gdk-pixbuf-dev \
+            shaderc shaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libdrm-dev pixman-dev \
+            libxcb-dev xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
@@ -167,6 +179,8 @@ case "$manager" in
             base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
             eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
+            shaderc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel libdrm-devel \
+            pixman-devel libxcb-devel xorg-server-xwayland \
             gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
@@ -177,6 +191,8 @@ case "$manager" in
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
             gui-libs/wlroots x11-libs/gdk-pixbuf \
+            media-libs/shaderc media-libs/libdisplay-info x11-libs/libxcvt sys-auth/seatd x11-libs/libdrm \
+            x11-libs/pixman x11-libs/libxcb x11-base/xwayland \
             sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus
         ;;
     generic)
@@ -193,7 +209,10 @@ case "$manager" in
 Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92, wlroots >= 0.17,
 GdkPixbuf, Fontconfig, EGL and GL
 development headers, Wayland development headers, libinput, libxkbcommon, udev
-development headers, GLib, curl,
+development headers, GLib, curl, KrakenWX's dependencies (shaderc with glslc,
+libdisplay-info, libxcvt, libseat, gbm, libdrm, pixman, xcb with its composite,
+damage, dri3, present, randr, shape, sync, xfixes, xinput and xkb extensions,
+xkbcommon-x11, Xwayland),
 shared-mime-info, Nautilus, Kitty and Fish; then rerun the installer.
 EOF
             exit 1

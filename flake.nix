@@ -16,9 +16,14 @@
         url = "https://github.com/LunaDashWM/SlintLu.git";
         rev = builtins.substring 0 40 (builtins.readFile ./packaging/slintlu-revision);
       };
+      # KrakenWX, the display-server library, built into the compositor.
+      krakenwxSource = builtins.fetchGit {
+        url = "https://github.com/LunaDashWM/KrakenWX.git";
+        rev = builtins.substring 0 40 (builtins.readFile ./packaging/krakenwx-revision);
+      };
       packageFor = pkgs: pkgs.callPackage ./nix/package.nix {
         revision = self.rev or self.dirtyRev or "unknown";
-        inherit shellSource slintluSource;
+        inherit shellSource slintluSource krakenwxSource;
       };
     in {
       overlays.default = final: prev: { lunadash = packageFor final; };

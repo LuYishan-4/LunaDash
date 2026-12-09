@@ -55,6 +55,7 @@ update_package() {
     show "packaging/aur/$name/PKGBUILD" > "$repo/PKGBUILD.new"
     write_pkgbuild() {
         sed -e "s/^_commit=.*/_commit=$pin/" -e "s/^pkgver=.*/pkgver=$version/" \
+            -e "s/^_krakenwx=.*/_krakenwx=$krakenwx_revision/" \
             -e "s/^pkgrel=.*/pkgrel=$1/" "$repo/PKGBUILD.new" > "$repo/PKGBUILD"
         (cd "$repo" && updpkgsums >/dev/null)
     }
@@ -84,6 +85,7 @@ update_package() {
     fi
 }
 
+krakenwx_revision=$(show packaging/krakenwx-revision)
 slintlu_revision=$(show packaging/slintlu-revision)
 revision_info=$(component_revision https://github.com/LunaDashWM/SlintLu.git "$slintlu_revision")
 read -r count short <<< "$revision_info"
