@@ -5,8 +5,8 @@
 #include "krakenwx/core/EventLoop.hpp"
 #include "krakenwx/scene/Graphics.hpp"
 #include "krakenwx/scene/Scene.hpp"
-#include "krakenwx/wayland/backend/Backend.hpp"
 #include "krakenwx/wayland/output/SceneOutput.hpp"
+#include "krakenwx/wayland/platform/Platform.hpp"
 #include "krakenwx/wayland/server/Display.hpp"
 #include "krakenwx/wayland/server/Surface.hpp"
 #include "krakenwx/wayland/session/Session.hpp"
@@ -26,7 +26,7 @@ public:
   struct Options {
     // auto (nested when WAYLAND_DISPLAY or DISPLAY is set, else DRM), drm,
     // wayland, x11 or headless.
-    std::string backend = "auto";
+    std::string platform = "auto";
     // auto, opengl, gles or vulkan.
     std::string graphics = "auto";
     // Windowed nested outputs and headless outputs are this big.
@@ -84,7 +84,7 @@ public:
     kwx::Signal<>::Connection destroying_;
   };
 
-  // nullptr, with `error` set, when the backend or the renderer could not
+  // nullptr, with `error` set, when the platform or the renderer could not
   // start.
   static std::unique_ptr<DisplayServer> create(const Options &options,
                                                std::string *error);
@@ -94,7 +94,7 @@ public:
 
   kwx::EventLoop &loop() { return *loop_; }
   kwx::wayland::Display &display() { return *display_; }
-  kwx::wayland::Backend &backend() { return *backend_; }
+  kwx::wayland::Platform &platform() { return *platform_; }
   kwx::gfx::Device &device();
   kwx::scene::Graphics &graphics() { return *graphics_; }
   kwx::wayland::Compositor &compositor() { return *compositor_; }
@@ -104,7 +104,7 @@ public:
   kwx::scene::RectNode &fullscreenBackdrop() { return fullscreenBackdrop_; }
   // True when another Wayland or X11 display hosts this one.
   bool nested() const { return nested_; }
-  const std::string &backendName() const { return backendName_; }
+  const std::string &platformName() const { return platformName_; }
 
   // In the order they came; the first is the primary output.
   const std::vector<std::unique_ptr<Output>> &outputs() const {
@@ -147,8 +147,8 @@ private:
   std::unique_ptr<kwx::EventLoop> loop_;
   std::unique_ptr<kwx::wayland::Display> display_;
   std::unique_ptr<kwx::wayland::Session> session_;
-  std::unique_ptr<kwx::wayland::Backend> backend_;
-  // Outputs a headless or nested backend gets once it is created.
+  std::unique_ptr<kwx::wayland::Platform> platform_;
+  // Outputs a headless or nested platform gets once it is created.
   std::function<void()> addInitialOutputs_;
   std::unique_ptr<kwx::scene::Graphics> graphics_;
   std::unique_ptr<kwx::wayland::Compositor> compositor_;
@@ -157,7 +157,7 @@ private:
   kwx::scene::RectNode background_;
   kwx::scene::RectNode fullscreenBackdrop_;
   std::vector<std::unique_ptr<Output>> outputs_;
-  std::string backendName_;
+  std::string platformName_;
   bool nested_ = false;
   bool running_ = false;
   int status_ = 0;

@@ -21,7 +21,7 @@ using namespace LunaDash;
 
 int main() {
   DisplayServer::Options options;
-  options.backend = "headless";
+  options.platform = "headless";
   options.outputSize = {640, 360};
   std::string error;
   auto server = DisplayServer::create(options, &error);

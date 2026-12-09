@@ -5,10 +5,10 @@
 #include "core/log/Log.hpp"
 #include "core/log/StallTrace.hpp"
 
-#include "krakenwx/wayland/backend/drm/Drm.hpp"
-#include "krakenwx/wayland/backend/headless/Headless.hpp"
-#include "krakenwx/wayland/backend/wayland/WaylandBackend.hpp"
-#include "krakenwx/wayland/backend/x11/X11Backend.hpp"
+#include "krakenwx/wayland/platform/drm/Drm.hpp"
+#include "krakenwx/wayland/platform/headless/Headless.hpp"
+#include "krakenwx/wayland/platform/wayland/WaylandPlatform.hpp"
+#include "krakenwx/wayland/platform/x11/X11Platform.hpp"
 #include "krakenwx/wayland/session/Session.hpp"
 
 #include <algorithm>
@@ -148,7 +148,7 @@ DisplayServer::~DisplayServer() {
   outputs_.clear();
 }
 
-kwx::gfx::Device &DisplayServer::device() { return backend_->device(); }
+kwx::gfx::Device &DisplayServer::device() { return platform_->device(); }
 
 bool DisplayServer::init(std::string *error) {
   display_ = kwx::wayland::Display::create(*loop_);
@@ -175,9 +175,9 @@ bool DisplayServer::init(std::string *error) {
                              "support, or choose --graphics auto."
                            : "No renderer could start on the render node.");
   graphics_->setBackground(kBackground);
-  logInfo("LunaDash renderer: %s on the %s backend",
+  logInfo("LunaDash renderer: %s on the %s platform",
           graphics_->api() == Api::Vulkan ? "vulkan" : "gles",
-          backendName_.c_str());
+          platformName_.c_str());
 
   compositor_ = kwx::wayland::Compositor::create(
       *display_, {DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888, DRM_FORMAT_ABGR8888,
@@ -185,59 +185,59 @@ bool DisplayServer::init(std::string *error) {
   if (!compositor_)
     return fail(error, "Could not create the wl_compositor global.");
 
-  newOutput_ = backend_->newOutput.connect(
+  newOutput_ = platform_->newOutput.connect(
       [this](kwx::wayland::Output &output) { addOutput(output); });
   updateBackground();
   return true;
 }
 
 bool DisplayServer::openDisplays(std::string *error) {
-  std::string name = options_.backend;
+  std::string name = options_.platform;
   if (name == "auto")
     name = !environmentValue("WAYLAND_DISPLAY").empty() ? "wayland"
            : !environmentValue("DISPLAY").empty()       ? "x11"
                                                         : "drm";
-  backendName_ = name;
+  platformName_ = name;
   nested_ = name == "wayland" || name == "x11";
   const int width = options_.outputSize.width();
   const int height = options_.outputSize.height();
   if (name == "headless") {
-    auto backend = kwx::wayland::headless::Backend::create(*loop_);
-    if (!backend)
-      return fail(error, "The headless backend found no render node.");
-    auto *raw = backend.get();
+    auto platform = kwx::wayland::headless::Platform::create(*loop_);
+    if (!platform)
+      return fail(error, "The headless platform found no render node.");
+    auto *raw = platform.get();
     addInitialOutputs_ = [this, raw, width, height] {
       raw->addOutput({width, height, kDefaultRefreshMilliHz, true},
                      graphics_->renderFormats());
     };
-    backend_ = std::move(backend);
+    platform_ = std::move(platform);
   } else if (name == "wayland") {
-    auto backend = kwx::wayland::nested::WaylandBackend::create(*loop_);
-    if (!backend)
+    auto platform = kwx::wayland::nested::WaylandPlatform::create(*loop_);
+    if (!platform)
       return fail(error, "Could not connect to the host Wayland compositor.");
-    auto *raw = backend.get();
+    auto *raw = platform.get();
     addInitialOutputs_ = [raw, width, height] {
       raw->addOutput(width, height);
     };
-    backend_ = std::move(backend);
+    platform_ = std::move(platform);
   } else if (name == "x11") {
-    auto backend = kwx::wayland::nested::X11Backend::create(*loop_);
-    if (!backend)
+    auto platform = kwx::wayland::nested::X11Platform::create(*loop_);
+    if (!platform)
       return fail(error, "Could not connect to the host X server.");
-    auto *raw = backend.get();
+    auto *raw = platform.get();
     addInitialOutputs_ = [raw, width, height] {
       raw->addOutput(width, height);
     };
-    backend_ = std::move(backend);
+    platform_ = std::move(platform);
   } else if (name == "drm") {
     session_ = kwx::wayland::Session::create(*loop_);
     if (!session_)
       return fail(error, "Could not take the seat (logind, seatd or direct).");
-    backend_ = kwx::wayland::drm::Backend::create(*loop_, *session_);
-    if (!backend_)
+    platform_ = kwx::wayland::drm::Platform::create(*loop_, *session_);
+    if (!platform_)
       return fail(error, "No GPU with a display could be opened.");
   } else {
-    return fail(error, "Unknown backend: " + name);
+    return fail(error, "Unknown platform: " + name);
   }
   return true;
 }
@@ -245,7 +245,7 @@ bool DisplayServer::openDisplays(std::string *error) {
 bool DisplayServer::start(const std::string &socket, std::string *error) {
   if (!display_->addSocket(socket))
     return fail(error, "Could not open the Wayland socket " + socket + ".");
-  if (!nested_ && backendName_ != "headless" && socket != "wayland-0") {
+  if (!nested_ && platformName_ != "headless" && socket != "wayland-0") {
     if (display_->addSocket("wayland-0"))
       logInfo("LunaDash Wayland compatibility socket: wayland-0");
     else
@@ -254,8 +254,8 @@ bool DisplayServer::start(const std::string &socket, std::string *error) {
   }
   if (addInitialOutputs_)
     std::exchange(addInitialOutputs_, {})();
-  if (!backend_->start())
-    return fail(error, "The " + backendName_ + " backend could not start.");
+  if (!platform_->start())
+    return fail(error, "The " + platformName_ + " platform could not start.");
   return true;
 }
 
