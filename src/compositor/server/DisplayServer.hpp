@@ -54,7 +54,7 @@ public:
     explicit Layers(kwx::scene::Tree &root)
         : background(root), bottom(root), normal(root), animation(root),
           overview(root), top(root), fullscreen(root), overlay(root),
-          splash(root) {}
+          splash(root), lock(root) {}
     kwx::scene::Tree background;
     kwx::scene::Tree bottom;
     kwx::scene::Tree normal;
@@ -66,6 +66,8 @@ public:
     kwx::scene::Tree overlay;
     // The session splash, above everything while the shell starts.
     kwx::scene::Tree splash;
+    // The lock screen, above everything while the session is locked.
+    kwx::scene::Tree lock;
   };
 
   // An output and what it shows of the scene.

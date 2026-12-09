@@ -7,7 +7,9 @@ set(LUDASH_TEST_PROTOCOLS
     "${WAYLAND_PROTOCOLS_DATADIR}/stable/xdg-shell/xdg-shell.xml"
     "${WAYLAND_PROTOCOLS_DATADIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml"
     "${WAYLAND_PROTOCOLS_DATADIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml"
-    "${PROJECT_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml")
+    "${WAYLAND_PROTOCOLS_DATADIR}/staging/ext-session-lock/ext-session-lock-v1.xml"
+    "${PROJECT_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml"
+    "${PROJECT_SOURCE_DIR}/protocols/wlr-screencopy-unstable-v1.xml")
 set(LUDASH_TEST_PROTOCOL_SOURCES)
 foreach(xml IN LISTS LUDASH_TEST_PROTOCOLS)
     get_filename_component(protocol "${xml}" NAME_WE)
@@ -39,3 +41,5 @@ ludash_test(DisplayServerTest ludash-display-server ludash-desktop-preferences
     PkgConfig::LUDASH_GIO)
 ludash_test(LayerSurfacesTest ludash-display-server ludash-test-client)
 ludash_test(InputSeatTest ludash-display-server ludash-test-client)
+ludash_test(LockScreenTest ludash-display-server ludash-test-client)
+ludash_test(OutputCaptureTest ludash-display-server ludash-test-client)

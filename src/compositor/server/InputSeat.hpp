@@ -67,7 +67,12 @@ public:
                                    double *localY) const;
   // Sends the pointer to what is under it now (something moved or went).
   void refocusPointer(std::uint32_t timeMs);
+  // Gives `surface` the keyboard; while locked, only a lock surface.
   void focusKeyboard(kwx::wayland::Surface *surface);
+  // While the session is locked only what is in `lock` gets input, and the
+  // compositor's key and button filters and the input method get none;
+  // nullptr unlocks.
+  void setLock(const kwx::scene::Tree *lock);
 
   // A key before clients see it; true keeps it from them (its release too).
   std::function<bool(const KeyPress &)> keyFilter;
@@ -83,6 +88,8 @@ private:
   void activity();
   // Where `surface` is shown, as a transform to layout coordinates.
   const kwx::scene::Node *nodeOf(const kwx::wayland::Surface &surface) const;
+  // Whether `node` is shown while locked.
+  bool unlocked(const kwx::scene::Node &node) const;
   void placeInputPopups();
   // The constraint of the surface under the pointer, active while the
   // pointer is in its region.
@@ -136,6 +143,7 @@ private:
   double originX_ = 0;
   double originY_ = 0;
   bool placed_ = false;
+  const kwx::scene::Tree *lock_ = nullptr;
   kwx::wayland::PointerConstraint *constraint_ = nullptr;
   kwx::Signal<>::Connection constraintDestroying_;
   kwx::wayland::Drag *drag_ = nullptr;

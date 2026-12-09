@@ -201,6 +201,10 @@ void InputSeat::key(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
   // A key the compositor took stays its own until released.
   if (!pressed && keptKeys_.erase(code))
     return;
+  if (lock_) {
+    seat_->sendKey(timeMs, code, pressed);
+    return;
+  }
   if (pressed && keyFilter && keyFilter(press)) {
     keptKeys_.insert(code);
     return;
@@ -344,7 +348,7 @@ void InputSeat::warp(double x, double y) {
 Surface *InputSeat::surfaceAt(double x, double y, double *localX,
                               double *localY) const {
   const auto hit = server_.scene().nodeAt(x, y);
-  if (!hit || !hit->node->data)
+  if (!hit || !hit->node->data || !unlocked(*hit->node))
     return nullptr;
   *localX = hit->x;
   *localY = hit->y;
@@ -392,7 +396,7 @@ void InputSeat::button(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
       drag_->drop(timeMs);
     return;
   }
-  if (pressed && buttonFilter && buttonFilter(code, pressed)) {
+  if (pressed && !lock_ && buttonFilter && buttonFilter(code, pressed)) {
     keptButtons_.insert(code);
     return;
   }
@@ -489,7 +493,33 @@ void InputSeat::placeInputPopups() {
 }
 
 void InputSeat::focusKeyboard(Surface *surface) {
+  if (lock_ && surface) {
+    const kwx::scene::Node *node = nodeOf(*surface);
+    if (!node || !unlocked(*node))
+      return;
+  }
   seat_->setKeyboardFocus(surface);
+}
+
+bool InputSeat::unlocked(const kwx::scene::Node &node) const {
+  if (!lock_)
+    return true;
+  for (const kwx::scene::Node *at = &node; at; at = at->parent())
+    if (at == lock_)
+      return true;
+  return false;
+}
+
+void InputSeat::setLock(const kwx::scene::Tree *lock) {
+  lock_ = lock;
+  // Nothing held from before goes on: grabs, the keyboard and the pointer
+  // start over.
+  grabbed_ = nullptr;
+  grabbedDestroying_.disconnect();
+  pressed_.clear();
+  if (lock)
+    seat_->setKeyboardFocus(nullptr);
+  refocusPointer(0);
 }
 
 void InputSeat::stepShake() {

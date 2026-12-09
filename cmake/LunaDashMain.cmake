@@ -381,7 +381,9 @@ add_library(ludash-display-server
     src/compositor/server/InputDevices.cpp
     src/compositor/server/InputPreferences.cpp
     src/compositor/server/InputSeat.cpp
-    src/compositor/server/LayerSurfaces.cpp)
+    src/compositor/server/LayerSurfaces.cpp
+    src/compositor/server/LockScreen.cpp
+    src/compositor/server/OutputCapture.cpp)
 target_include_directories(ludash-display-server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ludash-display-server
     PUBLIC KrakenWX::wayland ludash-json
