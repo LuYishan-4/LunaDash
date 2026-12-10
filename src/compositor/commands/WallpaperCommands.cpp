@@ -21,7 +21,7 @@ constexpr std::string_view addFavoritePrefix = "add:";
 constexpr std::string_view removeFavoritePrefix = "remove:";
 
 // The palette follows the selected wallpaper (image or video poster).
-void refreshPaletteForSelection(wl_event_loop *eventLoop) {
+void refreshPaletteForSelection(kwx::EventLoop &eventLoop) {
   const auto path = wallpaperImagePath();
   refreshWallpaperPalette(eventLoop, path, wallpaperIsVideo(path));
 }
@@ -63,7 +63,7 @@ void CompositorCommands::registerWallpaperCommands(CommandRegistry &registry) {
     std::string error;
     if (!selectRandomWallpaper(&error))
       return commandError(error);
-    refreshPaletteForSelection(c.d->eventLoop);
+    refreshPaletteForSelection(c.d->eventLoop());
     return {};
   });
   // A local path or file:// URL.
@@ -74,14 +74,14 @@ void CompositorCommands::registerWallpaperCommands(CommandRegistry &registry) {
     std::string error;
     if (!setWallpaperImage(path, &error))
       return commandError(error);
-    refreshPaletteForSelection(c.d->eventLoop);
+    refreshPaletteForSelection(c.d->eventLoop());
     return {};
   });
   registry.add("wallpaper-default", [](C &c, const R &) -> CommandResult {
     std::string error;
     if (!resetWallpaperImage(&error))
       return commandError(error);
-    refreshPaletteForSelection(c.d->eventLoop);
+    refreshPaletteForSelection(c.d->eventLoop());
     return {};
   });
   // Selects a built-in shader wallpaper; the wallpaper settings validate the index.

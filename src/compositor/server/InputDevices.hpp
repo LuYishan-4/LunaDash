@@ -45,6 +45,9 @@ public:
   void setLeds(std::uint32_t leds);
   // What the seat can offer clients: kwx::wayland::Seat capability bits.
   std::uint32_t capabilities() const;
+  // The keyboards and the number of pointers, for `lunadashctl debug`; a
+  // nested session's are the host's, one of each.
+  nlohmann::json describe() const;
 
   // A device came or went.
   kwx::Signal<> devicesChanged;

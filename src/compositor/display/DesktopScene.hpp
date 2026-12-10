@@ -22,6 +22,10 @@ inline constexpr int kNeutralTemperature = 6500;
 // neutral.
 std::optional<kwx::render::Encoding> nightLightEncoding(int kelvin);
 
+// Whether `api` names a renderer: auto, opengl, gles or vulkan.
+bool validGraphicsApi(const std::string &api);
+// What `graphics` renders with: gles or vulkan.
+const char *graphicsName(const kwx::scene::Graphics &graphics);
 // The renderer named `api` (auto, opengl, gles or vulkan) on `device`,
 // clearing to the desktop background; nullptr, with `error` set, when it
 // cannot start. Automatic selection takes Vulkan when OpenGL ES cannot

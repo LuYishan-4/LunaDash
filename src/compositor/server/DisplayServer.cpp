@@ -146,23 +146,17 @@ SceneOutput::Config DisplayServer::Output::initialConfig() const {
   return config;
 }
 
-std::unique_ptr<DisplayServer> DisplayServer::create(const Options &options,
+std::unique_ptr<DisplayServer> DisplayServer::create(MainLoop &loop,
+                                                     const Options &options,
                                                      std::string *error) {
-  auto loop = MainLoop::create();
-  if (!loop) {
-    fail(error, "Could not create the event loop.");
-    return nullptr;
-  }
-  std::unique_ptr<DisplayServer> server(
-      new DisplayServer(options, std::move(loop)));
+  std::unique_ptr<DisplayServer> server(new DisplayServer(options, loop));
   if (!server->init(error))
     return nullptr;
   return server;
 }
 
-DisplayServer::DisplayServer(const Options &options,
-                             std::unique_ptr<MainLoop> loop)
-    : options_(options), loop_(std::move(loop)), layers_(scene_.root()),
+DisplayServer::DisplayServer(const Options &options, MainLoop &loop)
+    : options_(options), loop_(loop), layers_(scene_.root()),
       background_(layers_.background, 1, 1, kDesktopBackground),
       fullscreenBackdrop_(layers_.fullscreen, 1, 1, {0, 0, 0, 1}) {
   fullscreenBackdrop_.setEnabled(false);

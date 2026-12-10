@@ -16,7 +16,7 @@ public:
   using Completion =
       std::function<void(const std::string &path, const std::string &error)>;
 
-  explicit ScreenCapture(wl_event_loop *eventLoop);
+  explicit ScreenCapture(kwx::EventLoop &eventLoop);
   ~ScreenCapture();
 
   ScreenCapture(const ScreenCapture &) = delete;

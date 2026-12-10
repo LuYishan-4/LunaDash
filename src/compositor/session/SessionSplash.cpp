@@ -1,9 +1,10 @@
 #include "compositor/session/SessionSplash.hpp"
 
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/WindowTuning.hpp"
 #include "compositor/window/animation/SceneAnimation.hpp"
-#include "core/process/LoopTask.hpp"
+#include <krakenwx/core/LoopTask.hpp>
+#include <krakenwx/gfx/Buffer.hpp>
+#include <krakenwx/scene/Node.hpp>
 
 #include <drm_fourcc.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 namespace LunaDash {
@@ -26,33 +28,6 @@ constexpr double kRunnerSeconds = 1.6;
 constexpr double kMarkFadeSeconds = 0.3;
 constexpr std::array<float, 3> kBackground{0.043f, 0.055f, 0.075f};
 constexpr std::array<float, 3> kRunner{0.612f, 0.796f, 0.984f};
-
-// Premultiplied ARGB8888 pixels in memory.
-struct PixelBuffer {
-  wlr_buffer base;
-  std::vector<std::uint32_t> pixels;
-};
-
-const wlr_buffer_impl pixelBufferImpl = {
-    .destroy =
-        [](wlr_buffer *buffer) {
-          delete reinterpret_cast<PixelBuffer *>(buffer);
-        },
-    .get_dmabuf = nullptr,
-    .get_shm = nullptr,
-    .begin_data_ptr_access =
-        [](wlr_buffer *buffer, uint32_t flags, void **data, uint32_t *format,
-           size_t *stride) {
-          if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE)
-            return false;
-          auto *pixels = reinterpret_cast<PixelBuffer *>(buffer);
-          *data = pixels->pixels.data();
-          *format = DRM_FORMAT_ARGB8888;
-          *stride = static_cast<size_t>(buffer->width) * 4;
-          return true;
-        },
-    .end_data_ptr_access = [](wlr_buffer *) {},
-};
 
 // On the task's thread.
 std::vector<std::uint32_t> decodeMark(const std::filesystem::path &path) {
@@ -87,21 +62,26 @@ double easeInOut(double t) {
   return t < 0.5 ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3) / 2;
 }
 
-void setColor(wlr_scene_rect *rect, const std::array<float, 3> &rgb,
+void setColor(kwx::scene::RectNode &rect, const std::array<float, 3> &rgb,
               float alpha) {
-  const float color[4] = {rgb[0] * alpha, rgb[1] * alpha, rgb[2] * alpha,
-                          alpha};
-  wlr_scene_rect_set_color(rect, color);
+  rect.setColor({rgb[0] * alpha, rgb[1] * alpha, rgb[2] * alpha, alpha});
 }
 } // namespace
 
 struct SessionSplash::Impl {
-  wlr_scene_tree *tree = nullptr;
-  wlr_scene_rect *background = nullptr;
-  wlr_scene_buffer *mark = nullptr;
-  wlr_scene_rect *track = nullptr;
-  wlr_scene_rect *runner = nullptr;
-  std::unique_ptr<LoopTask> decode;
+  explicit Impl(kwx::scene::Tree &parent)
+      : tree(parent), background(tree, 1, 1, {}), mark(tree),
+        track(tree, kTrackWidth, kTrackHeight, {}),
+        runner(tree, kRunnerWidth, kTrackHeight, {}) {
+    tree.setInput(false);
+  }
+
+  kwx::scene::Tree tree;
+  kwx::scene::RectNode background;
+  kwx::scene::BufferNode mark;
+  kwx::scene::RectNode track;
+  kwx::scene::RectNode runner;
+  std::unique_ptr<kwx::LoopTask> decode;
   std::vector<std::uint32_t> markPixels;
   std::uint64_t startNs = 0;
   std::uint64_t lastNs = 0;
@@ -116,44 +96,34 @@ struct SessionSplash::Impl {
     decode.reset();
     if (markPixels.empty())
       return;
-    auto *buffer = new PixelBuffer{{}, std::move(markPixels)};
-    wlr_buffer_init(&buffer->base, &pixelBufferImpl, kMarkPixels, kMarkPixels);
-    wlr_scene_buffer_set_buffer(mark, &buffer->base);
-    wlr_buffer_drop(&buffer->base);
-    wlr_scene_buffer_set_dest_size(mark, kMarkSize, kMarkSize);
+    auto buffer = kwx::gfx::MemoryBuffer::create(kMarkPixels, kMarkPixels,
+                                                 DRM_FORMAT_ARGB8888);
+    for (int y = 0; y < kMarkPixels; ++y)
+      std::memcpy(buffer->data() + std::size_t(y) * buffer->stride(),
+                  markPixels.data() + std::size_t(y) * kMarkPixels,
+                  std::size_t{kMarkPixels} * 4);
+    markPixels.clear();
+    mark.setBuffer(std::move(buffer));
+    mark.setSize(kMarkSize, kMarkSize);
     markReady = true;
   }
 };
 
-SessionSplash::SessionSplash(wlr_scene_tree *parent, wl_event_loop *loop,
+SessionSplash::SessionSplash(kwx::scene::Tree &parent, kwx::EventLoop &loop,
                              const std::filesystem::path &markPath)
-    : d(std::make_unique<Impl>()) {
-  d->tree = wlr_scene_tree_create(parent);
-  if (!d->tree)
-    return;
-  const float clear[4] = {};
-  d->background = wlr_scene_rect_create(d->tree, 1, 1, clear);
-  d->mark = wlr_scene_buffer_create(d->tree, nullptr);
-  d->track = wlr_scene_rect_create(d->tree, kTrackWidth, kTrackHeight, clear);
-  d->runner = wlr_scene_rect_create(d->tree, kRunnerWidth, kTrackHeight, clear);
+    : d(std::make_unique<Impl>(parent)) {
   if (!markPath.empty())
-    d->decode = std::make_unique<LoopTask>(
+    d->decode = std::make_unique<kwx::LoopTask>(
         loop,
         [impl = d.get(), markPath] { impl->markPixels = decodeMark(markPath); },
         [impl = d.get()] { impl->showMark(); });
 }
 
-SessionSplash::~SessionSplash() {
-  d->decode.reset();
-  if (d->tree)
-    wlr_scene_node_destroy(&d->tree->node);
-}
+SessionSplash::~SessionSplash() { d->decode.reset(); }
 
 void SessionSplash::finish() { d->finished = true; }
 
 bool SessionSplash::advance(std::uint64_t nowNs, int width, int height) {
-  if (!d->tree || !d->background || !d->mark || !d->track || !d->runner)
-    return false;
   if (!d->startNs)
     d->startNs = d->lastNs = nowNs;
   const double step =
@@ -169,23 +139,24 @@ bool SessionSplash::advance(std::uint64_t nowNs, int width, int height) {
   }
   const auto fade = static_cast<float>(d->fade);
 
-  wlr_scene_rect_set_size(d->background, std::max(1, width), std::max(1, height));
+  d->background.setSize(static_cast<float>(std::max(1, width)),
+                        static_cast<float>(std::max(1, height)));
   setColor(d->background, kBackground, fade);
 
   const int markX = (width - kMarkSize) / 2;
   const int markY = height / 2 - kMarkSize / 2 - kTrackGap / 2;
-  wlr_scene_node_set_position(&d->mark->node, markX, markY);
+  d->mark.setPosition(static_cast<float>(markX), static_cast<float>(markY));
   if (d->markReady && !d->markShownNs)
     d->markShownNs = nowNs;
   const double markAlpha =
       d->markShownNs
           ? std::min(1.0, (nowNs - d->markShownNs) / 1e9 / kMarkFadeSeconds)
           : 0.0;
-  wlr_scene_buffer_set_opacity(d->mark, static_cast<float>(markAlpha) * fade);
+  d->mark.setOpacity(static_cast<float>(markAlpha) * fade);
 
   const int trackX = (width - kTrackWidth) / 2;
   const int trackY = markY + kMarkSize + kTrackGap;
-  wlr_scene_node_set_position(&d->track->node, trackX, trackY);
+  d->track.setPosition(static_cast<float>(trackX), static_cast<float>(trackY));
   setColor(d->track, {1.0f, 1.0f, 1.0f}, 0.10f * fade);
 
   // The light crosses the bar and leaves it, clipped to it.
@@ -195,10 +166,11 @@ bool SessionSplash::advance(std::uint64_t nowNs, int width, int height) {
       -kRunnerWidth + (kTrackWidth + kRunnerWidth) * easeInOut(cycle)));
   const int start = std::clamp(left, 0, kTrackWidth);
   const int end = std::clamp(left + kRunnerWidth, 0, kTrackWidth);
-  wlr_scene_node_set_enabled(&d->runner->node, end > start);
+  d->runner.setEnabled(end > start);
   if (end > start) {
-    wlr_scene_rect_set_size(d->runner, end - start, kTrackHeight);
-    wlr_scene_node_set_position(&d->runner->node, trackX + start, trackY);
+    d->runner.setSize(static_cast<float>(end - start), kTrackHeight);
+    d->runner.setPosition(static_cast<float>(trackX + start),
+                          static_cast<float>(trackY));
     setColor(d->runner, kRunner, fade);
   }
   return true;

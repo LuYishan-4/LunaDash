@@ -9,6 +9,7 @@
 #include <linux/input-event-codes.h>
 
 #include <cmath>
+#include <utility>
 
 using namespace LunaDash;
 
@@ -140,7 +141,8 @@ int main() {
   options.platform = "headless";
   options.outputSize = {640, 360};
   std::string error;
-  auto server = DisplayServer::create(options, &error);
+  auto loop = MainLoop::create();
+  auto server = DisplayServer::create(*loop, options, &error);
   CHECK(server);
   auto layers = LayerSurfaces::create(*server);
   InputSeat input(*server);
@@ -156,9 +158,10 @@ int main() {
   CHECK(input.x() == 320 && input.y() == 180);
   CHECK(!input.cursor().hidden());
 
-  std::vector<std::uint32_t> filtered;
+  // Presses and releases, the release of a kept key included.
+  std::vector<std::pair<std::uint32_t, bool>> filtered;
   input.keyFilter = [&](const InputSeat::KeyPress &press) {
-    filtered.push_back(press.key);
+    filtered.emplace_back(press.key, press.pressed);
     return press.key == KEY_A;
   };
   InputDevices &devices = input.devices();
@@ -278,7 +281,12 @@ int main() {
       for (const auto key : {KEY_A, KEY_S})
         for (const bool pressed : {true, false})
           devices.key.emit(6, key, pressed);
-      CHECK(filtered == std::vector<std::uint32_t>({KEY_A, KEY_S}));
+      {
+        using Keys = std::vector<std::pair<std::uint32_t, bool>>;
+        const Keys expected{
+            {KEY_A, true}, {KEY_A, false}, {KEY_S, true}, {KEY_S, false}};
+        CHECK(filtered == expected);
+      }
       input.warp(60, 60);
       devices.pointerScroll.emit({7, kwx::wayland::Seat::Axis::Vertical, 10,
                                   120, kwx::wayland::Seat::AxisSource::Wheel,

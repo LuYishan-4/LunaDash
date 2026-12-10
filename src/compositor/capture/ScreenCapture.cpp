@@ -60,7 +60,7 @@ std::string diagnostic(const std::string &output) {
 }
 } // namespace
 
-ScreenCapture::ScreenCapture(wl_event_loop *eventLoop) : process_(eventLoop) {}
+ScreenCapture::ScreenCapture(kwx::EventLoop &eventLoop) : process_(eventLoop) {}
 
 ScreenCapture::~ScreenCapture() {
   process_.cancel();

@@ -4,8 +4,12 @@
 #include <filesystem>
 #include <memory>
 
-struct wl_event_loop;
-struct wlr_scene_tree;
+namespace kwx {
+class EventLoop;
+}
+namespace kwx::scene {
+class Tree;
+}
 
 namespace LunaDash {
 
@@ -15,7 +19,7 @@ namespace LunaDash {
 class SessionSplash {
 public:
   // `mark` is decoded on a thread; the bar runs meanwhile.
-  SessionSplash(wlr_scene_tree *parent, wl_event_loop *loop,
+  SessionSplash(kwx::scene::Tree &parent, kwx::EventLoop &loop,
                 const std::filesystem::path &mark);
   ~SessionSplash();
   SessionSplash(const SessionSplash &) = delete;

@@ -27,11 +27,25 @@ int MainLoop::run() {
   std::vector<GPollFD> glibDescriptors(16);
   std::vector<pollfd> descriptors;
   while (running_) {
-    if (!loop_->dispatch(0)) {
+    const auto started = std::chrono::steady_clock::now();
+    StallTrace::beginDispatch();
+    const bool dispatched = loop_->dispatch(0);
+    StallTrace::endDispatch("wayland");
+    if (!dispatched) {
       logCritical("LunaDash event dispatch failed.");
       status_ = 2;
       break;
     }
+    ++stats_.dispatches;
+    stats_.lastUsec = std::chrono::duration_cast<std::chrono::microseconds>(
+                          std::chrono::steady_clock::now() - started)
+                          .count();
+    stats_.maxUsec = std::max(stats_.maxUsec, stats_.lastUsec);
+    if (stats_.lastUsec >= 8000)
+      ++stats_.slow;
+    if (profile_ && stats_.lastUsec > 25000)
+      logWarning("LunaDash event-loop dispatch: %.3f ms",
+                 static_cast<double>(stats_.lastUsec) / 1000.0);
     if (!running_)
       break;
     gint maxPriority = 0;
@@ -91,8 +105,8 @@ bool MainLoop::schedule(int delayMilliseconds, std::function<void()> callback) {
   auto *slot = &callbacks_.emplace_back();
   auto timer = loop_->timer([this, slot, run = std::move(callback)] {
     // The timer goes before the callback runs: it may schedule more.
-    auto keep = std::move(run);
-    std::erase_if(callbacks_, [slot](const auto &t) { return &t == slot; });
+    auto keep = run;
+    callbacks_.remove_if([slot](const auto &t) { return &t == slot; });
     keep();
   });
   if (!timer) {

@@ -3,7 +3,7 @@
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/process/ExecutableLookup.hpp"
-#include "core/process/LoopTask.hpp"
+#include <krakenwx/core/LoopTask.hpp>
 #include "core/process/ProcessRunner.hpp"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -31,11 +31,11 @@ struct PaletteTask {
   bool decoded = false;
   std::string accent;
   std::string secondaryAccent;
-  std::unique_ptr<LoopTask> task;
+  std::unique_ptr<kwx::LoopTask> task;
 };
 
 struct MediaState {
-  wl_event_loop *eventLoop = nullptr;
+  kwx::EventLoop *eventLoop = nullptr;
   std::unique_ptr<ProcessRunner> optimizationRunner;
   std::unique_ptr<ProcessRunner> extractionRunner;
   std::unique_ptr<PaletteTask> palette;
@@ -217,8 +217,8 @@ void extractPalette(const std::filesystem::path &imagePath,
   palette->original = original;
   palette->failure = std::move(failure);
   palette->generation = state.generation;
-  palette->task = std::make_unique<LoopTask>(
-      state.eventLoop, [raw = palette.get()] { decodePalette(*raw); },
+  palette->task = std::make_unique<kwx::LoopTask>(
+      *state.eventLoop, [raw = palette.get()] { decodePalette(*raw); },
       finishPalette);
   if (!palette->task->started()) {
     state.error = "Could not start reading the wallpaper colours.";
@@ -398,16 +398,12 @@ nlohmann::json wallpaperMediaStatus() {
           {"ffmpegAvailable", !findExecutable("ffmpeg").empty()}};
 }
 
-void refreshWallpaperPalette(wl_event_loop *eventLoop,
+void refreshWallpaperPalette(kwx::EventLoop &eventLoop,
                              const std::filesystem::path &path, bool video) {
   auto &state = mediaState();
-  if (!eventLoop) {
-    state.error = "Wallpaper processing requires the compositor event loop.";
-    return;
-  }
-  if (state.eventLoop && state.eventLoop != eventLoop)
+  if (state.eventLoop && state.eventLoop != &eventLoop)
     cancelWallpaperPalette();
-  state.eventLoop = eventLoop;
+  state.eventLoop = &eventLoop;
   if (!state.optimizationRunner)
     state.optimizationRunner =
         std::make_unique<ProcessRunner>(eventLoop, false);

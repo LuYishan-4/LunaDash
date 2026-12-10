@@ -1,47 +1,43 @@
 #pragma once
 
+#include "krakenwx/core/Signal.hpp"
+
 #include <functional>
+#include <memory>
 #include <vector>
 
-struct wl_display;
-struct wl_listener;
-struct wlr_output;
-struct wlr_ext_workspace_manager_v1;
-struct wlr_ext_workspace_group_handle_v1;
-struct wlr_ext_workspace_handle_v1;
+namespace kwx::wayland {
+class Display;
+class OutputGlobal;
+class Workspace;
+class WorkspaceGroup;
+class WorkspaceManager;
+} // namespace kwx::wayland
 
 namespace LunaDash {
 
-
+// The workspaces on ext_workspace_manager_v1: one group on every output,
+// numbered workspaces a client can activate, and a new one it can ask for.
 class WorkspaceProtocol final {
 public:
-
-  WorkspaceProtocol(wl_display *display, std::function<void(int index)> activate,
+  WorkspaceProtocol(kwx::wayland::Display &display,
+                    std::function<void(int index)> activate,
                     std::function<void()> create);
   ~WorkspaceProtocol();
   WorkspaceProtocol(const WorkspaceProtocol &) = delete;
   WorkspaceProtocol &operator=(const WorkspaceProtocol &) = delete;
 
-  static bool supported();
-  bool valid() const { return manager_ != nullptr; }
-
-
-  void update(int count, int active, const std::vector<wlr_output *> &outputs);
-
-  struct Listeners;
+  void update(int count, int active,
+              const std::vector<kwx::wayland::OutputGlobal *> &outputs);
 
 private:
-  void onCommit(void *data);
-  void detach();
-
-  wlr_ext_workspace_manager_v1 *manager_ = nullptr;
-  wlr_ext_workspace_group_handle_v1 *group_ = nullptr;
-  std::vector<wlr_ext_workspace_handle_v1 *> workspaces_;
-  std::vector<wlr_output *> outputs_;
-  int active_ = -1;
   std::function<void(int)> activate_;
   std::function<void()> create_;
-  Listeners *listeners_ = nullptr;
+  std::unique_ptr<kwx::wayland::WorkspaceManager> manager_;
+  std::unique_ptr<kwx::wayland::WorkspaceGroup> group_;
+  std::vector<std::unique_ptr<kwx::wayland::Workspace>> workspaces_;
+  int active_ = -1;
+  std::shared_ptr<void> committed_;
 };
 
 } // namespace LunaDash

@@ -17,12 +17,20 @@ void closeClient(ClientWindow *client);
 void setClientMinimizedHint(ClientWindow *client, bool minimized);
 void setClientMaximizedHint(ClientWindow *client, bool maximized);
 void setClientFullscreenHint(ClientWindow *client, bool fullscreen);
+// Tells an xdg window it is being resized by the pointer.
+void setClientResizing(ClientWindow *client, bool resizing);
 
 void configureClientSurface(ClientWindow *client, const Rect &rectangle);
 
 void applyClientContentScale(ClientWindow &client);
 
 Size clientCommittedSize(const ClientWindow &client);
+// Places the window's surfaces so its geometry starts at its tree, scaled
+// by its content scale.
+void placeClientContent(ClientWindow &client);
+// The window inside its surface, in surface coordinates: an xdg window
+// geometry, or all of an X11 surface.
+Rect clientWindowGeometry(const ClientWindow &client);
 // The smallest size the client accepts (0 where it sets none).
 Size clientMinimumSize(const ClientWindow &client);
 

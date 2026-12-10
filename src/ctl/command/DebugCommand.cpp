@@ -243,7 +243,7 @@ int bundle(ControlClient &client, int argc, char **argv) {
   for (const char *variable :
        {"XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "WAYLAND_DISPLAY",
         "DISPLAY", "LANG", "LUNADASH_CONTROL", "LUDASH_GRAPHICS", "LUDASH_SHELL_RENDERER",
-        "SLINTLU_RENDERER", "XCURSOR_THEME", "XCURSOR_SIZE", "WLR_RENDERER", "WLR_BACKENDS"})
+        "SLINTLU_RENDERER", "XCURSOR_THEME", "XCURSOR_SIZE"})
     if (const char *value = std::getenv(variable))
       environment << variable << "=" << value << "\n";
   write("environment.txt", environment.str());

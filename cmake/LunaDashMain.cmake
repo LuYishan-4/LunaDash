@@ -47,18 +47,9 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LUDASH_GIO REQUIRED IMPORTED_TARGET gio-2.0)
 pkg_check_modules(LUDASH_GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
-pkg_check_modules(WAYLAND_SERVER REQUIRED IMPORTED_TARGET wayland-server)
 pkg_check_modules(LUDASH_XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
-pkg_check_modules(LUDASH_LIBINPUT REQUIRED IMPORTED_TARGET libinput)
 pkg_check_modules(WAYLAND_PROTOCOLS REQUIRED wayland-protocols)
 pkg_get_variable(WAYLAND_PROTOCOLS_DATADIR wayland-protocols pkgdatadir)
-pkg_search_module(WLROOTS REQUIRED IMPORTED_TARGET
-    wlroots-0.20 wlroots-0.19 wlroots-0.18 "wlroots>=0.17")
-# wlroots public headers expose pixman and DRM types. Some distributions do
-# not propagate these include paths through wlroots' pkg-config metadata.
-pkg_check_modules(LUDASH_WLROOTS_HEADERS REQUIRED IMPORTED_TARGET pixman-1 libdrm)
-target_link_libraries(PkgConfig::WLROOTS INTERFACE PkgConfig::LUDASH_WLROOTS_HEADERS)
-message(STATUS "LunaDash compositor backend: wlroots ${WLROOTS_VERSION} (${WLROOTS_MODULE_NAME})")
 include(${CMAKE_CURRENT_LIST_DIR}/LunaDashKrakenWX.cmake)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.lunadash-revision")
@@ -80,13 +71,6 @@ add_compile_definitions(
     LUDASH_VERSION="${LUDASH_RELEASE_VERSION}"
     LUDASH_GIT_COMMIT="${LUNADASH_GIT_COMMIT}")
 
-include(${CMAKE_CURRENT_LIST_DIR}/modules/Renderer.cmake)
-
-add_library(ludash-xwayland src/compositor/xwayland/XWaylandSupport.cpp)
-target_include_directories(ludash-xwayland PUBLIC src)
-target_compile_definitions(ludash-xwayland PRIVATE WLR_USE_UNSTABLE=1)
-target_link_libraries(ludash-xwayland PUBLIC
-    ludash-executable-lookup PkgConfig::WLROOTS PkgConfig::WAYLAND_SERVER)
 add_library(ludash-wallpaper src/compositor/wallpaper/WallpaperSettings.cpp
     src/compositor/wallpaper/WallpaperPalette.cpp
     src/compositor/wallpaper/VideoWallpaperPlayer.cpp)
@@ -135,11 +119,10 @@ add_library(ludash-log src/core/log/Log.cpp src/core/log/StallTrace.cpp)
 target_include_directories(ludash-log PUBLIC src)
 add_library(ludash-executable-lookup src/core/process/ExecutableLookup.cpp)
 target_include_directories(ludash-executable-lookup PUBLIC src)
-add_library(ludash-process-runner src/core/process/ProcessRunner.cpp
-    src/core/process/LoopTask.cpp)
+add_library(ludash-process-runner src/core/process/ProcessRunner.cpp)
 target_include_directories(ludash-process-runner PUBLIC src)
 target_link_libraries(ludash-process-runner PUBLIC ludash-executable-lookup
-    PkgConfig::WAYLAND_SERVER
+    KrakenWX::common
     PRIVATE PkgConfig::LUDASH_GIO)
 add_library(ludash-crypto src/core/crypto/Sha256.cpp)
 target_include_directories(ludash-crypto PUBLIC src)
@@ -225,154 +208,6 @@ add_library(ludash-default-applications src/compositor/session/DefaultApplicatio
 target_include_directories(ludash-default-applications PUBLIC src)
 target_link_libraries(ludash-default-applications
     PUBLIC ludash-executable-lookup ludash-config-file)
-# wlroots public layer-shell headers include the scanner-generated
-# protocol declaration. Some distributions do not install that generated
-# header with libwlroots-dev, so generate declarations locally without
-# compiling a second protocol implementation.
-set(LUDASH_WLR_LAYER_PROTOCOL_HEADER
-    ${CMAKE_CURRENT_BINARY_DIR}/wlr-layer-shell-unstable-v1-protocol.h)
-add_custom_command(
-    OUTPUT ${LUDASH_WLR_LAYER_PROTOCOL_HEADER}
-    COMMAND ${WAYLAND_SCANNER} server-header
-            ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml
-            ${LUDASH_WLR_LAYER_PROTOCOL_HEADER}
-    DEPENDS protocols/wlr-layer-shell-unstable-v1.xml
-    VERBATIM)
-
-set(LUDASH_XDG_SHELL_PROTOCOL_HEADER
-    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.h)
-set(LUDASH_XDG_SHELL_PROTOCOL_XML
-    ${WAYLAND_PROTOCOLS_DATADIR}/stable/xdg-shell/xdg-shell.xml)
-if(NOT EXISTS "${LUDASH_XDG_SHELL_PROTOCOL_XML}")
-    message(FATAL_ERROR
-        "wayland-protocols xdg-shell XML not found: ${LUDASH_XDG_SHELL_PROTOCOL_XML}")
-endif()
-add_custom_command(
-    OUTPUT ${LUDASH_XDG_SHELL_PROTOCOL_HEADER}
-    COMMAND ${WAYLAND_SCANNER} server-header
-            ${LUDASH_XDG_SHELL_PROTOCOL_XML}
-            ${LUDASH_XDG_SHELL_PROTOCOL_HEADER}
-    DEPENDS ${LUDASH_XDG_SHELL_PROTOCOL_XML}
-    VERBATIM)
-
-# wlroots 0.17-0.19 include the generated cursor-shape declarations from wlr_cursor_shape_v1.h.
-set(LUDASH_CURSOR_SHAPE_PROTOCOL_HEADER
-    ${CMAKE_CURRENT_BINARY_DIR}/cursor-shape-v1-protocol.h)
-set(LUDASH_CURSOR_SHAPE_PROTOCOL_XML
-    ${WAYLAND_PROTOCOLS_DATADIR}/staging/cursor-shape/cursor-shape-v1.xml)
-if(NOT EXISTS "${LUDASH_CURSOR_SHAPE_PROTOCOL_XML}")
-    message(FATAL_ERROR
-        "wayland-protocols cursor-shape XML not found (wayland-protocols 1.32 or newer is required): ${LUDASH_CURSOR_SHAPE_PROTOCOL_XML}")
-endif()
-add_custom_command(
-    OUTPUT ${LUDASH_CURSOR_SHAPE_PROTOCOL_HEADER}
-    COMMAND ${WAYLAND_SCANNER} server-header
-            ${LUDASH_CURSOR_SHAPE_PROTOCOL_XML}
-            ${LUDASH_CURSOR_SHAPE_PROTOCOL_HEADER}
-    DEPENDS ${LUDASH_CURSOR_SHAPE_PROTOCOL_XML}
-    VERBATIM)
-
-# wlroots 0.17-0.19 include the generated pointer-constraints declarations from
-# wlr_pointer_constraints_v1.h.
-set(LUDASH_POINTER_CONSTRAINTS_PROTOCOL_HEADER
-    ${CMAKE_CURRENT_BINARY_DIR}/pointer-constraints-unstable-v1-protocol.h)
-set(LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML
-    ${WAYLAND_PROTOCOLS_DATADIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml)
-if(NOT EXISTS "${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML}")
-    message(FATAL_ERROR
-        "wayland-protocols pointer-constraints XML not found: ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML}")
-endif()
-add_custom_command(
-    OUTPUT ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_HEADER}
-    COMMAND ${WAYLAND_SCANNER} server-header
-            ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML}
-            ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_HEADER}
-    DEPENDS ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_XML}
-    VERBATIM)
-
-
-set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML
-    ${CMAKE_CURRENT_SOURCE_DIR}/protocols/ext-background-effect-v1.xml)
-set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_HEADER
-    ${CMAKE_CURRENT_BINARY_DIR}/ext-background-effect-v1-protocol.h)
-set(LUDASH_BACKGROUND_EFFECT_PROTOCOL_CODE
-    ${CMAKE_CURRENT_BINARY_DIR}/ext-background-effect-v1-protocol.c)
-add_custom_command(
-    OUTPUT ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_HEADER}
-    COMMAND ${WAYLAND_SCANNER} server-header
-            ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}
-            ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_HEADER}
-    DEPENDS ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}
-    VERBATIM)
-add_custom_command(
-    OUTPUT ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_CODE}
-    COMMAND ${WAYLAND_SCANNER} private-code
-            ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}
-            ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_CODE}
-    DEPENDS ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_XML}
-    VERBATIM)
-
-add_custom_target(ludash-wlroots-protocol-headers
-    DEPENDS ${LUDASH_WLR_LAYER_PROTOCOL_HEADER} ${LUDASH_XDG_SHELL_PROTOCOL_HEADER}
-            ${LUDASH_CURSOR_SHAPE_PROTOCOL_HEADER}
-            ${LUDASH_POINTER_CONSTRAINTS_PROTOCOL_HEADER})
-target_include_directories(ludash-xwayland PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-add_dependencies(ludash-xwayland ludash-wlroots-protocol-headers)
-
-# wlroots 0.19 exposes capture protocol enums in its public headers but does
-# not install the generated declarations on every distribution.
-if(WLROOTS_VERSION VERSION_GREATER_EQUAL "0.19")
-    set(LUDASH_EXT_CAPTURE_PROTOCOL_HEADER
-        ${CMAKE_CURRENT_BINARY_DIR}/ext-image-copy-capture-v1-protocol.h)
-    set(LUDASH_EXT_CAPTURE_PROTOCOL_XML
-        ${WAYLAND_PROTOCOLS_DATADIR}/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml)
-    if(NOT EXISTS "${LUDASH_EXT_CAPTURE_PROTOCOL_XML}")
-        message(FATAL_ERROR
-            "wayland-protocols capture XML not found: ${LUDASH_EXT_CAPTURE_PROTOCOL_XML}")
-    endif()
-    add_custom_command(
-        OUTPUT ${LUDASH_EXT_CAPTURE_PROTOCOL_HEADER}
-        COMMAND ${WAYLAND_SCANNER} server-header
-                ${LUDASH_EXT_CAPTURE_PROTOCOL_XML}
-                ${LUDASH_EXT_CAPTURE_PROTOCOL_HEADER}
-        DEPENDS ${LUDASH_EXT_CAPTURE_PROTOCOL_XML}
-        VERBATIM)
-endif()
-
-add_library(ludash-thumbnail-readback src/compositor/renderer/capture/ThumbnailReadback.c)
-target_include_directories(ludash-thumbnail-readback PUBLIC src)
-target_compile_definitions(ludash-thumbnail-readback PRIVATE WLR_USE_UNSTABLE=1)
-target_link_libraries(ludash-thumbnail-readback PUBLIC PkgConfig::WLROOTS)
-add_library(ludash-night-color src/compositor/renderer/color/NightColor.c)
-target_include_directories(ludash-night-color PUBLIC src)
-target_compile_definitions(ludash-night-color PRIVATE WLR_USE_UNSTABLE=1)
-target_link_libraries(ludash-night-color PUBLIC PkgConfig::WLROOTS m)
-add_library(ludash-scene-backdrop
-    src/compositor/renderer/blur/SceneBackdrop.h
-    src/compositor/renderer/blur/SceneBackdrop.c)
-target_include_directories(ludash-scene-backdrop PUBLIC src)
-target_compile_definitions(ludash-scene-backdrop PRIVATE WLR_USE_UNSTABLE=1)
-target_link_libraries(ludash-scene-backdrop PUBLIC PkgConfig::WLROOTS m)
-add_library(ludash-corner-geometry
-    src/compositor/renderer/clip/CornerGeometry.h
-    src/compositor/renderer/clip/CornerGeometry.c)
-target_include_directories(ludash-corner-geometry PUBLIC src)
-target_link_libraries(ludash-corner-geometry PUBLIC m)
-add_library(ludash-scene-window-effects
-    src/compositor/renderer/clip/WindowCorners.hpp
-    src/compositor/renderer/clip/WindowCorners.cpp
-    src/compositor/renderer/blur/SurfaceOpacity.hpp
-    src/compositor/renderer/blur/SurfaceOpacity.cpp
-    src/compositor/renderer/blur/WindowGlass.hpp
-    src/compositor/renderer/blur/WindowGlass.cpp)
-target_include_directories(ludash-scene-window-effects PUBLIC src)
-target_include_directories(ludash-scene-window-effects PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-add_dependencies(ludash-scene-window-effects ludash-wlroots-protocol-headers)
-target_compile_definitions(ludash-scene-window-effects PRIVATE WLR_USE_UNSTABLE=1)
-target_link_libraries(ludash-scene-window-effects
-    PUBLIC ludash-scene-backdrop ludash-corner-geometry
-           PkgConfig::WAYLAND_SERVER PkgConfig::WLROOTS
-    PRIVATE ludash-log)
 pkg_check_modules(LUDASH_LIBDRM REQUIRED IMPORTED_TARGET libdrm)
 # What both sessions' display servers share: the scene's layers, night light and the main
 # loop with GLib's.
@@ -384,8 +219,19 @@ target_link_libraries(ludash-display-common
     PUBLIC KrakenWX::common
     PRIVATE ludash-log PkgConfig::LUDASH_GIO)
 
+# Window open, close and move animations on the scene.
+add_library(ludash-animation
+    src/compositor/window/animation/SceneAnimation.cpp)
+target_include_directories(ludash-animation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ludash-animation PUBLIC KrakenWX::common)
+
+add_library(ludash-shell-renderer
+    src/compositor/session/ShellRendering.cpp)
+target_include_directories(ludash-shell-renderer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 if(LUDASH_SESSION STREQUAL "wayland")
     add_library(ludash-display-server
+        src/compositor/server/ClipboardKeeper.cpp
         src/compositor/server/CursorShake.cpp
         src/compositor/server/DisplayServer.cpp
         src/compositor/server/DisplaySettings.cpp
@@ -415,136 +261,98 @@ if(LUDASH_SESSION STREQUAL "x11")
         PRIVATE ludash-log ludash-desktop-preferences)
 endif()
 
-add_library(ludash-wayland
-    src/compositor/wayland/NightLight.cpp
-    src/compositor/window/Arrange.cpp
-    src/compositor/window/WindowFocus.cpp
-    src/compositor/window/WindowBorders.cpp
-    src/compositor/window/WindowDecorations.cpp
-    src/compositor/window/WindowLayoutSettings.cpp
-    src/compositor/window/WorkspaceOverview.cpp
-    src/compositor/window/OverviewTiles.cpp
-    src/compositor/window/OverviewDrag.cpp
-    src/compositor/window/animation/AnimationProfile.cpp
-    src/compositor/wayland/WaylandCompositor.cpp
-    src/compositor/session/SessionStartup.cpp
-    src/compositor/session/SessionShell.cpp
-    src/compositor/session/ShellHold.cpp
-    src/compositor/session/SessionSplash.cpp
-    src/compositor/session/SessionHelpers.cpp
-    src/compositor/session/ShellLocation.cpp
-    src/compositor/session/ShellRequests.cpp
-    src/compositor/capture/ScreenshotRequests.cpp
-    src/compositor/client/ClientWindowControl.cpp
-    src/compositor/commands/BuiltinCommands.cpp
-    src/compositor/commands/CommandArguments.cpp
-    src/compositor/commands/CaptureCommands.cpp
-    src/compositor/commands/DisplayCommands.cpp
-    src/compositor/commands/ExtensionCommands.cpp
-    src/compositor/commands/LaunchCommands.cpp
-    src/compositor/commands/QueryCommands.cpp
-    src/compositor/commands/SessionCommands.cpp
-    src/compositor/commands/SettingsCommands.cpp
-    src/compositor/commands/WallpaperCommands.cpp
-    src/compositor/commands/WindowCommands.cpp
-    src/compositor/ipc/Events.cpp
-    src/compositor/ipc/StateSnapshot.cpp
-    src/compositor/input/CompositorActions.cpp
-    src/compositor/wayland/DebugSnapshot.cpp
-    src/compositor/wayland/Register.cpp
-    src/compositor/wayland/Runtime.cpp
-    src/compositor/wayland/EventLoop.cpp
-    src/compositor/wayland/Output.cpp
-    src/compositor/wayland/OutputComponent.cpp
-    src/compositor/wayland/BackgroundEffectManager.cpp
-    src/compositor/wayland/WorkspaceProtocol.cpp
-    src/compositor/wayland/IdleNotify.cpp
-    src/compositor/wayland/SessionLock.cpp
-    src/compositor/wayland/ForeignToplevels.cpp
-    src/compositor/wayland/DisplayConfiguration.cpp
-    src/compositor/wayland/Surface.cpp
-    src/compositor/wayland/XdgShellComponent.cpp
-    src/compositor/wayland/LayerShellComponent.cpp
-    src/compositor/wayland/WindowCaptureComponent.cpp
-    src/compositor/wayland/XWayland.cpp
-    src/compositor/xwayland/WindowIcon.cpp
-    src/compositor/wayland/XdgPopup.cpp
-    src/compositor/input/Input.cpp
-    src/compositor/input/InputDeviceComponent.cpp
-    src/compositor/input/PointerComponent.cpp
-    src/compositor/input/PointerCursor.cpp
-    src/compositor/input/TextInputComponent.cpp
-    src/compositor/input/ClipboardComponent.cpp
-    src/compositor/settings/SettingsApi.cpp
-    src/compositor/window/WindowPointer.cpp
-    src/compositor/window/WindowSwitch.cpp
-    src/compositor/input/Keyboard.cpp
-    src/compositor/input/Pointer.cpp
-    src/compositor/ipc/ControlServer.cpp
-    ${LUDASH_WLR_LAYER_PROTOCOL_HEADER}
-    ${LUDASH_XDG_SHELL_PROTOCOL_HEADER}
-    ${LUDASH_CURSOR_SHAPE_PROTOCOL_HEADER}
-    ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_HEADER}
-    ${LUDASH_BACKGROUND_EFFECT_PROTOCOL_CODE}
-    ${LUDASH_EXT_CAPTURE_PROTOCOL_HEADER})
-target_include_directories(ludash-wayland
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
-    PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-target_compile_definitions(ludash-wayland
-    PRIVATE
-        WLR_USE_UNSTABLE=1
-        LUDASH_SHELL_SOURCE_DIR="${LUDASH_SHELL_SOURCE_DIR}"
-        LUDASH_SCRIPT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scripts")
+# The compositor of the Wayland session.
+if(LUDASH_SESSION STREQUAL "wayland")
+    add_library(ludash-wayland
+        src/compositor/capture/ScreenshotRequests.cpp
+        src/compositor/client/ClientWindow.cpp
+        src/compositor/client/ClientWindowControl.cpp
+        src/compositor/commands/BuiltinCommands.cpp
+        src/compositor/commands/CaptureCommands.cpp
+        src/compositor/commands/CommandArguments.cpp
+        src/compositor/commands/DisplayCommands.cpp
+        src/compositor/commands/ExtensionCommands.cpp
+        src/compositor/commands/LaunchCommands.cpp
+        src/compositor/commands/QueryCommands.cpp
+        src/compositor/commands/SessionCommands.cpp
+        src/compositor/commands/SettingsCommands.cpp
+        src/compositor/commands/WallpaperCommands.cpp
+        src/compositor/commands/WindowCommands.cpp
+        src/compositor/input/CompositorActions.cpp
+        src/compositor/input/Input.cpp
+        src/compositor/ipc/ControlServer.cpp
+        src/compositor/ipc/Events.cpp
+        src/compositor/ipc/StateSnapshot.cpp
+        src/compositor/session/SessionHelpers.cpp
+        src/compositor/session/SessionShell.cpp
+        src/compositor/session/SessionSplash.cpp
+        src/compositor/session/SessionStartup.cpp
+        src/compositor/session/ShellHold.cpp
+        src/compositor/session/ShellLocation.cpp
+        src/compositor/session/ShellRequests.cpp
+        src/compositor/settings/SettingsApi.cpp
+        src/compositor/wayland/DebugSnapshot.cpp
+        src/compositor/wayland/Layers.cpp
+        src/compositor/wayland/Runtime.cpp
+        src/compositor/wayland/WaylandCompositor.cpp
+        src/compositor/wayland/Windows.cpp
+        src/compositor/wayland/WorkspaceProtocol.cpp
+        src/compositor/window/Arrange.cpp
+        src/compositor/window/OverviewDrag.cpp
+        src/compositor/window/OverviewTiles.cpp
+        src/compositor/window/WindowBorders.cpp
+        src/compositor/window/WindowEffects.cpp
+        src/compositor/window/WindowFocus.cpp
+        src/compositor/window/WindowIcon.cpp
+        src/compositor/window/WindowLayoutSettings.cpp
+        src/compositor/window/WindowPointer.cpp
+        src/compositor/window/WindowSwitch.cpp
+        src/compositor/window/WorkspaceOverview.cpp
+        src/compositor/window/animation/AnimationProfile.cpp)
+    target_include_directories(ludash-wayland PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(ludash-wayland
+        PRIVATE
+            LUDASH_SHELL_SOURCE_DIR="${LUDASH_SHELL_SOURCE_DIR}"
+            LUDASH_SCRIPT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/scripts")
+    target_link_libraries(ludash-wayland
+        PUBLIC
+            ludash-display-server
+            ludash-screen-capture
+            ludash-session-config
+            ludash-session-environment
+            ludash-session-services
+            ludash-shell-renderer
+            ludash-launch-policy
+            ludash-session-actions
+            ludash-desktop-notification
+            ludash-key-bindings
+            ludash-default-applications
+            ludash-input-settings
+            ludash-animation
+            ludash-configuration
+            ludash-wallpaper
+            ludash-tiling
+            ludash-window-rules
+            ludash-theme-sync
+            ludash-plugins
+            ludash-crypto
+            ludash-json
+            ludash-text
+            ludash-file-io
+            ludash-process-runner
+            ludash-log
+            PkgConfig::LUDASH_GDK_PIXBUF
+            PkgConfig::LUDASH_LIBDRM)
+    target_compile_options(ludash-wayland PRIVATE -Wall -Wextra -Wpedantic)
 
-pkg_check_modules(LUDASH_XCB_EWMH IMPORTED_TARGET xcb-ewmh)
-if(LUDASH_XCB_EWMH_FOUND)
-    target_compile_definitions(ludash-wayland PRIVATE LUDASH_HAS_XCB_EWMH=1)
-    target_link_libraries(ludash-wayland PRIVATE PkgConfig::LUDASH_XCB_EWMH)
-else()
-    target_compile_definitions(ludash-wayland PRIVATE LUDASH_HAS_XCB_EWMH=0)
+    add_executable(ludash-compositor src/compositor/Main.cpp
+        src/compositor/session/CompositorCommandLine.cpp)
+    target_link_libraries(ludash-compositor PRIVATE ludash-wayland)
+    set_target_properties(ludash-compositor PROPERTIES OUTPUT_NAME lunadash-compositor)
+    add_custom_command(TARGET ludash-compositor POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludash-compositor> ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor)
+    install(TARGETS ludash-compositor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
-target_link_libraries(ludash-wayland
-    PUBLIC
-        ludash-screen-capture
-        ludash-session-config
-        ludash-session-environment
-        ludash-session-services
-        ludash-render-selection
-        ludash-shell-renderer
-        ludash-launch-policy
-        ludash-session-actions
-        ludash-desktop-notification
-        ludash-key-bindings
-        ludash-default-applications
-        ludash-input-settings
-        ludash-xwayland
-        ludash-animation
-        ludash-configuration
-        ludash-wallpaper
-        ludash-tiling
-        ludash-window-rules
-        ludash-thumbnail-readback
-        ludash-scene-window-effects
-        ludash-night-color
-        ludash-theme-sync
-        ludash-plugins
-        ludash-crypto
-        ludash-json
-        ludash-text
-        ludash-file-io
-        ludash-process-runner
-        ludash-log
-        PkgConfig::WAYLAND_SERVER
-        PkgConfig::WLROOTS
-        PkgConfig::LUDASH_LIBINPUT
-        PkgConfig::LUDASH_XKBCOMMON)
-target_compile_options(ludash-wayland PRIVATE -Wall -Wextra -Wpedantic)
-
-add_executable(ludash-compositor src/compositor/Main.cpp
-    src/compositor/session/CompositorCommandLine.cpp)
-target_link_libraries(ludash-compositor PRIVATE ludash-wayland)
-set_target_properties(ludash-compositor PROPERTIES OUTPUT_NAME lunadash-compositor)
-add_custom_command(TARGET ludash-compositor POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludash-compositor> ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor)
 add_executable(ludashctl src/ctl/Main.cpp src/ctl/command/ControlClient.cpp
     src/ctl/command/DebugCommand.cpp)
 target_include_directories(ludashctl PRIVATE src)
@@ -553,8 +361,8 @@ set_target_properties(ludashctl PROPERTIES OUTPUT_NAME lunadashctl)
 add_custom_command(TARGET ludashctl POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludashctl> ${CMAKE_CURRENT_BINARY_DIR}/ludashctl)
 include(${CMAKE_CURRENT_LIST_DIR}/modules/Plugins.cmake)
 configure_file(data/lunadash.desktop.in lunadash.desktop @ONLY)
-install(TARGETS ludash-compositor ludashctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludash-compositor ${CMAKE_CURRENT_BINARY_DIR}/ludashctl DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS ludashctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludashctl DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS scripts/lunadash-session scripts/ludash-session scripts/lunadash-clipboard-history
     scripts/lunadash-screencast-chooser DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/lunadash.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/wayland-sessions)

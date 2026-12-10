@@ -133,6 +133,25 @@ void InputDevices::setLeds(std::uint32_t leds) {
       device->setLeds(leds);
 }
 
+nlohmann::json InputDevices::describe() const {
+  auto keyboards = nlohmann::json::array();
+  int pointers = 0;
+  if (!libinput_) {
+    if (server_.nestedInput()) {
+      keyboards.push_back({{"name", "host keyboard"}, {"virtual", true}});
+      pointers = 1;
+    }
+  } else {
+    for (const auto &device : libinput_->devices()) {
+      if (device->has(InputDevice::Keyboard))
+        keyboards.push_back({{"name", device->name()}, {"virtual", false}});
+      if (device->has(InputDevice::Pointer))
+        ++pointers;
+    }
+  }
+  return {{"keyboards", std::move(keyboards)}, {"pointerDevices", pointers}};
+}
+
 std::uint32_t InputDevices::capabilities() const {
   // A nested session always has the host's keyboard and pointer.
   if (!libinput_)

@@ -95,31 +95,14 @@ case "$manager" in
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire "${pulse_server[@]}" \
             networkmanager nm-connection-editor \
             libpulse wireplumber pavucontrol bluez blueman accountsservice gnome-keyring \
-            pciutils hwdata udisks2 power-profiles-daemon
-        wlroots_package=wlroots0.20
-        if ! pacman -Si "$wlroots_package" >/dev/null 2>&1; then
-            wlroots_package=wlroots
-        fi
-        run "${elevate[@]}" pacman -S "${pacman_options[@]}" "$wlroots_package"
+            pciutils hwdata udisks2 power-profiles-daemon libxkbcommon-x11
         ;;
     apt)
         run "${elevate[@]}" apt-get update
-        wlroots_package=''
-        for candidate in libwlroots-0.20-dev libwlroots-0.19-dev libwlroots-0.18-dev libwlroots-dev; do
-            if apt-cache show "$candidate" >/dev/null 2>&1; then
-                wlroots_package=$candidate
-                break
-            fi
-        done
-        if [[ -z $wlroots_package ]]; then
-            echo 'No supported wlroots development package (>= 0.17) is available.' >&2
-            exit 1
-        fi
         run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential cmake ninja-build git python3 pkg-config rustc cargo \
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
             libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
-            "$wlroots_package" \
             glslc libshaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libgbm-dev libdrm-dev \
             libgles-dev libpixman-1-dev libxkbcommon-x11-dev libxcb1-dev libxcb-composite0-dev \
             libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev \
@@ -134,7 +117,6 @@ case "$manager" in
             gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
-            wlroots-devel \
             glslc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel mesa-libgbm-devel \
             libdrm-devel pixman-devel libxcb-devel libxkbcommon-x11-devel xorg-x11-server-Xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
@@ -156,7 +138,7 @@ case "$manager" in
             gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
-            wlroots-devel gdk-pixbuf-devel \
+            gdk-pixbuf-devel \
             shaderc shaderc-devel libdisplay-info-devel libxcvt-devel seatd-devel libgbm-devel \
             libdrm-devel libpixman-1-0-devel libxcb-devel libxkbcommon-x11-devel xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
@@ -167,7 +149,7 @@ case "$manager" in
         run "${elevate[@]}" apk add \
             build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
-            glib-dev linux-pam-dev wlroots-dev gdk-pixbuf-dev \
+            glib-dev linux-pam-dev gdk-pixbuf-dev \
             shaderc shaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libdrm-dev pixman-dev \
             libxcb-dev xwayland \
             shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
@@ -178,7 +160,7 @@ case "$manager" in
         run "${elevate[@]}" xbps-install -Sy \
             base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
-            eudev-libudev-devel glib-devel curl fontconfig-devel wlroots-devel \
+            eudev-libudev-devel glib-devel curl fontconfig-devel \
             shaderc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel libdrm-devel \
             pixman-devel libxcb-devel xorg-server-xwayland \
             gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
@@ -190,7 +172,7 @@ case "$manager" in
             dev-build/cmake app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python dev-lang/rust dev-lang/cargo \
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
-            gui-libs/wlroots x11-libs/gdk-pixbuf \
+            x11-libs/gdk-pixbuf \
             media-libs/shaderc media-libs/libdisplay-info x11-libs/libxcvt sys-auth/seatd x11-libs/libdrm \
             x11-libs/pixman x11-libs/libxcb x11-base/xwayland \
             sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus
@@ -206,7 +188,7 @@ case "$manager" in
         if ((${#missing[@]})); then
             printf 'Generic Linux mode: missing required build dependencies: %s\n' "${missing[*]}" >&2
             cat >&2 <<'EOF'
-Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92, wlroots >= 0.17,
+Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92,
 GdkPixbuf, Fontconfig, EGL and GL
 development headers, Wayland development headers, libinput, libxkbcommon, udev
 development headers, GLib, curl, KrakenWX's dependencies (shaderc with glslc,

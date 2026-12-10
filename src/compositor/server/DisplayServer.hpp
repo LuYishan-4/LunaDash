@@ -85,15 +85,16 @@ public:
     kwx::Signal<>::Connection destroying_;
   };
 
-  // nullptr, with `error` set, when the platform or the renderer could not
-  // start.
-  static std::unique_ptr<DisplayServer> create(const Options &options,
+  // On `loop`, which outlives it; nullptr, with `error` set, when the
+  // platform or the renderer could not start.
+  static std::unique_ptr<DisplayServer> create(MainLoop &loop,
+                                               const Options &options,
                                                std::string *error);
   ~DisplayServer();
   DisplayServer(const DisplayServer &) = delete;
   DisplayServer &operator=(const DisplayServer &) = delete;
 
-  kwx::EventLoop &loop() { return loop_->loop(); }
+  kwx::EventLoop &loop() { return loop_.loop(); }
   kwx::wayland::Display &display() { return *display_; }
   kwx::wayland::Platform &platform() { return *platform_; }
   kwx::gfx::Device &device();
@@ -109,6 +110,8 @@ public:
   SceneLayers &layers() { return layers_; }
   // Black under a fullscreen window that does not fill the screen.
   kwx::scene::RectNode &fullscreenBackdrop() { return fullscreenBackdrop_; }
+  // The desktop colour at the bottom of the background layer.
+  kwx::scene::RectNode &background() { return background_; }
   // True when another Wayland or X11 display hosts this one.
   bool nested() const { return nested_; }
   // A nested session filling its host's screen.
@@ -140,7 +143,7 @@ public:
   // Opens the client sockets and starts announcing outputs. Clients connect
   // to `socket`; a session on real hardware also offers wayland-0.
   bool start(const std::string &socket, std::string *error);
-  MainLoop &mainLoop() { return *loop_; }
+  MainLoop &mainLoop() { return loop_; }
 
   kwx::Signal<Output &> outputAdded;
   kwx::Signal<Output &> outputRemoved;
@@ -151,7 +154,7 @@ public:
   kwx::Signal<Output &, kwx::anim::Time> beforePaint;
 
 private:
-  DisplayServer(const Options &options, std::unique_ptr<MainLoop> loop);
+  DisplayServer(const Options &options, MainLoop &loop);
   bool init(std::string *error);
   bool createSurfaceProtocols();
   bool openDisplays(std::string *error);
@@ -163,7 +166,7 @@ private:
   void applyNightLight(Output &output) const;
 
   Options options_;
-  std::unique_ptr<MainLoop> loop_;
+  MainLoop &loop_;
   std::unique_ptr<kwx::wayland::Display> display_;
   std::unique_ptr<kwx::wayland::Session> session_;
   std::unique_ptr<kwx::wayland::Platform> platform_;

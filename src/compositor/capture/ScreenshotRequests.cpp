@@ -3,7 +3,6 @@
 #include "compositor/session/ShellLocation.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
@@ -38,12 +37,13 @@ std::string captureTimestamp() {
 } // namespace
 
 bool WaylandCompositor::saveScreenshot(const std::string &path) {
-  if (!d || !d->primaryOutput || !std::filesystem::path(path).is_absolute() ||
+  if (!d || !d->server || !d->server->primaryOutput() ||
+      !std::filesystem::path(path).is_absolute() ||
       fileExists(path) || screenCapture_->busy())
     return false;
 
   capture_.error.clear();
-  wlr_output_schedule_frame(d->primaryOutput);
+  d->scheduleFrames();
   std::string error;
   if (!screenCapture_->captureOutput(clientEnvironment_, path, &error)) {
     capture_.error = error;

@@ -37,7 +37,8 @@ int main() {
   options.platform = "headless";
   options.outputSize = {640, 360};
   std::string error;
-  auto server = DisplayServer::create(options, &error);
+  auto loop = MainLoop::create();
+  auto server = DisplayServer::create(*loop, options, &error);
   CHECK(server);
   InputSeat input(*server);
   CHECK(input.start(&error));

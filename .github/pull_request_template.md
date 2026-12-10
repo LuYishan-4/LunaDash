@@ -25,7 +25,7 @@ Titles such as "Dev", "Update" or "Fix bugs" are not accepted.
 #### How did you test it? (CI only builds. List the commands you actually ran with their results, and the platforms or hardware covered. Report failed or skipped checks. For visible UI changes, attach before/after screenshots from a real session.)
 
 
-#### Is there anything you want to mention? (unverified behavior, new dependencies, configuration changes, updated `shell-revision` or `slintlu-revision` pins, whether users must log in again or restart, security or wlroots/Wayland lifetime concerns, etc.)
+#### Is there anything you want to mention? (unverified behavior, new dependencies, configuration changes, updated `shell-revision` or `slintlu-revision` pins, whether users must log in again or restart, security or KrakenWX/Wayland lifetime concerns, etc.)
 
 
 #### Did you use AI in any way, shape or form in the making of this PR? Check one. If yes, name the tools, what they generated or changed, and how you checked it. (Undisclosed or inaccurate AI use must be corrected, and deliberate misreporting can get the PR closed. See "AI assistance disclosure" in CONTRIBUTING.md.)

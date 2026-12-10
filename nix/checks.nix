@@ -48,16 +48,15 @@ in {
     grep -F '${package}/libexec/xdg-desktop-portal-lunadash' \
       ${package}/share/dbus-1/services/org.freedesktop.impl.portal.desktop.lunadash.service
     ${package}/bin/lunadash-session --check
-    export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman
     export LUDASH_DISABLE_XWAYLAND=1 LUDASH_SKIP_SETUP=1
     dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
       -- ${package}/bin/lunadash-compositor \
-      --no-shell --socket lunadash-nix-check --exit-after 2500 --state "$TMPDIR/state.json"
+      --platform headless --no-shell --socket lunadash-nix-check --exit-after 2500 --state "$TMPDIR/state.json"
     python3 - "$TMPDIR/state.json" <<'PY'
 import json, sys
 state = json.load(open(sys.argv[1]))
 assert not state.get("processFailure", True), state
-assert state["input"]["backend"] == "wlroots", state
+assert state["input"]["backend"] == "krakenwx", state
 assert state["display"]["width"] > 0, state
 PY
     mkdir -p "$out"

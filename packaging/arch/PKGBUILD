@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='C++ Wayland tiling desktop with OpenGL and optional Vulkan rendering'
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-only')
-depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
+depends=('ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
 makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
@@ -13,8 +13,7 @@ optdepends=('kitty: Optional default terminal'
             'ninja: One-click plugin installation (with cmake and base-devel)'
             'polkit-gnome: Password dialogs for a shell without its own'
             'fish: Optional interactive shell'
-            'noto-fonts-cjk: CJK interface fonts'
-            'mesa: Mesa OpenGL drivers')
+            'noto-fonts-cjk: CJK interface fonts')
 optdepends+=('mpvpaper: Video wallpapers (AUR)')
 optdepends+=('ananicy-cpp: Keeps the desktop responsive under CPU load (rules installed)')
 optdepends+=('vulkan-icd-loader: Vulkan loader for Vulkan rendering'

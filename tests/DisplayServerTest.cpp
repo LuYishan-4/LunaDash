@@ -25,7 +25,8 @@ int main() {
   options.platform = "headless";
   options.outputSize = {640, 360};
   std::string error;
-  auto server = DisplayServer::create(options, &error);
+  auto loop = MainLoop::create();
+  auto server = DisplayServer::create(*loop, options, &error);
   if (!server)
     std::fprintf(stderr, "%s\n", error.c_str());
   CHECK(server && !server->nested() && server->outputs().empty());

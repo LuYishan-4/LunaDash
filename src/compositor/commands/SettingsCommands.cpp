@@ -135,7 +135,7 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     c.applyInputConfiguration();
     if (jsonBool(changes, "wallpaperColors")) {
       const auto path = wallpaperImagePath();
-      refreshWallpaperPalette(c.d->eventLoop, path, wallpaperIsVideo(path));
+      refreshWallpaperPalette(c.d->eventLoop(), path, wallpaperIsVideo(path));
     }
     if (c.d) {
       c.d->loadOutputSizePreferences();

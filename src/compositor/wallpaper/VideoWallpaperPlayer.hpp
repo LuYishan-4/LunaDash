@@ -9,13 +9,12 @@
 #include <string>
 #include <sys/types.h>
 
-struct wl_event_loop;
 
 namespace LunaDash {
 
 class VideoWallpaperPlayer final {
 public:
-  explicit VideoWallpaperPlayer(wl_event_loop *eventLoop);
+  explicit VideoWallpaperPlayer(kwx::EventLoop &eventLoop);
 
   void sync(const std::filesystem::path &wallpaper,
          const ProcessEnvironment &environment);

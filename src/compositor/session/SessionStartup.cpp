@@ -4,7 +4,6 @@
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/xwayland/XWaylandSupport.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
@@ -62,39 +61,22 @@ void WaylandCompositor::startAutostart() {
 }
 
 void WaylandCompositor::Impl::showSplash() {
-  if (splash || !splashLayer)
+  if (splash || !server)
     return;
   const char *assets = std::getenv("LUNADASH_ASSET_DIR");
   splash = std::make_unique<SessionSplash>(
-      splashLayer, eventLoop,
+      layers().splash, eventLoop(),
       assets && *assets ? std::filesystem::path(assets) / "luna-mark.svg"
                         : std::filesystem::path{});
   scheduleCallback(SessionTuning::splashTimeoutMs, [this] { finishSplash(); });
-  for (const auto *state : outputs)
-    if (state && state->output)
-      wlr_output_schedule_frame(state->output);
+  scheduleFrames();
 }
 
 void WaylandCompositor::Impl::finishSplash() {
   if (!splash)
     return;
   splash->finish();
-  for (const auto *state : outputs)
-    if (state && state->output)
-      wlr_output_schedule_frame(state->output);
-}
-
-void WaylandCompositor::Impl::advanceSplash(std::uint64_t nowNs) {
-  if (!splash)
-    return;
-  const Size size = outputSize();
-  if (!splash->advance(nowNs, size.width(), size.height())) {
-    splash.reset();
-    return;
-  }
-  for (const auto *state : outputs)
-    if (state && state->output)
-      wlr_output_schedule_frame(state->output);
+  scheduleFrames();
 }
 
 bool WaylandCompositor::launchExternalCommand(std::vector<std::string> command,
@@ -114,8 +96,8 @@ bool WaylandCompositor::launchExternalCommand(std::vector<std::string> command,
   // intentionally create an X11 helper, without LunaDash special-casing an
   // application such as Discord.
   if (x11Helper) {
-    std::string xwaylandError;
-    if (!xwayland_ || !xwayland_->startServer(&xwaylandError)) {
+    std::string xwaylandError = d->x11 ? d->x11->snapshot().error : "";
+    if (!d->x11 || !d->x11->xwayland()) {
       if (xwaylandError.empty())
         xwaylandError =
             "This application's helper requires XWayland. Install and enable "
@@ -140,7 +122,7 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
     return;
   }
   auto environment = clientEnvironment_;
-  applyXWaylandEnvironment(environment, xwayland_.get());
+  applyXWaylandEnvironment(environment, d->x11.get());
   sessionServices_->publishActivationEnvironment(
       environment, [this](bool ok, const std::string &error) {
         activationEnvironment_.published = ok;
@@ -167,9 +149,9 @@ void WaylandCompositor::closeTestSession(
   const std::weak_ptr<std::function<void()>> weakPoll = poll;
   *poll = [this, elapsed, finished, weakPoll] {
     *elapsed += SessionTuning::testSessionPollMs;
-    if (clients_.empty() && xwayland_)
-      xwayland_->stop();
-    const bool xwaylandDone = !xwayland_ || xwayland_->stopped();
+    if (clients_.empty())
+      d->x11.reset();
+    const bool xwaylandDone = !d->x11;
     const bool processesDone = std::all_of(
         processes_.cbegin(), processes_.cend(), [](const auto &process) {
           return !process || !process->busy();

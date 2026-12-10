@@ -10,7 +10,7 @@ namespace LunaDash {
 
 class SessionServices final {
 public:
-  explicit SessionServices(wl_event_loop *eventLoop);
+  explicit SessionServices(kwx::EventLoop &eventLoop);
 
   SessionServices(const SessionServices &) = delete;
   SessionServices &operator=(const SessionServices &) = delete;

@@ -11,7 +11,7 @@ constexpr int kMaximumFailures = 3;
 std::string mpvpaperExecutable() { return findExecutable("mpvpaper"); }
 }
 
-VideoWallpaperPlayer::VideoWallpaperPlayer(wl_event_loop *eventLoop)
+VideoWallpaperPlayer::VideoWallpaperPlayer(kwx::EventLoop &eventLoop)
     : process_(std::make_unique<ProcessRunner>(eventLoop, false, true)) {}
 
 bool VideoWallpaperPlayer::available() const {

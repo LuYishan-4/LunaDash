@@ -1,7 +1,7 @@
 #pragma once
 #include "config/plugins/PluginCatalog.hpp"
 #include "core/process/ProcessRunner.hpp"
-#include <wayland-server-core.h>
+#include <krakenwx/core/EventLoop.hpp>
 #include <functional>
 #include <map>
 #include <memory>
@@ -11,7 +11,7 @@
 namespace LunaDash {
 class PluginManager final {
 public:
-  explicit PluginManager(wl_event_loop *eventLoop = nullptr);
+  explicit PluginManager(kwx::EventLoop *eventLoop = nullptr);
   ~PluginManager();
   PluginManager(const PluginManager &) = delete;
   PluginManager &operator=(const PluginManager &) = delete;
@@ -41,7 +41,7 @@ private:
   std::vector<PluginDescriptor> catalog_;
   Json storeCatalog_ = Json::array();
   std::string storeError_;
-  wl_event_loop *eventLoop_ = nullptr;
+  kwx::EventLoop *eventLoop_ = nullptr;
   std::unique_ptr<ProcessRunner> catalogRunner_;
   bool storeLoading_ = false;
   bool inHook_ = false;
@@ -52,7 +52,6 @@ private:
 
   void notifyChanged();
   bool defer(std::function<void()> callback);
-  static int handleDeferredTimer(void *data);
   void dispatchDeferred(DeferredCallback *callback);
   void refreshStore();
   bool applyStoreCatalog(const std::string &bytes, std::string *error);

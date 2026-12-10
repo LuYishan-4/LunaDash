@@ -25,9 +25,6 @@ endif()
 #                                      Empty uses `slintlu` from PATH.
 #                                      Fetch with: scripts/fetch-slintlu.sh <dir>
 #
-# ----- Dependencies / rendering -----------------------------------------------
-#   LUDASH_ENABLE_VULKAN=ON|OFF        Enable the wlroots Vulkan renderer when available (default: ON).
-#
 # ----- Debug ------------------------------------------------------------------
 #   LUDASH_ENABLE_SANITIZERS=ON|OFF    Build project code with ASan + UBSan (default: OFF).
 #
@@ -81,8 +78,6 @@ if(XKBREGISTRY_FOUND)
     target_link_libraries(ludash-input-settings PRIVATE PkgConfig::XKBREGISTRY)
 endif()
 
-# Physical input is owned by wlroots. LunaDash does not open a second
-# libinput context and does not route compositor input through Qt.
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashExtras.cmake)
 
 if(LUDASH_BUILD_TESTS)

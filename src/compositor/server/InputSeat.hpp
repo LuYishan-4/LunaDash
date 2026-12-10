@@ -58,6 +58,8 @@ public:
   InputDevices &devices() { return devices_; }
 
   // In layout coordinates.
+  // The theme's size in layout units (XCURSOR_SIZE, else 24).
+  int cursorSize() const { return cursorSize_; }
   double x() const { return cursor_.x(); }
   double y() const { return cursor_.y(); }
   // Moves the pointer there (inside the layout) and to what is under it.
@@ -74,11 +76,27 @@ public:
   // nullptr unlocks.
   void setLock(const kwx::scene::Tree *lock);
 
-  // A key before clients see it; true keeps it from them (its release too).
+  // The scene node showing `surface`, or nullptr.
+  const kwx::scene::Node *nodeOf(const kwx::wayland::Surface &surface) const;
+  // Keeps the pointer from clients: it shows the arrow over nothing.
+  void clearPointerFocus();
+  // A client holds the pointer while one of its surfaces has a button down.
+  bool pointerGrabbed() const { return grabbed_ != nullptr; }
+  // The button whose press started the client's hold; 0 without one.
+  std::uint32_t grabButton() const { return grabbed_ ? grabButton_ : 0; }
+
+  // The compositor sees input before clients do, except while locked.
+  // A key: true for a press keeps it from them, with its release, which the
+  // filter sees too. What it returns for a release does not matter.
   std::function<bool(const KeyPress &)> keyFilter;
-  // A button before clients see it; true keeps it from them (its release
-  // too).
+  // A button, likewise.
   std::function<bool(std::uint32_t button, bool pressed)> buttonFilter;
+  // The pointer moved, or what is under it did: true when the compositor
+  // has it, and no surface gets the motion.
+  std::function<bool(std::uint32_t timeMs)> motionFilter;
+  // A scroll, with the speed it would be sent with: true keeps it from
+  // clients.
+  std::function<bool(const InputDevices::Scroll &, double speed)> scrollFilter;
 
 private:
   void key(std::uint32_t timeMs, std::uint32_t key, bool pressed);
@@ -86,8 +104,6 @@ private:
   void virtualKey(kwx::wayland::VirtualKeyboard &keyboard, std::uint32_t timeMs,
                   std::uint32_t key, bool pressed);
   void activity();
-  // Where `surface` is shown, as a transform to layout coordinates.
-  const kwx::scene::Node *nodeOf(const kwx::wayland::Surface &surface) const;
   // Whether `node` is shown while locked.
   bool unlocked(const kwx::scene::Node &node) const;
   void placeInputPopups();
@@ -114,6 +130,7 @@ private:
   kwx::scene::Tree dragIcon_;
   kwx::scene::Tree inputPopups_;
   kwx::wayland::Cursor cursor_;
+  int cursorSize_ = 24;
   std::unique_ptr<kwx::wayland::DataDeviceManager> dataDevices_;
   std::unique_ptr<kwx::wayland::PrimarySelectionManager> primarySelection_;
   std::unique_ptr<kwx::wayland::DataControlManager> dataControl_;
@@ -138,6 +155,7 @@ private:
   // until the last is released.
   std::set<std::uint32_t> pressed_;
   kwx::wayland::Surface *grabbed_ = nullptr;
+  std::uint32_t grabButton_ = 0;
   // Where the pointer's surface was, in layout coordinates, when the pointer
   // last went to it.
   double originX_ = 0;

@@ -1,4 +1,4 @@
-#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -150,48 +150,48 @@ void WaylandCompositor::Impl::startWindowPointer(ClientWindow *client,
                                {"y", geometry.y()}, {"width", geometry.width()},
                                {"height", geometry.height()}});
   }
-  pointerLast = PointF(cursor->x, cursor->y);
+  pointerLast = PointF(input->x(), input->y());
   pointerOrigin = pointerLast;
   pointerStartGeometry = client->layout.geometry;
   pointerTarget = pointerEdge = 0;
   client->layout.manualResize = true;
-  if (clientToplevel(*client))
-    wlr_xdg_toplevel_set_resizing(clientToplevel(*client), pointerResize);
+  setClientResizing(client, pointerResize);
   setCursorImage(pointerResize ? windowResizeCursor(edges) : "grabbing");
 }
 
 // Alt and the left button moves the window under the pointer; Alt and the
 // right button (or Alt+Shift and the left) resizes it from its nearest edges.
 bool WaylandCompositor::Impl::beginWindowPointer(uint32_t button) {
-  auto *keyboard = preferredKeyboard();
-  if (!keyboard || (button != BTN_LEFT && button != BTN_RIGHT) ||
-      !(wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_ALT))
+  const auto modifiers = input->seat().keyboard().activeModifiers();
+  if ((button != BTN_LEFT && button != BTN_RIGHT) ||
+      !(modifiers & kwx::wayland::Keyboard::Alt))
     return false;
   double sx = 0, sy = 0;
-  auto *client = clientForSurface(surfaceAt(cursor->x, cursor->y, &sx, &sy));
+  auto *client =
+      clientForSurface(input->surfaceAt(input->x(), input->y(), &sx, &sy));
   if (!client || !q->windowTemplate_ ||
       !windowAllowsPointerInteraction(*q->windowTemplate_, *client))
     return false;
   const bool resize = button == BTN_RIGHT ||
-                      (wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_SHIFT);
+                      (modifiers & kwx::wayland::Keyboard::Shift);
   std::uint32_t edges = 0;
   if (resize) {
     const Rect &geometry = client->layout.geometry;
-    const Point point = PointF(cursor->x, cursor->y).toPoint();
+    const Point point = PointF(input->x(), input->y()).toPoint();
     edges = nearestEdges(geometry, point) & resizableEdges(*client);
     // A tile's upper and lower edges only move between rows.
     if (!edges)
       edges = point.x() < geometry.center().x() ? edgeLeft : edgeRight;
   }
   startWindowPointer(client, button, edges, false);
-  wlr_seat_pointer_notify_clear_focus(seat);
+  input->clearPointerFocus();
   return true;
 }
 
 bool WaylandCompositor::Impl::beginBorderResize(uint32_t button) {
   ClientWindow *client = nullptr;
   const auto edges =
-      button == BTN_LEFT ? resizeEdgesAt(cursor->x, cursor->y, &client) : 0;
+      button == BTN_LEFT ? resizeEdgesAt(input->x(), input->y(), &client) : 0;
   if (!edges)
     return false;
   startWindowPointer(client, button, edges, false);
@@ -211,7 +211,7 @@ WaylandCompositor::Impl::resizableEdges(const ClientWindow &client) const {
 
 uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
                                                 ClientWindow **client) const {
-  if (!q->windowTemplate_ || !normalLayer || q->overviewOpen() ||
+  if (!q->windowTemplate_ || !server || q->overviewOpen() ||
       q->pointerOverShell())
     return 0;
   const Point point(static_cast<int>(std::floor(x)),
@@ -219,13 +219,14 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
   const int border = WindowTuning::resizeBorder;
   const int corner = WindowTuning::resizeCorner;
   // From the top window down: the first window under the pointer has it.
-  wlr_scene_node *node = nullptr;
-  wl_list_for_each_reverse(node, &normalLayer->children, link) {
-    if (!node->enabled)
+  const auto &windows = server->layers().normal.children();
+  for (auto it = windows.rbegin(); it != windows.rend(); ++it) {
+    const kwx::scene::Node *node = *it;
+    if (!node->enabled())
       continue;
     const auto found = std::find_if(
         q->clients_.begin(), q->clients_.end(), [node](const auto &candidate) {
-          return candidate->scene.tree && &candidate->scene.tree->node == node;
+          return candidate->scene.tree.get() == node;
         });
     if (found == q->clients_.end())
       continue;
@@ -264,10 +265,11 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
     if (edges) {
       // A menu over the edge keeps the pointer.
       double sx = 0, sy = 0;
-      auto *surface = surfaceAt(x, y, &sx, &sy);
-      const auto *root = surface ? wlr_surface_get_root_surface(surface) : nullptr;
+      auto *root = input->surfaceAt(x, y, &sx, &sy);
+      while (root && root->subsurface())
+        root = root->subsurface()->parent();
       if (root && std::ranges::none_of(q->clients_, [root](const auto &window) {
-            return !window->utility && clientSurface(*window) == root;
+            return !window->utility && window->surface() == root;
           }))
         return 0;
       *client = candidate;
@@ -282,30 +284,26 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
 void WaylandCompositor::Impl::showQuickTile(uint32_t edges, const Rect &outline,
                                             ClientWindow *client) {
   pointerQuickTile = edges;
-  if (!edges || !client || !client->scene.tree || !normalLayer) {
+  if (!edges || !client || !client->scene.tree || !server) {
     if (quickTileOutline)
-      wlr_scene_node_set_enabled(&quickTileOutline->node, false);
+      quickTileOutline->setEnabled(false);
     return;
   }
-  static const float color[4] = {0.3f, 0.3f, 0.3f, 0.3f};
+  auto &normal = server->layers().normal;
   if (!quickTileOutline)
-    quickTileOutline = wlr_scene_rect_create(normalLayer, 1, 1, color);
-  if (!quickTileOutline)
-    return;
-  wlr_scene_rect_set_size(quickTileOutline, outline.width(), outline.height());
-  wlr_scene_node_set_position(&quickTileOutline->node, outline.x(), outline.y());
-  wlr_scene_node_set_enabled(&quickTileOutline->node, true);
+    quickTileOutline = std::make_unique<kwx::scene::RectNode>(
+        normal, 1, 1, kwx::render::Color{0.3f, 0.3f, 0.3f, 0.3f});
+  quickTileOutline->setSize(outline.width(), outline.height());
+  quickTileOutline->setPosition(outline.x(), outline.y());
+  quickTileOutline->setEnabled(true);
   // Under the window being dragged, above the others.
-  if (client->scene.tree->node.parent == normalLayer)
-    wlr_scene_node_place_below(&quickTileOutline->node, &client->scene.tree->node);
+  if (client->scene.tree->parent() == &normal)
+    quickTileOutline->placeBelow(*client->scene.tree);
 }
 
 bool WaylandCompositor::Impl::beginClientWindowPointer(ClientWindow *client,
-                                                   uint32_t serial,
-                                                   uint32_t edges,
-                                                   bool validateSerial) {
-  if (!client || !q->windowTemplate_ || pointerWindow ||
-      !clientSurface(*client))
+                                                       uint32_t edges) {
+  if (!client || !q->windowTemplate_ || pointerWindow || !client->surface())
     return false;
   // A titlebar move works in both tiling and stacking: in tiling it chooses
   // another slot to swap with; a stacking window follows the pointer. Resizing
@@ -316,18 +314,14 @@ bool WaylandCompositor::Impl::beginClientWindowPointer(ClientWindow *client,
   } else if (!(edges & resizableEdges(*client))) {
     return false;
   }
-  if (validateSerial) {
-    if (!wlr_seat_validate_pointer_grab_serial(seat, clientSurface(*client),
-                                               serial))
-      return false;
-  } else if (!seat->pointer_state.grab_button) {
+  // Only while a button is down on the window.
+  if (!input->grabButton())
     return false;
-  }
   if ((edges & ~15u) || (edges & 3u) == 3u || (edges & 12u) == 12u)
     return false;
   if (edges)
     edges &= resizableEdges(*client);
-  startWindowPointer(client, seat->pointer_state.grab_button, edges, true);
+  startWindowPointer(client, input->grabButton(), edges, true);
   return true;
 }
 
@@ -361,7 +355,7 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     }
     return false;
   };
-  const PointF current(cursor->x, cursor->y);
+  const PointF current(input->x(), input->y());
   const Point delta = (current - pointerLast).toPoint();
   pointerLast = current;
   const Size clientMinimum = clientMinimumSize(*client);
@@ -486,12 +480,12 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
   if (client->scene.tree) {
     if (!pointerFollowing) {
       if (q->windowAnimations_)
-        q->windowAnimations_->cancel(client->scene.tree);
+        q->windowAnimations_->cancel(client->scene.tree.get());
       q->raiseWithDialogs(client);
       pointerFollowing = true;
     }
-    auto &node = client->scene.tree->node;
-    wlr_scene_node_set_position(&node, node.x + delta.x(), node.y + delta.y());
+    auto &node = *client->scene.tree;
+    node.setPosition(node.x() + delta.x(), node.y() + delta.y());
   }
   updateSwapTarget();
   return true;
@@ -507,8 +501,7 @@ void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
   for (const auto &client : q->clients_)
     if (client->id == moving) {
       client->layout.manualResize = false;
-      if (clientToplevel(*client))
-        wlr_xdg_toplevel_set_resizing(clientToplevel(*client), false);
+      setClientResizing(client.get(), false);
     }
   if (apply && !pointerResize && target && q->windowTemplate_) {
     if (edge && !directMove)

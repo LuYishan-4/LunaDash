@@ -34,7 +34,7 @@
 - **把默认设置变成自己的风格。** 在设置中调整壁纸、颜色、间距、快捷键和默认应用程序。
 - **需要时再深入。** 自定义 Slint 外壳，或通过本地控制接口安排工作流程。
 
-使用 **C++20 · C11 · wlroots · OpenGL · Slint** 开发（外壳运行于 SlintLu）。目前是持续开发中的预览版本，以 Arch Linux 为主要开发平台。
+使用 **C++20 · C11 · KrakenWX · OpenGL · Slint** 开发（外壳运行于 SlintLu）。目前是持续开发中的预览版本，以 Arch Linux 为主要开发平台。
 
 <a id="gallery"></a>
 

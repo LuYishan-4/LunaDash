@@ -1,9 +1,9 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/wayland/Register.hpp"
 #include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/LaunchPolicy.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/xwayland/XWaylandSupport.hpp"
 #include "core/text/Url.hpp"
 
 #include <glib.h>
@@ -104,7 +104,7 @@ void CompositorCommands::registerLaunchCommands(CommandRegistry &registry) {
       command.emplace_back(parsed[index]);
     g_strfreev(parsed);
     std::string error;
-    if (!c.xwayland_ || !c.xwayland_->launch(command, &error))
+    if (!c.d || !c.d->x11 || !c.d->x11->launch(command, &error))
       return commandError(error.empty() ? "XWayland is unavailable." : error);
     for (const auto &client : c.clients_)
       c.updateClientMetadata(client.get());

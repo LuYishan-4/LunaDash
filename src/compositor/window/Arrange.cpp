@@ -1,16 +1,16 @@
-#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
+#include <krakenwx/wayland/server/protocols/BackgroundEffect.hpp>
 #include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/plugins/ExtensionHooks.hpp"
 #include "compositor/plugins/PluginManager.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/WindowTuning.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
-#include "compositor/renderer/color/HexColor.hpp"
+#include "compositor/display/HexColor.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
@@ -42,8 +42,9 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
   // Stacking outlines: the accent around the focused window, a quiet line
   // around the others.
   const auto palette = appearancePalette(preferences);
-  const auto premultiplied = [](const std::string &hex, float alpha, float *rgba) {
-    if (!parseHexColor(hex, rgba))
+  const auto premultiplied = [](const std::string &hex, float alpha,
+                                std::array<float, 4> &rgba) {
+    if (!parseHexColor(hex, rgba.data()))
       return;
     for (int channel = 0; channel < 3; ++channel)
       rgba[channel] *= alpha;
@@ -64,14 +65,7 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
   // Tell ext-background-effect-v1 clients whether the blur they ask for is applied.
   if (d->backgroundEffects)
     d->backgroundEffects->setBlurAvailable(blur);
-  if (d->windowGlass) {
-    const bool changed = d->windowGlass->configure(
-        blur, preferenceValue(preferences, Preference::blurRadius),
-        d->steadyWindowOpacity);
-    if (changed)
-      for (const auto *output : d->outputs)
-        wlr_output_schedule_frame(output->output);
-  }
+  d->configureGlass(blur, preferenceValue(preferences, Preference::blurRadius));
 }
 
 void WaylandCompositor::installWindowPlacementFilter() {
@@ -176,14 +170,14 @@ void WaylandCompositor::configure(ClientWindow *client,
     // The pointer places it until it is dropped (finishWindowPointer).
   } else if (windowAnimations_)
     windowAnimations_->relayout(
-        client->scene.tree, animationRectangle(previous),
-        animationRectangle(rectangle), d->animationLayer,
-        client->state.mapped && client->scene.tree->node.enabled &&
+        client->scene.tree.get(), animationRectangle(previous),
+        animationRectangle(rectangle), &d->layers().animation,
+        client->state.mapped && client->scene.tree->enabled() &&
             !client->layout.manualResize && !dragged,
         d->styleSwitch ? &WindowTuning::styleSwitchSpring : nullptr);
   else
-    wlr_scene_node_set_position(&client->scene.tree->node, rectangle.x(),
-                                rectangle.y());
+    client->scene.tree->setPosition(static_cast<float>(rectangle.x()),
+                                    static_cast<float>(rectangle.y()));
   configureClientSurface(client, rectangle);
   d->updateWindowBorder(client);
 }
@@ -222,7 +216,7 @@ bool WaylandCompositor::refusesMinimize(const ClientWindow &client,
 }
 
 void WaylandCompositor::arrange() {
-  if (!d || !d->scene)
+  if (!d || !d->server)
     return;
   StallTrace::Section trace("arrange");
 
@@ -270,10 +264,9 @@ void WaylandCompositor::arrange() {
                                    ? std::exchange(fullscreenClient, nullptr)
                                    : nullptr;
   if (d->fullscreenBackdrop) {
-    wlr_scene_rect_set_size(d->fullscreenBackdrop, fullscreenArea.width(),
-                            fullscreenArea.height());
-    wlr_scene_node_set_enabled(&d->fullscreenBackdrop->node,
-                               fullscreenClient != nullptr);
+    d->fullscreenBackdrop->setSize(fullscreenArea.width(),
+                                   fullscreenArea.height());
+    d->fullscreenBackdrop->setEnabled(fullscreenClient != nullptr);
   }
 
   // Keep the layout's window set in step with the clients.
@@ -347,7 +340,7 @@ void WaylandCompositor::arrange() {
         belongsToWindow(*client, fullscreenClient, clients_);
     const bool besideFocus = belongsToWindow(*client, steppedAside, clients_);
 
-    const bool unmanagedX11 = clientIsX11(*client) && client->utility;
+    const bool unmanagedX11 = (client->x11 != nullptr) && client->utility;
     const bool visible =
         client->state.mapped && !client->state.minimized &&
         client->state.workspace == workspace_ && !besideFocus &&
@@ -358,44 +351,43 @@ void WaylandCompositor::arrange() {
     if (client->scene.tree) {
       // Shell dialogs go above the shell's overlay, which takes the top of
       // the layers below.
-      auto *targetLayer =
-          (unmanagedX11 || client->shellDialog) && d->overlayLayer ? d->overlayLayer
-          : fullscreenClient && inFullscreenFamily && d->fullscreenLayer
-              ? d->fullscreenLayer
-              : d->normalLayer;
-      if (client->scene.tree->node.parent != targetLayer)
-        wlr_scene_node_reparent(&client->scene.tree->node, targetLayer);
-      const bool wasVisible = client->scene.tree->node.enabled;
+      auto &layers = d->layers();
+      auto *targetLayer = unmanagedX11 || client->shellDialog ? &layers.overlay
+                          : fullscreenClient && inFullscreenFamily
+                              ? &layers.fullscreen
+                              : &layers.normal;
+      if (client->scene.tree->parent() != targetLayer)
+        client->scene.tree->reparent(*targetLayer);
+      const bool wasVisible = client->scene.tree->enabled();
       // A window leaving with the previous workspace stays enabled until its
       // slide settles; SceneAnimation hides it then. Arranging again meanwhile
       // (focus changes do) must not cut the slide short.
       const bool slidingOut = windowAnimations_ &&
-                              windowAnimations_->slidingOut(client->scene.tree);
+                              windowAnimations_->slidingOut(client->scene.tree.get());
       bool keepSliding = !visible && slidingOut && client->state.mapped;
       if (visible && slidingOut)
-        windowAnimations_->returnHome(client->scene.tree);
+        windowAnimations_->returnHome(client->scene.tree.get());
       if (!visible && wasVisible && !slidingOut && client->state.mapped &&
           windowAnimations_ && !inOverview) {
         if (slide && client->state.workspace != workspace_)
           keepSliding = windowAnimations_->slideOut(
-              client->scene.tree, animationRectangle(client->layout.geometry),
+              client->scene.tree.get(), animationRectangle(client->layout.geometry),
               0, -slideDistance);
         else if (client->state.minimized)
           // Minimizing drops the window toward the dock.
           windowAnimations_->close(
-              client->scene.tree, d->animationLayer, 0,
+              client->scene.tree.get(), &layers.animation, 0,
               std::max(WindowTuning::minimizeDropMinimum,
                        client->layout.geometry.height() /
                            WindowTuning::minimizeDropDivisor));
         else
-          windowAnimations_->close(client->scene.tree, d->animationLayer);
+          windowAnimations_->close(client->scene.tree.get(), &layers.animation);
       }
       if (visible && !wasVisible && client->layout.geometry.isValid())
         revealed.push_back(client.get());
       if (!visible && windowAnimations_ && !keepSliding)
-        windowAnimations_->cancel(client->scene.tree);
-      wlr_scene_node_set_enabled(&client->scene.tree->node,
-                                 visible || keepSliding);
+        windowAnimations_->cancel(client->scene.tree.get());
+      client->scene.tree->setEnabled(visible || keepSliding);
     }
 
     if (!visible)
@@ -439,11 +431,11 @@ void WaylandCompositor::arrange() {
   if (windowAnimations_ && !inOverview && !templateChanged)
     for (auto *client : revealed) {
       if (slide)
-        windowAnimations_->open(client->scene.tree,
+        windowAnimations_->open(client->scene.tree.get(),
                                 animationRectangle(client->layout.geometry), 0,
                                 slideDistance, false);
       else
-        windowAnimations_->open(client->scene.tree,
+        windowAnimations_->open(client->scene.tree.get(),
                                 animationRectangle(client->layout.geometry));
     }
 
@@ -452,7 +444,7 @@ void WaylandCompositor::arrange() {
     raiseWithDialogs(focused_);
 
   d->styleSwitch = false;
-  d->updateWindowCorners();
+  d->updateWindowEffects();
   publishWorkspaces();
   scheduleEvents(true);
 }
@@ -460,11 +452,10 @@ void WaylandCompositor::arrange() {
 void WaylandCompositor::publishWorkspaces() {
   if (!d || !d->workspaceProtocol)
     return;
-  std::vector<wlr_output *> outputs;
-  outputs.reserve(d->outputs.size());
-  for (const auto *output : d->outputs)
-    if (output && output->output)
-      outputs.push_back(output->output);
+  std::vector<kwx::wayland::OutputGlobal *> outputs;
+  for (const auto &output : d->server->outputs())
+    if (output->global())
+      outputs.push_back(output->global());
   d->workspaceProtocol->update(workspaceCount(), workspace_, outputs);
 }
 

@@ -5,7 +5,6 @@
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/xwayland/XWaylandSupport.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/log/Log.hpp"
@@ -128,7 +127,7 @@ void WaylandCompositor::startShell() {
   std::string program;
   std::vector<std::string> arguments;
   auto environment = clientEnvironment_;
-  applyXWaylandEnvironment(environment, xwayland_.get());
+  applyXWaylandEnvironment(environment, d->x11.get());
   if (!sessionShellCommand(&program, &arguments, &environment)) {
     dropStandbyShell();
     return;
@@ -179,8 +178,9 @@ void WaylandCompositor::sessionShellExited() {
   });
 }
 
-void WaylandCompositor::Impl::watchShellClient(wlr_layer_surface_v1 *surface) {
-  auto *client = wl_resource_get_client(surface->resource);
+void WaylandCompositor::Impl::watchShellClient(
+    const kwx::wayland::LayerSurface &surface) {
+  auto *client = surface.surface().client();
   pid_t process = -1;
   wl_client_get_credentials(client, &process, nullptr, nullptr);
   if (shellClient || process != shellProcess)
@@ -192,7 +192,7 @@ void WaylandCompositor::Impl::watchShellClient(wlr_layer_surface_v1 *surface) {
   auto *watch = new Watch{{}, this};
   // Runs before the client's surfaces go.
   watch->destroy.notify = [](wl_listener *listener, void *) {
-    auto *ended = wl_container_of(listener, static_cast<Watch *>(nullptr), destroy);
+    Watch *ended = wl_container_of(listener, static_cast<Watch *>(nullptr), destroy);
     ended->impl->holdShell();
     ended->impl->shellClient = nullptr;
     delete ended;
@@ -203,19 +203,20 @@ void WaylandCompositor::Impl::watchShellClient(wlr_layer_surface_v1 *surface) {
 
 void WaylandCompositor::Impl::holdShell() {
   const auto &lifecycle = q->lifecycle_;
-  if (lifecycle.shuttingDown || lifecycle.testStopping || lifecycle.logoutPending)
+  if (lifecycle.shuttingDown || lifecycle.testStopping ||
+      lifecycle.logoutPending || !layerSurfaces)
     return;
+  using kwx::wayland::LayerState;
   auto hold = std::make_shared<ShellHold>(usableArea);
-  for (auto *layer : layers) {
-    if (!layer->mapped || !layer->surface || !layer->sceneLayer ||
-        wl_resource_get_client(layer->surface->resource) != shellClient ||
-        layer->surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY ||
-        layer->surface->current.keyboard_interactive !=
-            ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE)
+  for (const auto &layer : layerSurfaces->layers()) {
+    const auto &current = layer->surface.current();
+    if (!layer->surface.mapped() ||
+        layer->surface.surface().client() != shellClient ||
+        current.layer == LayerState::Layer::Overlay ||
+        current.keyboard != LayerState::Keyboard::None)
       continue;
-    auto *tree = layer->sceneLayer->tree;
-    hold->keep(tree->node.parent, tree);
-    layer->held = true;
+    hold->keep(layer->tree.tree());
+    heldLayers.push_back(&layer->surface);
   }
   if (hold->empty())
     return;
@@ -234,25 +235,8 @@ void WaylandCompositor::Impl::finishShellHold(int delayMs) {
     if (!shellHold || held.lock() != shellHold)
       return;
     shellHold->finish();
-    for (const auto *state : outputs)
-      if (state && state->output)
-        wlr_output_schedule_frame(state->output);
+    scheduleFrames();
   });
-}
-
-void WaylandCompositor::Impl::advanceShellHold(std::uint64_t nowNs) {
-  if (!shellHold)
-    return;
-  if (!shellHold->advance(nowNs)) {
-    shellHold.reset();
-    arrangeLayers();
-    q->arrange();
-    return;
-  }
-  if (shellHold->fading())
-    for (const auto *state : outputs)
-      if (state && state->output)
-        wlr_output_schedule_frame(state->output);
 }
 
 } // namespace LunaDash

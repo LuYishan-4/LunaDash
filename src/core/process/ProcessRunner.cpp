@@ -57,7 +57,7 @@ void closeDescriptor(int &fd) {
 }
 } // namespace
 
-ProcessRunner::ProcessRunner(wl_event_loop *eventLoop, bool collectOutput,
+ProcessRunner::ProcessRunner(kwx::EventLoop &eventLoop, bool collectOutput,
                              bool forwardOutput)
     : eventLoop_(eventLoop), collectOutput_(collectOutput),
       forwardOutput_(forwardOutput) {}
@@ -123,7 +123,7 @@ bool ProcessRunner::runWithEnvironment(
     const std::string &program, const std::vector<std::string> &arguments,
     DetailedCompletion completion, int timeoutMilliseconds,
     const ProcessEnvironment *environmentOverride, int input) {
-  if (busy_ || !eventLoop_ || program.empty() || containsNullByte(program) ||
+  if (busy_ || program.empty() || containsNullByte(program) ||
       !completion ||
       std::any_of(arguments.begin(), arguments.end(), containsNullByte))
     return false;
@@ -246,14 +246,15 @@ bool ProcessRunner::runWithEnvironment(
       timeoutMilliseconds <= 0 ? 100 : kReapIntervalMilliseconds;
 
   if (outputFd_ >= 0)
-    outputSource_ = wl_event_loop_add_fd(
-        eventLoop_, outputFd_,
-        WL_EVENT_READABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR, handleOutput,
-        this);
+    outputSource_ = eventLoop_.watch(
+        outputFd_,
+        kwx::EventLoop::Readable | kwx::EventLoop::Hangup |
+            kwx::EventLoop::Error,
+        [this](std::uint32_t mask) { drainOutput(mask); });
   pidFd_ = openPidFd(child);
   if (pidFd_ >= 0)
-    exitSource_ = wl_event_loop_add_fd(eventLoop_, pidFd_, WL_EVENT_READABLE,
-                                       handleExit, this);
+    exitSource_ = eventLoop_.watch(pidFd_, kwx::EventLoop::Readable,
+                                   [this](std::uint32_t) { reap(); });
   if (!exitSource_)
     closeDescriptor(pidFd_);
   // With a pidfd, a child without a timeout needs no timer at all.
@@ -263,11 +264,10 @@ bool ProcessRunner::runWithEnvironment(
   const int firstTimer = exitSource_ ? std::clamp(timeoutMilliseconds, 1, 60000)
                                      : timerIntervalMilliseconds_;
   if (needsTimer)
-    timerSource_ = wl_event_loop_add_timer(eventLoop_, handleTimer, this);
-  if ((!forwardOutput_ && !outputSource_) ||
-      (needsTimer && (!timerSource_ ||
-                      wl_event_source_timer_update(timerSource_, firstTimer) <
-                          0))) {
+    timerSource_ = eventLoop_.timer([this] { onTimer(); });
+  if (timerSource_)
+    timerSource_->armAfter(std::chrono::milliseconds(firstTimer));
+  if ((!forwardOutput_ && !outputSource_) || (needsTimer && !timerSource_)) {
     failed_ = true;
     terminateChild();
     int status = 0;
@@ -295,43 +295,28 @@ void ProcessRunner::cancel() noexcept {
   terminateChild();
   // The exit arrives through the pidfd; without one, poll for it soon.
   if (!exitSource_ && timerSource_)
-    wl_event_source_timer_update(timerSource_, kReapIntervalMilliseconds);
+    timerSource_->armAfter(std::chrono::milliseconds(kReapIntervalMilliseconds));
 }
 
-int ProcessRunner::handleOutput(int, uint32_t mask, void *data) {
-  auto *runner = static_cast<ProcessRunner *>(data);
-  runner->drainOutput(mask);
-  return 0;
-}
-
-int ProcessRunner::handleExit(int, uint32_t, void *data) {
-  static_cast<ProcessRunner *>(data)->reap();
-  return 0;
-}
-
-int ProcessRunner::handleTimer(void *data) {
-  auto *runner = static_cast<ProcessRunner *>(data);
-  if (runner->reap())
-    return 0;
+void ProcessRunner::onTimer() {
+  if (reap())
+    return;
   const auto now = std::chrono::steady_clock::now();
-  if (runner->deadline_ != std::chrono::steady_clock::time_point::max()) {
-    if (now >= runner->deadline_) {
-      runner->failed_ = true;
-      runner->terminateChild();
-    } else if (runner->exitSource_) {
+  if (deadline_ != std::chrono::steady_clock::time_point::max()) {
+    if (now >= deadline_) {
+      failed_ = true;
+      terminateChild();
+    } else if (exitSource_) {
       // Woken a little early: wait out the rest of the deadline.
-      const auto left = std::chrono::ceil<std::chrono::milliseconds>(
-          runner->deadline_ - now);
-      wl_event_source_timer_update(runner->timerSource_,
-                                   static_cast<int>(left.count()));
-      return 0;
+      timerSource_->armAfter(
+          std::chrono::ceil<std::chrono::milliseconds>(deadline_ - now));
+      return;
     }
   }
   // Without a pidfd the timer keeps polling for the exit.
-  if (!runner->exitSource_ && runner->timerSource_)
-    wl_event_source_timer_update(runner->timerSource_,
-                                 runner->timerIntervalMilliseconds_);
-  return 0;
+  if (!exitSource_ && timerSource_)
+    timerSource_->armAfter(
+        std::chrono::milliseconds(timerIntervalMilliseconds_));
 }
 
 bool ProcessRunner::reap() {
@@ -386,8 +371,8 @@ void ProcessRunner::drainOutput(uint32_t mask) {
     if (errno == EINTR)
       continue;
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
-      closePipe = (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) != 0;
-      if (mask & WL_EVENT_ERROR) {
+      closePipe = (mask & (kwx::EventLoop::Hangup | kwx::EventLoop::Error)) != 0;
+      if (mask & kwx::EventLoop::Error) {
         failed_ = true;
         terminateChild();
       }
@@ -400,10 +385,7 @@ void ProcessRunner::drainOutput(uint32_t mask) {
   }
 
   if (closePipe) {
-    if (outputSource_) {
-      wl_event_source_remove(outputSource_);
-      outputSource_ = nullptr;
-    }
+    outputSource_.reset();
     closeDescriptor(outputFd_);
   }
 }
@@ -430,18 +412,9 @@ void ProcessRunner::finish(bool success, bool hasStatus, int status) {
 }
 
 void ProcessRunner::stopSources() {
-  if (outputSource_) {
-    wl_event_source_remove(outputSource_);
-    outputSource_ = nullptr;
-  }
-  if (timerSource_) {
-    wl_event_source_remove(timerSource_);
-    timerSource_ = nullptr;
-  }
-  if (exitSource_) {
-    wl_event_source_remove(exitSource_);
-    exitSource_ = nullptr;
-  }
+  outputSource_.reset();
+  timerSource_.reset();
+  exitSource_.reset();
   closeDescriptor(pidFd_);
   closeDescriptor(outputFd_);
 }

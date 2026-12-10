@@ -53,8 +53,7 @@ struct PluginManager::StoreInstall {
 };
 
 struct PluginManager::DeferredCallback {
-  PluginManager *manager = nullptr;
-  wl_event_source *source = nullptr;
+  std::unique_ptr<kwx::EventLoop::Timer> timer;
   std::function<void()> callback;
 };
 
@@ -170,7 +169,7 @@ bool removeExtensionPackageConfiguration(const std::string &id,
 }
 } // namespace
 
-PluginManager::PluginManager(wl_event_loop *eventLoop) : eventLoop_(eventLoop) {
+PluginManager::PluginManager(kwx::EventLoop *eventLoop) : eventLoop_(eventLoop) {
   std::optional<std::string> bundled =
       readFile(LUDASH_PLUGIN_CATALOG_SOURCE_FILE);
   if (!bundled)
@@ -184,11 +183,7 @@ PluginManager::PluginManager(wl_event_loop *eventLoop) : eventLoop_(eventLoop) {
   }
   refreshStore();
 }
-PluginManager::~PluginManager() {
-  for (const auto &callback : deferredCallbacks_)
-    if (callback->source)
-      wl_event_source_remove(callback->source);
-}
+PluginManager::~PluginManager() = default;
 
 void PluginManager::setChangedCallback(std::function<void()> callback) {
   changedCallback_ = std::move(callback);
@@ -204,32 +199,19 @@ bool PluginManager::defer(std::function<void()> callback) {
   if (!eventLoop_ || !callback)
     return false;
   auto deferred = std::make_unique<DeferredCallback>();
-  deferred->manager = this;
   deferred->callback = std::move(callback);
   auto *raw = deferred.get();
+  deferred->timer = eventLoop_->timer([this, raw] { dispatchDeferred(raw); });
+  if (!deferred->timer)
+    return false;
+  deferred->timer->armAfter(std::chrono::milliseconds(1));
   deferredCallbacks_.push_back(std::move(deferred));
-  raw->source = wl_event_loop_add_timer(eventLoop_, handleDeferredTimer, raw);
-  if (raw->source && wl_event_source_timer_update(raw->source, 1) >= 0)
-    return true;
-  if (raw->source)
-    wl_event_source_remove(raw->source);
-  deferredCallbacks_.pop_back();
-  return false;
-}
-
-int PluginManager::handleDeferredTimer(void *data) {
-  auto *pending = static_cast<DeferredCallback *>(data);
-  if (pending && pending->manager)
-    pending->manager->dispatchDeferred(pending);
-  return 0;
+  return true;
 }
 
 void PluginManager::dispatchDeferred(DeferredCallback *callback) {
   if (!callback)
     return;
-  if (callback->source)
-    wl_event_source_remove(callback->source);
-  callback->source = nullptr;
   auto found = std::find_if(
       deferredCallbacks_.begin(), deferredCallbacks_.end(),
       [callback](const auto &entry) { return entry.get() == callback; });
@@ -397,11 +379,11 @@ void PluginManager::refreshStore() {
   }
 
   if (!eventLoop_) {
-    storeError_ = "Plugin catalogue refresh requires the Wayland event loop";
+    storeError_ = "Plugin catalogue refresh requires the compositor event loop";
     notifyChanged();
     return;
   }
-  catalogRunner_ = std::make_unique<ProcessRunner>(eventLoop_);
+  catalogRunner_ = std::make_unique<ProcessRunner>(*eventLoop_);
   storeLoading_ = true;
   storeError_.clear();
   snapshotDirty_ = true;
@@ -549,7 +531,7 @@ void PluginManager::continueStoreInstall(StoreInstall *job) {
     finishStoreInstall(job, "Could not create the plugin staging path");
     return;
   }
-  job->process = std::make_unique<ProcessRunner>(eventLoop_, false);
+  job->process = std::make_unique<ProcessRunner>(*eventLoop_, false);
   const std::vector<std::string> arguments{
       "--fail",         "--location", "--proto",      "=https",
       "--proto-redir",  "=https",     "--max-redirs", "5",
@@ -657,7 +639,7 @@ void PluginManager::runStoreBuildStep(StoreInstall *job) {
     job->phase = "installing";
   }
 
-  job->process = std::make_unique<ProcessRunner>(eventLoop_, false);
+  job->process = std::make_unique<ProcessRunner>(*eventLoop_, false);
   notifyChanged();
   const bool started = job->process->runDetailed(
       job->cmakeExecutable, arguments,

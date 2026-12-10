@@ -62,7 +62,7 @@ std::string diagnostic(const std::string &output) {
 
 } // namespace
 
-SessionServices::SessionServices(wl_event_loop *eventLoop)
+SessionServices::SessionServices(kwx::EventLoop &eventLoop)
     : activationProcess_(eventLoop), systemctlProcess_(eventLoop) {}
 
 void SessionServices::publishActivationEnvironment(

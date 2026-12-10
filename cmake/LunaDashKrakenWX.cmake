@@ -1,4 +1,4 @@
-# KrakenWX, the display-server library LunaDash moves onto from wlroots, at the revision in
+# KrakenWX, the display-server library LunaDash runs on, at the revision in
 # packaging/krakenwx-revision. To build offline, fetch it with scripts/fetch-krakenwx.sh and
 # configure with -DFETCHCONTENT_SOURCE_DIR_KRAKENWX=<directory>.
 file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../packaging/krakenwx-revision"

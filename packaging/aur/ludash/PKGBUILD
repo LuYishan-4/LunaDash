@@ -4,7 +4,7 @@ pkgname=ludash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
 _slintver=1.18.1
 # KrakenWX at packaging/krakenwx-revision of $_commit.
-_krakenwx=91f24fe51ddb11d846105f06c328f2601903601d
+_krakenwx=5c15cc5702ef392a7846c365b46506e8daf9ca9b
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
 pkgrel=1
@@ -15,7 +15,7 @@ license=('GPL-3.0-only')
 provides=('lunadash')
 conflicts=('lunadash')
 depends=('lunadash-shell' 'slintlu'
-         'ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
+         'ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
          'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome'
          'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4'
          'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python'
@@ -31,7 +31,6 @@ optdepends=('kitty: Optional default terminal'
             'polkit-gnome: Password dialogs for a shell without its own'
             'fish: Optional interactive shell'
             'noto-fonts-cjk: CJK interface fonts'
-            'mesa: Mesa OpenGL drivers'
             'mpvpaper: Video wallpapers (AUR)'
             'vulkan-icd-loader: Vulkan loader for Vulkan rendering'
             'vulkan-driver: GPU-specific Vulkan driver'

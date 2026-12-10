@@ -27,7 +27,7 @@ std::optional<kwx::render::Encoding> nightLightEncoding(int kelvin) {
 std::unique_ptr<kwx::scene::Graphics>
 createDesktopGraphics(kwx::gfx::Device &device, const std::string &api,
                       std::string *error) {
-  if (api != "auto" && api != "opengl" && api != "gles" && api != "vulkan") {
+  if (!validGraphicsApi(api)) {
     *error = "Unknown graphics API: " + api;
     return nullptr;
   }
@@ -45,9 +45,17 @@ createDesktopGraphics(kwx::gfx::Device &device, const std::string &api,
     return nullptr;
   }
   graphics->setBackground(kDesktopBackground);
-  logInfo("LunaDash renderer: %s",
-          graphics->api() == Api::Vulkan ? "vulkan" : "gles");
+  logInfo("LunaDash renderer: %s", graphicsName(*graphics));
   return graphics;
+}
+
+bool validGraphicsApi(const std::string &api) {
+  return api == "auto" || api == "opengl" || api == "gles" || api == "vulkan";
+}
+
+const char *graphicsName(const kwx::scene::Graphics &graphics) {
+  return graphics.api() == kwx::scene::Graphics::Api::Vulkan ? "vulkan"
+                                                             : "gles";
 }
 
 } // namespace LunaDash

@@ -10,7 +10,10 @@ runs:
         sudo apt-get update
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
           cmake g++ git ninja-build pkg-config python3 ccache clang clang-tidy \
-          libgl-dev libgl1-mesa-dri libvulkan-dev mesa-vulkan-drivers libwayland-dev wayland-protocols libwlroots-dev libgdk-pixbuf-2.0-dev \
+          libgl-dev libgl1-mesa-dri libvulkan-dev mesa-vulkan-drivers libwayland-dev wayland-protocols libgdk-pixbuf-2.0-dev \
+          glslc libshaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libgbm-dev libgles-dev libegl-dev \
+          libxkbcommon-x11-dev libxcb1-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev \
+          libxcb-randr0-dev libxcb-shape0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev \
           libpixman-1-dev libdrm-dev libinput-dev libxkbcommon-dev libudev-dev libglib2.0-dev libcurl4-openssl-dev libfontconfig1-dev libpam0g-dev \
           xvfb xauth xdotool wtype xclip xwayland wayland-utils wl-clipboard grim shared-mime-info \
           dbus-x11 python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 xdg-desktop-portal xdg-desktop-portal-gtk

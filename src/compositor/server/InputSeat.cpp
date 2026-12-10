@@ -94,8 +94,9 @@ InputSeat::InputSeat(DisplayServer &server)
   if (dataDevices_)
     keep(dataDevices_->dragStarted.connect(
         [this](wl::Drag &drag) { startDrag(drag); }));
-  const int size = environmentInt("XCURSOR_SIZE");
-  cursor_.setTheme("", size > 0 ? size : 24);
+  if (const int size = environmentInt("XCURSOR_SIZE"); size > 0)
+    cursorSize_ = size;
+  cursor_.setTheme("", cursorSize_);
   for (const auto &output : server.outputs())
     cursor_.addOutput(output->output(), output->shown().sceneOutput());
   keep(server.outputAdded.connect([this](DisplayServer::Output &output) {
@@ -198,14 +199,16 @@ void InputSeat::key(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
     leds_ = leds;
     devices_.setLeds(leds);
   }
-  // A key the compositor took stays its own until released.
-  if (!pressed && keptKeys_.erase(code))
-    return;
   if (lock_) {
+    keptKeys_.erase(code);
     seat_->sendKey(timeMs, code, pressed);
     return;
   }
-  if (pressed && keyFilter && keyFilter(press)) {
+  const bool kept = keyFilter && keyFilter(press);
+  // A key the compositor took stays its own until released.
+  if (!pressed && keptKeys_.erase(code))
+    return;
+  if (pressed && kept) {
     keptKeys_.insert(code);
     return;
   }
@@ -360,6 +363,8 @@ void InputSeat::refocusPointer(std::uint32_t timeMs) {
     dragMotion(timeMs);
     return;
   }
+  if (!lock_ && motionFilter && motionFilter(timeMs))
+    return;
   if (grabbed_) {
     // The pressed surface keeps the pointer, wherever it goes.
     seat_->sendPointerMotion(timeMs, x() - originX_, y() - originY_);
@@ -376,6 +381,11 @@ void InputSeat::refocusPointer(std::uint32_t timeMs) {
   updateConstraint();
 }
 
+void InputSeat::clearPointerFocus() {
+  if (seat_->pointerFocus())
+    setPointerFocus(nullptr, 0, 0);
+}
+
 void InputSeat::setPointerFocus(Surface *surface, double localX,
                                 double localY) {
   seat_->setPointerFocus(surface, localX, localY);
@@ -386,8 +396,11 @@ void InputSeat::setPointerFocus(Surface *surface, double localX,
 
 void InputSeat::button(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
   activity();
-  if (!pressed && keptButtons_.erase(code))
+  if (!pressed && keptButtons_.erase(code)) {
+    if (!lock_ && buttonFilter)
+      buttonFilter(code, pressed);
     return;
+  }
   if (drag_) {
     // The drag holds the pointer: releasing the last button drops.
     if (pressed)
@@ -396,13 +409,15 @@ void InputSeat::button(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
       drag_->drop(timeMs);
     return;
   }
-  if (pressed && !lock_ && buttonFilter && buttonFilter(code, pressed)) {
+  const bool kept = !lock_ && buttonFilter && buttonFilter(code, pressed);
+  if (pressed && kept) {
     keptButtons_.insert(code);
     return;
   }
   if (pressed) {
     if (pressed_.empty() && seat_->pointerFocus()) {
       grabbed_ = seat_->pointerFocus();
+      grabButton_ = code;
       grabbedDestroying_ = grabbed_->destroying.connect([this] {
         grabbed_ = nullptr;
         grabbedDestroying_.disconnect();
@@ -424,6 +439,8 @@ void InputSeat::button(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
 void InputSeat::scroll(const InputDevices::Scroll &event) {
   activity();
   const double speed = event.touchpad ? touchpadScroll_ : mouseScroll_;
+  if (!lock_ && scrollFilter && scrollFilter(event, speed))
+    return;
   seat_->sendPointerAxis(
       event.timeMs, event.axis, event.value * speed,
       static_cast<std::int32_t>(std::lround(event.discrete120 * speed)),

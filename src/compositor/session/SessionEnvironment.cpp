@@ -136,7 +136,7 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
   environment["ELECTRON_OZONE_PLATFORM_HINT"] = "wayland";
   environment["XMODIFIERS"] = "@im=fcitx";
   environment["QT_IM_MODULE"] = "fcitx";
-  // wlroots handles text-input-v3/input-method-v2. Toolkit input modules stay
+  // The compositor relays text-input-v3/input-method-v2. Toolkit input modules stay
   // on the client side, so Qt and GTK clients can use their native Fcitx paths.
   environment["QT_IM_MODULES"] = "fcitx;wayland";
   environment["GTK_IM_MODULE"] = "fcitx";

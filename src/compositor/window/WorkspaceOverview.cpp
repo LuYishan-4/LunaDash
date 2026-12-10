@@ -1,11 +1,9 @@
-#include "compositor/client/ClientSurface.hpp"
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/layout/FreeformLayout.hpp"
-#include "compositor/renderer/color/HexColor.hpp"
+#include "compositor/display/HexColor.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
@@ -35,90 +33,41 @@ std::uint64_t monotonicNow() {
 
 
 
-// scene_node_for_each_scene_buffer
-void scene_node_dfs(wlr_scene_node *node, wlr_scene_tree *parent, double x, double y,
-                  double scaleX, double scaleY, bool root, float opacity,
-                  std::unordered_map<wlr_scene_buffer *, wlr_scene_buffer *> &copies,
-                  std::unordered_set<wlr_scene_buffer *> &seen) {
-  if (!root && !node->enabled)
-    return;
-  if (!root) {
-    x += node->x;
-    y += node->y;
-  }
-  if (node->type == WLR_SCENE_NODE_TREE) {
-    auto *tree = wlr_scene_tree_from_node(node);
-    wlr_scene_node *child = nullptr;
-    wl_list_for_each(child, &tree->children, link)
-        scene_node_dfs(child, parent, x, y, scaleX, scaleY, false, opacity, copies,
-                       seen);
-    return;
-  }
-  if (node->type != WLR_SCENE_NODE_BUFFER)
-    return;
-  auto *buffer = wlr_scene_buffer_from_node(node);
-  if (!buffer->buffer)
-    return;
-  int width = buffer->dst_width;
-  int height = buffer->dst_height;
-  if (width <= 0 || height <= 0) {
-    width = buffer->buffer->width;
-    height = buffer->buffer->height;
-    if (buffer->transform % 2)
-      std::swap(width, height);
-  }
-  auto existing = copies.find(buffer);
-  wlr_scene_buffer *copy = existing == copies.end() ? nullptr : existing->second;
-  if (!copy) {
-    copy = wlr_scene_buffer_create(parent, buffer->buffer);
-    if (!copy)
-      return;
-    copy->point_accepts_input = [](wlr_scene_buffer *, double *, double *) {
-      return false;
-    };
-    copies.emplace(buffer, copy);
-  }
-  seen.insert(buffer);
-  wlr_scene_buffer_set_source_box(copy, &buffer->src_box);
-  wlr_scene_buffer_set_transform(copy, buffer->transform);
-  wlr_scene_buffer_set_buffer(copy, buffer->buffer);
-  wlr_scene_buffer_set_dest_size(
-      copy, std::max(1, static_cast<int>(std::lround(width * scaleX))),
-      std::max(1, static_cast<int>(std::lround(height * scaleY))));
-  wlr_scene_buffer_set_opacity(copy, opacity >= 0.0f ? opacity : buffer->opacity);
-  wlr_scene_node_set_position(&copy->node, static_cast<int>(std::lround(x * scaleX)),
-                              static_cast<int>(std::lround(y * scaleY)));
-}
-
-void updateFrame(wlr_scene_tree *parent, wlr_scene_tree *&frame, const Rect &rect,
+// The ring around a preview: `width` outside `rect`, none at 0.
+void updateFrame(kwx::scene::Tree &parent,
+                 std::unique_ptr<kwx::scene::RectNode> &frame, const Rect &rect,
                  int width, const float color[4]) {
   if (!frame && width > 0) {
-    frame = wlr_scene_tree_create(parent);
-    for (int edge = 0; frame && edge < 4; ++edge)
-      wlr_scene_rect_create(frame, 1, 1, color);
+    frame = std::make_unique<kwx::scene::RectNode>(
+        parent, 1, 1, kwx::render::Color{0, 0, 0, 0});
+    frame->setInput(false);
   }
   if (!frame)
     return;
-  wlr_scene_node_set_enabled(&frame->node, width > 0);
+  frame->setEnabled(width > 0);
   if (width <= 0)
     return;
-  wlr_scene_node_set_position(&frame->node, rect.x() - width, rect.y() - width);
-  const int outerWidth = rect.width() + 2 * width;
-  const int outerHeight = rect.height() + 2 * width;
-  // Top, bottom, left, right.
-  const std::array<Rect, 4> edges{
-      Rect(0, 0, outerWidth, width), Rect(0, outerHeight - width, outerWidth, width),
-      Rect(0, width, width, rect.height()),
-      Rect(outerWidth - width, width, width, rect.height())};
-  std::size_t index = 0;
-  wlr_scene_node *child = nullptr;
-  wl_list_for_each(child, &frame->children, link) {
-    const Rect &box = edges[index++];
-    auto *edge = wlr_scene_rect_from_node(child);
-    wlr_scene_rect_set_size(edge, box.width(), box.height());
-    wlr_scene_rect_set_color(edge, color);
-    wlr_scene_node_set_position(child, box.x(), box.y());
-  }
+  frame->setPosition(static_cast<float>(rect.x() - width),
+                     static_cast<float>(rect.y() - width));
+  frame->setSize(rect.width() + 2 * width, rect.height() + 2 * width);
+  kwx::scene::Effects effects;
+  kwx::scene::Border ring;
+  ring.width = static_cast<float>(width);
+  ring.color = {color[0], color[1], color[2], color[3]};
+  effects.border = ring;
+  frame->setEffects(std::move(effects));
+}
+
+// The windows of the normal layer from the bottom up.
+std::vector<ClientWindow *>
+stackingOrder(const kwx::scene::Tree &layer,
+              const std::vector<std::unique_ptr<ClientWindow>> &clients) {
+  std::vector<ClientWindow *> order;
+  for (const auto *node : layer.children())
+    for (const auto &client : clients)
+      if (client->scene.tree.get() == node)
+        order.push_back(client.get());
+  return order;
 }
 
 // Stacking windows spread out so none hides another: each scaled down (never
@@ -148,13 +97,15 @@ Rect interpolated(const Rect &from, const Rect &to, double progress) {
               std::max(1, mix(from.height(), to.height())));
 }
 
-// The size the window's content was drawn to fill: a resize it has not drawn
-// yet does not count.
+// The size the window is drawn at: what it committed, stretched while a
+// resize it has not drawn yet animates.
 Size drawnSize(const ClientWindow &client) {
-  if (const auto *toplevel = clientToplevel(client);
-      toplevel && toplevel->current.width > 0 && toplevel->current.height > 0)
-    return Size(toplevel->current.width, toplevel->current.height);
-  return client.layout.geometry.size();
+  const Size committed = clientCommittedSize(client);
+  if (committed.width() <= 0 || committed.height() <= 0)
+    return client.layout.geometry.size();
+  return Size(
+      static_cast<int>(std::lround(committed.width() * client.effects.scaleX)),
+      static_cast<int>(std::lround(committed.height() * client.effects.scaleY)));
 }
 
 } // namespace
@@ -170,7 +121,7 @@ void WaylandCompositor::toggleOverview() {
     closeOverview();
     return;
   }
-  if (!d || !d->overviewLayer)
+  if (!d || !d->server)
     return;
   if (windowSwitcher_->active())
     finishWindowSwitch(false);
@@ -180,13 +131,12 @@ void WaylandCompositor::toggleOverview() {
   parseHexColor(jsonString(preferences, "accent"), overview_.accent);
   overview_.open = true;
 
-  wlr_seat_pointer_notify_clear_focus(d->seat);
+  d->input->clearPointerFocus();
   overview_.lastStep = monotonicNow();
   overview_.view = workspace_;
   overview_.viewVelocity = 0.0;
   overview_.viewDragged = false;
-  for (const auto *output : d->outputs)
-    wlr_output_schedule_frame(output->output);
+  d->scheduleFrames();
 }
 
 void WaylandCompositor::closeOverview() {
@@ -201,8 +151,7 @@ void WaylandCompositor::closeOverview() {
   overview_.scrollHorizontal = 0.0;
   if (!d)
     return;
-  for (const auto *output : d->outputs)
-    wlr_output_schedule_frame(output->output);
+  d->scheduleFrames();
 
   d->schedulePointerRebase();
 }
@@ -306,22 +255,17 @@ OverviewTiles WaylandCompositor::overviewTiles(WindowLayout &layout, int workspa
 
 void WaylandCompositor::rebuildOverviewPreviews() {
   if (!overview_.tree) {
-    if (!overviewShown() || !d || !d->overviewLayer) {
+    if (!overviewShown() || !d || !d->server) {
       overview_.previews.clear();
       return;
     }
-    overview_.tree = wlr_scene_tree_create(d->overviewLayer);
-    if (!overview_.tree)
-      return;
+    overview_.tree = std::make_unique<kwx::scene::Tree>(d->layers().overview);
   }
   if (!overviewShown()) {
-    wlr_scene_node_destroy(&overview_.tree->node);
-    overview_.tree = nullptr;
-    overview_.dim = nullptr;
+    overview_.previewNodes.clear();
+    overview_.dim.reset();
+    overview_.tree.reset();
     overview_.previews.clear();
-    overview_.previewTrees.clear();
-    overview_.previewFrames.clear();
-    overview_.previewBuffers.clear();
     overview_.tileMotion.clear();
     overview_.rearranging = false;
     return;
@@ -329,14 +273,16 @@ void WaylandCompositor::rebuildOverviewPreviews() {
 
   const Size output = d->outputSize();
   // Dim the wallpaper so the windows stand out.
-  const float dim[4] = {0.0f, 0.0f, 0.0f,
-                        static_cast<float>(0.35 * std::clamp(overview_.progress, 0.0, 1.0))};
-  if (!overview_.dim)
-    overview_.dim = wlr_scene_rect_create(overview_.tree, output.width(),
-                                          output.height(), dim);
-  else {
-    wlr_scene_rect_set_size(overview_.dim, output.width(), output.height());
-    wlr_scene_rect_set_color(overview_.dim, dim);
+  const kwx::render::Color dim{
+      0.0f, 0.0f, 0.0f,
+      static_cast<float>(0.35 * std::clamp(overview_.progress, 0.0, 1.0))};
+  if (!overview_.dim) {
+    overview_.dim = std::make_unique<kwx::scene::RectNode>(
+        *overview_.tree, output.width(), output.height(), dim);
+    overview_.dim->setInput(false);
+  } else {
+    overview_.dim->setSize(output.width(), output.height());
+    overview_.dim->setColor(dim);
   }
 
   overview_.previews.clear();
@@ -363,15 +309,10 @@ void WaylandCompositor::rebuildOverviewPreviews() {
     const Rect rect = overviewRect(layout, client->state.workspace);
     if (!rect.intersects(screen))
       return;
-    auto previewTree = overview_.previewTrees.find(client->id);
-    wlr_scene_tree *previewTreeNode = nullptr;
-    if (previewTree != overview_.previewTrees.end()) {
-      previewTreeNode = previewTree->second;
-    } else {
-      previewTreeNode = wlr_scene_tree_create(overview_.tree);
-      if (!previewTreeNode)
-        return;
-      overview_.previewTrees.emplace(client->id, previewTreeNode);
+    auto &nodes = overview_.previewNodes[client->id];
+    if (!nodes.tree) {
+      nodes.tree = std::make_unique<kwx::scene::Tree>(*overview_.tree);
+      nodes.tree->setInput(false);
     }
     const Size drawn = drawnSize(*client);
     double scaleX = static_cast<double>(rect.width()) / std::max(1, drawn.width());
@@ -395,40 +336,27 @@ void WaylandCompositor::rebuildOverviewPreviews() {
                    rect.y() + (rect.height() - contentHeight) / 2, contentWidth,
                    contentHeight);
     }
-    wlr_scene_node_set_position(&previewTreeNode->node, shown.x(), shown.y());
+    auto &tree = *nodes.tree;
+    tree.setPosition(static_cast<float>(shown.x()), static_cast<float>(shown.y()));
+    tree.setTransform(kwx::Mat4::scale(static_cast<float>(scaleX),
+                                       static_cast<float>(scaleY), 1.0f),
+                      0.0f, 0.0f);
     if (dragged)
-      wlr_scene_node_raise_to_top(&previewTreeNode->node);
+      tree.raiseToTop();
     static const float hover[4] = {1.0f, 1.0f, 1.0f, 0.35f};
     const bool hovered = client->id == overview_.hovered;
-    auto &frame = overview_.previewFrames[client->id];
-    updateFrame(overview_.tree, frame, shown, client == focused_ ? 3 : hovered ? 2 : 0,
+    updateFrame(*overview_.tree, nodes.frame, shown,
+                client == focused_ ? 3 : hovered ? 2 : 0,
                 client == focused_ ? overview_.accent : hover);
-    if (frame)
-      wlr_scene_node_place_below(&frame->node, &previewTreeNode->node);
+    if (nodes.frame)
+      nodes.frame->placeBelow(tree);
     visibleWindows.insert(client->id);
-    auto &copies = overview_.previewBuffers[client->id];
-    std::unordered_set<wlr_scene_buffer *> seen;
-    // The window's alpha, not its buffers': one that just appeared (a new
-    // subsurface or corner view) stays opaque until the glass pass sets it,
-    // after this, and would flash the preview opaque for a frame.
-    const bool fading = windowAnimations_ &&
-                        windowAnimations_->animation().ownsOpacity(client->scene.tree);
-    float opacity = fading ? -1.0f
-                    : client->state.fullscreen || client->utility
-                        ? 1.0f
-                        : d->steadyWindowOpacity;
-    if (client == aside && opacity >= 0.0f)
-      opacity *= static_cast<float>(progress);
-    scene_node_dfs(&client->scene.tree->node, previewTreeNode, 0.0, 0.0,
-                   scaleX, scaleY, true, opacity, copies, seen);
-    for (auto it = copies.begin(); it != copies.end();) {
-      if (!seen.contains(it->first)) {
-        wlr_scene_node_destroy(&it->second->node);
-        it = copies.erase(it);
-      } else {
-        ++it;
-      }
-    }
+    // The window as it is now, with the opacity it is drawn with; one that
+    // stepped aside fades as the overview closes.
+    nodes.copy.reset();
+    nodes.copy = std::make_unique<kwx::scene::Snapshot>(*client->scene.tree, tree);
+    nodes.copy->tree().setPosition(0, 0);
+    tree.setOpacity(client == aside ? static_cast<float>(progress) : 1.0f);
     overview_.previews.push_back({client->id, client->state.workspace, shown});
   };
 
@@ -459,7 +387,7 @@ void WaylandCompositor::rebuildOverviewPreviews() {
     if (!windowAnimations_ || !client.scene.tree)
       return client.layout.geometry;
     const auto frame = windowAnimations_->animation().visualGeometry(
-        client.scene.tree, animationRectangle(client.layout.geometry));
+        client.scene.tree.get(), animationRectangle(client.layout.geometry));
     return Rect(frame.left, frame.top, frame.width, frame.height);
   };
   // Stacking: each workspace's windows spread over it, moving out from where
@@ -537,14 +465,8 @@ void WaylandCompositor::rebuildOverviewPreviews() {
 
   // Drawn in their stacking order, so windows still overlapping as the
   // overview opens or closes keep the one on top.
-  std::vector<ClientWindow *> drawOrder;
-  if (d->normalLayer) {
-    wlr_scene_node *node = nullptr;
-    wl_list_for_each(node, &d->normalLayer->children, link)
-      for (const auto &client : clients_)
-        if (client->scene.tree && &client->scene.tree->node == node)
-          drawOrder.push_back(client.get());
-  }
+  std::vector<ClientWindow *> drawOrder =
+      stackingOrder(d->layers().normal, clients_);
   for (const auto &client : clients_)
     if (std::ranges::find(drawOrder, client.get()) == drawOrder.end())
       drawOrder.push_back(client.get());
@@ -572,26 +494,13 @@ void WaylandCompositor::rebuildOverviewPreviews() {
       }))
     overview_.rearranging = false;
 
-  for (auto it = overview_.previewTrees.begin();
-       it != overview_.previewTrees.end();) {
-    if (!visibleWindows.contains(it->first)) {
-      wlr_scene_node_destroy(&it->second->node);
-      overview_.previewBuffers.erase(it->first);
-      if (const auto frame = overview_.previewFrames.find(it->first);
-          frame != overview_.previewFrames.end()) {
-        if (frame->second)
-          wlr_scene_node_destroy(&frame->second->node);
-        overview_.previewFrames.erase(frame);
-      }
-      it = overview_.previewTrees.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  std::erase_if(overview_.previewNodes, [&](const auto &entry) {
+    return !visibleWindows.contains(entry.first);
+  });
 }
 
 void WaylandCompositor::advanceOverview(std::uint64_t presentNs) {
-  if (!d || !d->overviewLayer || !overviewShown())
+  if (!d || !d->server || !overviewShown())
     return;
   const double seconds =
       presentNs > overview_.lastStep
@@ -635,53 +544,49 @@ void WaylandCompositor::advanceOverview(std::uint64_t presentNs) {
   if (!overview_.open && (settled || overview_.progress <= 0.0)) {
     overview_.progress = 0.0;
     overview_.velocity = 0.0;
-    if (overview_.tree) {
-      wlr_scene_node_destroy(&overview_.tree->node);
-      overview_.tree = nullptr;
-      overview_.dim = nullptr;
-    }
+    overview_.previewNodes.clear();
+    overview_.dim.reset();
+    overview_.tree.reset();
     overview_.previews.clear();
-    overview_.previewTrees.clear();
-    overview_.previewFrames.clear();
-    overview_.previewBuffers.clear();
     overview_.tileMotion.clear();
     overview_.rearranging = false;
-    for (auto *layer : {d->normalLayer, d->fullscreenLayer, d->animationLayer})
-      if (layer)
-        wlr_scene_node_set_enabled(&layer->node, true);
+    for (auto *layer : {&d->layers().normal, &d->layers().fullscreen,
+                        &d->layers().animation})
+      layer->setEnabled(true);
     d->schedulePointerRebase();
     return;
   }
   if (overview_.open && settled)
     overview_.progress = 1.0;
   overview_.stepSeconds = seconds;
-  for (auto *layer : {d->normalLayer, d->fullscreenLayer, d->animationLayer})
-    if (layer)
-      wlr_scene_node_set_enabled(&layer->node, false);
+  for (auto *layer : {&d->layers().normal, &d->layers().fullscreen,
+                      &d->layers().animation})
+    layer->setEnabled(false);
   rebuildOverviewPreviews();
 }
 
 bool WaylandCompositor::pointerOverShell() const {
   double sx = 0.0;
   double sy = 0.0;
-  auto *surface = d->surfaceAt(d->cursor->x, d->cursor->y, &sx, &sy);
-  auto *root = surface ? wlr_surface_get_root_surface(surface) : nullptr;
-  for (const auto *layer : d->layers)
-    if (root && layer->surface && layer->surface->surface == root &&
-        layer->surface->current.layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP)
-      return true;
-  return false;
+  if (!d->input || !d->layerSurfaces)
+    return false;
+  auto *root = d->input->surfaceAt(d->input->x(), d->input->y(), &sx, &sy);
+  while (root && root->subsurface())
+    root = root->subsurface()->parent();
+  const auto *layer = root ? d->layerSurfaces->find(*root) : nullptr;
+  return layer && layer->surface.current().layer >=
+                      kwx::wayland::LayerState::Layer::Top;
 }
 
 bool WaylandCompositor::overviewPointerMotion() {
   if (!overview_.open || overview_.shellPress ||
       (!overview_.dragging && pointerOverShell()))
     return false;
-  wlr_seat_pointer_notify_clear_focus(d->seat);
-  if (std::hypot(d->cursor->x - overview_.pressX, d->cursor->y - overview_.pressY) >
+  d->input->clearPointerFocus();
+  if (std::hypot(d->input->x() - overview_.pressX, d->input->y() - overview_.pressY) >
       WindowTuning::overviewDragThreshold)
     beginOverviewDrag();
-  const auto *hovered = overviewPreviewAt(d->cursor->x, d->cursor->y);
+  const auto *hovered = overviewPreviewAt(d->input->x(), d->input->y());
   overview_.hovered = hovered ? hovered->window : 0;
   d->setCursorImage(overview_.dragging ? "grabbing" : "default");
   return true;
@@ -712,8 +617,8 @@ bool WaylandCompositor::overviewPointerButton(std::uint32_t button, bool pressed
     overview_.shellPress = false;
     return false;
   }
-  const double x = d->cursor->x;
-  const double y = d->cursor->y;
+  const double x = d->input->x();
+  const double y = d->input->y();
   if (button == BTN_MIDDLE) {
     if (!pressed)
       if (const auto *preview = overviewPreviewAt(x, y))

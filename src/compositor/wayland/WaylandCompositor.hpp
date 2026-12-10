@@ -23,16 +23,19 @@
 #include <unordered_map>
 #include <vector>
 
-struct wlr_layer_surface_v1;
-struct wlr_scene_buffer;
-struct wlr_scene_rect;
-struct wlr_scene_tree;
+namespace kwx::scene {
+class RectNode;
+class Snapshot;
+class Tree;
+} // namespace kwx::scene
+namespace kwx::wayland {
+class LayerSurface;
+} // namespace kwx::wayland
 
 namespace LunaDash {
 
 class WindowSwitcher;
 class ScreenCapture;
-class XWaylandSupport;
 class PluginManager;
 class SessionActions;
 class SessionServices;
@@ -118,13 +121,17 @@ private:
     double progress = 0.0;
     double velocity = 0.0;
     std::uint64_t lastStep = 0;
-    wlr_scene_tree *tree = nullptr;
-    wlr_scene_rect *dim = nullptr;
-    std::unordered_map<int, wlr_scene_tree *> previewTrees;
-
-    std::unordered_map<int, wlr_scene_tree *> previewFrames;
-    std::unordered_map<int, std::unordered_map<wlr_scene_buffer *, wlr_scene_buffer *>>
-        previewBuffers;
+    std::unique_ptr<kwx::scene::Tree> tree;
+    std::unique_ptr<kwx::scene::RectNode> dim;
+    // A window's preview: a copy of it, taken afresh each frame, in a tree
+    // placed and scaled to its tile, with the ring around a focused or
+    // hovered one.
+    struct PreviewNodes {
+      std::unique_ptr<kwx::scene::Tree> tree;
+      std::unique_ptr<kwx::scene::Snapshot> copy;
+      std::unique_ptr<kwx::scene::RectNode> frame;
+    };
+    std::unordered_map<int, PreviewNodes> previewNodes;
     std::vector<Preview> previews;
     // RGBA of the focus ring, read when the overview opens.
     float accent[4] = {0.61f, 0.80f, 0.98f, 1.0f};
@@ -170,7 +177,6 @@ private:
 
   // Counters reported by state() for input diagnostics.
   struct KeyboardDiagnostics {
-    int modifierResends = 0;
     int keypadKeyForwards = 0;
   };
 
@@ -191,7 +197,6 @@ private:
   std::unique_ptr<SessionServices> sessionServices_;
   std::unique_ptr<KeyBindings> keyBindings_;
   std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
-  std::unique_ptr<XWaylandSupport> xwayland_;
   std::unique_ptr<PluginManager> pluginManager_;
   std::unique_ptr<ControlServer> controlServer_;
   // What `subscribe` connections were last told, by event (ipc/Events.cpp).
@@ -367,7 +372,7 @@ private:
   // Removes empty workspaces between occupied ones, except the current one.
   void compactWorkspaces();
   // The video wallpaper player's surfaces stay below the shell's wallpaper.
-  bool videoWallpaperSurface(const wlr_layer_surface_v1 *surface) const;
+  bool videoWallpaperSurface(const kwx::wayland::LayerSurface &surface) const;
   void captureWorkspaceThumbnail(int serial, std::vector<int> windows);
   void pollThumbnailWrite();
   void finishWindowSwitch(bool accept);
@@ -426,7 +431,6 @@ private:
   // as a key binding or `lunadashctl action` does (compositor/input/CompositorActions.cpp).
   bool runAction(std::string_view action, std::string *error = nullptr);
   // Keyboard (compositor/input/Input.cpp).
-  void resendKeyboardModifiers();
   void applyInputConfiguration();
 
 };

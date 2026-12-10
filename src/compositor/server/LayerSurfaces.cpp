@@ -5,27 +5,6 @@ namespace LunaDash {
 using kwx::wayland::LayerState;
 using kwx::wayland::LayerSurface;
 
-struct LayerSurfaces::Layer {
-  Layer(LayerSurface &surface, DisplayServer::Output *output,
-        kwx::scene::Tree &parent)
-      : surface(surface), output(output), tree(surface, parent) {}
-
-  LayerSurface &surface;
-  // nullptr once its output went.
-  DisplayServer::Output *output;
-  kwx::wayland::ShellSurfaceTree tree;
-  // It committed its first state, so it can be configured.
-  bool ready = false;
-  LayerState::Layer layer = LayerState::Layer::Background;
-  // The size last configured.
-  std::optional<kwx::Size> sent;
-  kwx::Signal<>::Connection initialCommit;
-  kwx::Signal<>::Connection committed;
-  kwx::Signal<>::Connection mapping;
-  kwx::Signal<>::Connection unmapping;
-  kwx::Signal<>::Connection destroying;
-};
-
 std::unique_ptr<LayerSurfaces> LayerSurfaces::create(DisplayServer &server) {
   auto shell = kwx::wayland::LayerShell::create(server.display());
   if (!shell)
@@ -93,25 +72,38 @@ void LayerSurfaces::add(LayerSurface &surface) {
   raw->initialCommit = surface.initialCommit.connect([this, raw] {
     raw->ready = true;
     raw->layer = raw->surface.current().layer;
+    raw->keyboard = raw->surface.current().keyboard;
     raw->tree.tree().reparent(treeFor(raw->layer));
     if (raw->output)
       arrange(*raw->output);
+    changed.emit(*raw);
   });
   raw->committed = surface.committed.connect([this, raw] {
-    if (const auto wanted = raw->surface.current().layer;
-        wanted != raw->layer) {
-      raw->layer = wanted;
-      raw->tree.tree().reparent(treeFor(wanted));
+    const auto &current = raw->surface.current();
+    bool change = false;
+    if (current.layer != raw->layer) {
+      raw->layer = current.layer;
+      raw->tree.tree().reparent(treeFor(current.layer));
+      change = true;
+    }
+    if (current.keyboard != raw->keyboard) {
+      raw->keyboard = current.keyboard;
+      change = true;
     }
     if (raw->output)
       arrange(*raw->output);
+    if (change)
+      changed.emit(*raw);
   });
   raw->mapping = surface.mapping.connect([this, raw] {
     raw->tree.tree().setEnabled(raw->output != nullptr);
-    if (raw->output)
-      arrange(*raw->output);
+    if (!raw->output)
+      return;
+    arrange(*raw->output);
+    mapped.emit(*raw);
   });
   raw->unmapping = surface.unmapping.connect([this, raw] {
+    unmapping.emit(*raw);
     raw->tree.tree().setEnabled(false);
     // It starts over with an initial commit, and is configured afresh.
     raw->ready = false;
@@ -128,6 +120,15 @@ void LayerSurfaces::remove(Layer &layer) {
   std::erase_if(layers_, [&](const auto &l) { return l.get() == &layer; });
   if (output)
     arrange(*output);
+  removed.emit();
+}
+
+const LayerSurfaces::Layer *
+LayerSurfaces::find(const kwx::wayland::Surface &surface) const {
+  for (const auto &layer : layers_)
+    if (&layer->surface.surface() == &surface)
+      return layer.get();
+  return nullptr;
 }
 
 void LayerSurfaces::arrange(DisplayServer::Output &output) {
@@ -152,6 +153,8 @@ void LayerSurfaces::arrange(DisplayServer::Output &output) {
       layer->tree.setPopupBounds(kwx::Rect(box.x() - placed.x(),
                                            box.y() - placed.y(), box.width(),
                                            box.height()));
+      if (layer->surface.mapped())
+        this->placed.emit(*layer);
     }
   const Rect next(usable.x(), usable.y(), usable.width(), usable.height());
   const Rect before = usableArea(output);

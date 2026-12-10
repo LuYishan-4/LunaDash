@@ -35,8 +35,8 @@ void WaylandCompositor::beginOverviewDrag() {
 
 PointF WaylandCompositor::overviewEdgePush() {
   const Size output = d->outputSize();
-  const PointF push(edgePush(d->cursor->x, output.width()),
-                    edgePush(d->cursor->y, output.height()));
+  const PointF push(edgePush(d->input->x(), output.width()),
+                    edgePush(d->input->y(), output.height()));
   if (push.x() == 0.0 && push.y() == 0.0)
     overview_.edgesWait = false;
   return overview_.edgesWait ? PointF(0.0, 0.0) : push;
@@ -65,7 +65,7 @@ void WaylandCompositor::settleOverviewView() {
 
 Rect WaylandCompositor::overviewDraggedRect(int workspace) const {
   const Size size = overview_.grabSize;
-  const PointF pointer = overviewPoint(d->cursor->x, d->cursor->y);
+  const PointF pointer = overviewPoint(d->input->x(), d->input->y());
   return Rect(static_cast<int>(std::lround(pointer.x() -
                                            overview_.grabX * size.width())),
               static_cast<int>(std::lround(pointer.y() -
@@ -102,7 +102,7 @@ void WaylandCompositor::previewOverviewDrop(
                            ? 0.0
                            : (workspace_ - overview_.view) * overviewBand();
   const int over =
-      overviewWorkspaceAt(d->cursor->y + ahead * overviewScale());
+      overviewWorkspaceAt(d->input->y() + ahead * overviewScale());
   const auto without =
       windowUsesManagedLayout(*client) ? windowLayout_->clone() : nullptr;
   if (!without) {

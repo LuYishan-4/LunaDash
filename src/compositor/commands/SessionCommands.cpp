@@ -1,5 +1,5 @@
 #include "compositor/commands/CompositorCommands.hpp"
-#include "compositor/input/Keyboard.hpp"
+#include "compositor/server/InputPreferences.hpp"
 #include "compositor/session/SessionActions.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
@@ -29,8 +29,9 @@ void CompositorCommands::registerSessionCommands(CommandRegistry &registry) {
   });
   // Editing shortcuts (copy, paste, cut, selectAll) for the focused application.
   registry.add("send-key", [](C &c, const R &r) -> CommandResult {
-    std::string error;
-    if (!sendEditingKeyChord(c.d ? c.d->seat : nullptr, r.value, &error))
+    std::string error = "The seat is not ready.";
+    if (!c.d || !c.d->input ||
+        !sendEditingKeyChord(c.d->input->seat(), r.value, &error))
       return commandError(error);
     return {};
   });

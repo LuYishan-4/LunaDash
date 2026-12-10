@@ -1,8 +1,8 @@
 { lib, stdenv, runCommand, cmake, ninja, pkg-config, python3, makeWrapper
 , rustPlatform
 , nlohmann_json, tomlplusplus
-, wayland, wayland-protocols, wayland-scanner, wlroots_0_20
-, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, libxcb-wm, systemd, dbus, pam
+, wayland, wayland-protocols, wayland-scanner
+, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, systemd, dbus, pam
 , coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
 , brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
 , xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource, krakenwxSource
@@ -44,9 +44,8 @@ stdenv.mkDerivation {
   nativeBuildInputs = [ cmake ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
   buildInputs = [
     fontconfig freetype
-    vulkan-headers vulkan-loader wayland wayland-protocols wlroots_0_20 libxkbcommon libGL glib libinput
-    # wlroots' xwayland.h includes xcb_ewmh.h (Qt used to bring it in).
-    pixman libdrm libxcb libxcb-wm systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
+    vulkan-headers vulkan-loader wayland wayland-protocols libxkbcommon libGL glib libinput
+    pixman libdrm libxcb systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
     # KrakenWX
     shaderc libdisplay-info libxcvt seatd libgbm
   ];

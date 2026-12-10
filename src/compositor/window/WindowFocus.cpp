@@ -1,13 +1,12 @@
-#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
+#include "compositor/window/WindowIcon.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
-#include "compositor/xwayland/WindowIcon.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -26,42 +25,37 @@ ClientWindow *WaylandCompositor::clientById(int id) const {
 void WaylandCompositor::updateClientMetadata(ClientWindow *client) {
   if (!readClientProtocolMetadata(client))
     return;
-  setClientText(client->iconName,
-                client->utility ? std::string()
-                                : windowIconName(client->appId, client->title));
+  client->iconName =
+      client->utility ? std::string()
+                      : windowIconName(client->appId, client->title);
   // Taskbars see new titles, and X11 windows as they map.
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
   if (d)
-    d->updateClientLegacyForeignToplevel(client);
-#endif
+    d->updateForeignToplevel(client);
 }
 
 void WaylandCompositor::updateX11Icon(ClientWindow *client) {
-  if (!client || !clientIsX11(*client) || !windowIcons_.isValid())
+  if (!client || !client->x11 || !windowIcons_.isValid())
     return;
-  if (*client->iconFile)
-    ::unlink(client->iconFile);
+  if (!client->iconFile.empty())
+    ::unlink(client->iconFile.c_str());
   // A new name each time, so a picture cached by its path is not reused.
   const auto path = windowIcons_.filePath(
       std::to_string(client->id) + "-" +
       std::to_string(++client->iconRevision) + ".png");
-  setClientText(client->iconFile,
-                writeXWaylandIcon(client->surface.xwayland, path) ? path
-                                                                  : std::string());
+  client->iconFile = writeWindowIcon(client->x11->icons(), path) ? path : "";
   scheduleEvents(true);
 }
 
 void WaylandCompositor::raiseWithDialogs(ClientWindow *client) {
   if (!client || !client->scene.tree)
     return;
-  wlr_scene_node_raise_to_top(&client->scene.tree->node);
+  client->scene.tree->raiseToTop();
   for (const auto &dialog : clients_) {
     if (!dialog->state.floating || !dialog->scene.tree ||
-        !dialog->scene.tree->node.enabled ||
-        (!clientToplevel(*dialog) && !clientXWayland(*dialog)))
+        !dialog->scene.tree->enabled() || (!dialog->toplevel && !dialog->x11))
       continue;
     if (clientIsTransientOf(dialog.get(), client, clients_.size()))
-      wlr_scene_node_raise_to_top(&dialog->scene.tree->node);
+      dialog->scene.tree->raiseToTop();
   }
 }
 
@@ -101,22 +95,18 @@ void WaylandCompositor::focus(ClientWindow *client) {
   if (client->scene.tree)
     raiseWithDialogs(client);
   if (changed && windowAnimations_ && client->scene.tree)
-    windowAnimations_->focus(client->scene.tree,
+    windowAnimations_->focus(client->scene.tree.get(),
                              animationRectangle(client->layout.geometry));
   if (changed) {
     setClientActivated(client, true);
     d->updateWindowBorder(previous);
     d->updateWindowBorder(client);
   }
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
   if (changed) {
-    d->updateClientLegacyForeignToplevel(previous);
-    d->updateClientLegacyForeignToplevel(client);
+    d->updateForeignToplevel(previous);
+    d->updateForeignToplevel(client);
   }
-#else
-  (void)previous;
-#endif
-  d->focusSurface(clientSurface(*client));
+  d->focusSurface(client->surface());
   scheduleEvents(true);
 }
 
@@ -131,12 +121,10 @@ void WaylandCompositor::focusNext(int direction) {
     if (previous && clientReady(previous))
       setClientActivated(previous, false);
     focused_ = nullptr;
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
     if (d)
-      d->updateClientLegacyForeignToplevel(previous);
-#endif
-    if (d && d->seat)
-      wlr_seat_keyboard_notify_clear_focus(d->seat);
+      d->updateForeignToplevel(previous);
+    if (d && d->input)
+      d->input->focusKeyboard(nullptr);
     return;
   }
   const auto found = std::find(visible.begin(), visible.end(), focused_);
@@ -164,10 +152,8 @@ void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
         continue;
       other->state.maximized = false;
       setClientMaximizedHint(other.get(), false);
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
       if (d)
-        d->updateClientLegacyForeignToplevel(other.get());
-#endif
+        d->updateForeignToplevel(other.get());
     }
   }
 
@@ -183,10 +169,8 @@ void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
   }
   client->state.maximized = maximized;
   setClientMaximizedHint(client, maximized);
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
   if (d)
-    d->updateClientLegacyForeignToplevel(client);
-#endif
+    d->updateForeignToplevel(client);
 }
 
 void WaylandCompositor::setFullscreen(ClientWindow *client, bool fullscreen) {
@@ -201,17 +185,13 @@ void WaylandCompositor::setFullscreen(ClientWindow *client, bool fullscreen) {
         continue;
       other->state.fullscreen = false;
       setClientFullscreenHint(other.get(), false);
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-      d->updateClientLegacyForeignToplevel(other.get());
-#endif
+      d->updateForeignToplevel(other.get());
     }
   }
 
   client->state.fullscreen = fullscreen;
   setClientFullscreenHint(client, fullscreen);
-#if LUDASH_WLR_HAS_FOREIGN_TOPLEVEL_MANAGEMENT
-  d->updateClientLegacyForeignToplevel(client);
-#endif
+  d->updateForeignToplevel(client);
 
   arrange();
   if (fullscreen)
@@ -243,27 +223,23 @@ void WaylandCompositor::animateClose(const ClientWindow &client) {
     return;
   if (overview_.tree) {
     // Its preview is what shows, and the others spring into its place.
-    if (const auto preview = overview_.previewTrees.find(client.id);
-        preview != overview_.previewTrees.end())
-      windowAnimations_->close(preview->second, overview_.tree);
+    if (const auto preview = overview_.previewNodes.find(client.id);
+        preview != overview_.previewNodes.end())
+      windowAnimations_->close(preview->second.tree.get(), overview_.tree.get());
     overview_.rearranging = true;
   } else {
-    windowAnimations_->close(client.scene.tree, d->animationLayer);
+    windowAnimations_->close(client.scene.tree.get(), &d->layers().animation);
   }
-  windowAnimations_->cancel(client.scene.tree);
+  windowAnimations_->cancel(client.scene.tree.get());
 }
 
 void WaylandCompositor::removeClient(ClientWindow *client) {
   if (!client)
     return;
-  if (d && d->foreignToplevels)
-    d->foreignToplevels->remove(client->id);
   if (focused_ == client)
     focused_ = nullptr;
   windowSwitcher_->remove(client->id);
   windowLayout_->remove(client->id);
-  if (client->border.tree)
-    wlr_scene_node_destroy(&client->border.tree->node);
   std::erase_if(clients_,
                 [client](const auto &entry) { return entry.get() == client; });
   arrange();

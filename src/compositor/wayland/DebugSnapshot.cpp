@@ -4,114 +4,101 @@
 
 #include "compositor/capture/ScreenCapture.hpp"
 #include "compositor/client/ClientWindow.hpp"
-#include "compositor/renderer/selection/RenderSelection.h"
+#include "compositor/display/DesktopScene.hpp"
 #include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/BuildConfig.hpp"
+#include "core/filesystem/FileIo.hpp"
 
 #include <filesystem>
 
 namespace LunaDash {
 namespace {
-const char *layerName(zwlr_layer_shell_v1_layer layer) {
+
+using kwx::wayland::LayerState;
+
+const char *layerName(LayerState::Layer layer) {
   switch (layer) {
-  case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
+  case LayerState::Layer::Background:
     return "background";
-  case ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM:
+  case LayerState::Layer::Bottom:
     return "bottom";
-  case ZWLR_LAYER_SHELL_V1_LAYER_TOP:
+  case LayerState::Layer::Top:
     return "top";
-  case ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY:
+  case LayerState::Layer::Overlay:
     return "overlay";
   }
   return "unknown";
 }
 
-const char *keyboardInteractivity(uint32_t mode) {
+const char *keyboardInteractivity(LayerState::Keyboard mode) {
   switch (mode) {
-  case ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE:
+  case LayerState::Keyboard::None:
     return "none";
-  case ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE:
+  case LayerState::Keyboard::Exclusive:
     return "exclusive";
-  default:
-    return "on-demand";
+  case LayerState::Keyboard::OnDemand:
+    break;
   }
+  return "on-demand";
 }
+
 } // namespace
 
 Json WaylandCompositor::debugSnapshot() const {
-  if (!d)
+  if (!d || !d->server || !d->input)
     return {{"error", "The compositor runtime is not running."}};
 
-  // Who owns a surface: a window, a layer surface (shell), a popup or something else.
-  const auto describe = [this](wlr_surface *surface) -> Json {
+  // Who owns a surface: a window, a layer surface (shell) or something else.
+  const auto describe = [this](kwx::wayland::Surface *surface) -> Json {
     if (!surface)
       return nullptr;
-    auto *root = wlr_surface_get_root_surface(surface);
+    auto *root = surface;
+    while (root->subsurface())
+      root = root->subsurface()->parent();
     if (auto *client = d->clientForSurface(root))
       return {{"kind", "window"}, {"id", client->id}, {"appId", client->appId},
               {"title", client->title}};
-    for (const auto *layer : d->layers)
-      if (layer->surface && layer->surface->surface == root)
-        return {{"kind", "layer"},
-                {"namespace", layer->surface->namespace_ ? layer->surface->namespace_ : ""},
-                {"layer", layerName(layer->surface->current.layer)}};
-    for (const auto *popup : d->xdgPopups)
-      if (popup->popup && popup->popup->base->surface == root)
-        return {{"kind", "popup"}};
+    if (const auto *layer = d->layerSurfaces->find(*root))
+      return {{"kind", "layer"},
+              {"namespace", layer->surface.nameSpace()},
+              {"layer", layerName(layer->surface.current().layer)}};
     return {{"kind", "surface"}};
   };
 
+  // Frame work is the compositor's, shown with each output.
+  const auto &frames = d->frameWork;
   Json outputs = Json::array();
-  for (const auto *state : d->outputs) {
-    if (!state || !state->output)
-      continue;
-    const auto *output = state->output;
+  for (const auto &output : d->server->outputs()) {
+    const auto &config = output->config();
+    const Rect area = output->area();
     outputs.push_back({
-        {"name", output->name ? output->name : ""},
-        {"enabled", output->enabled},
-        {"width", output->width},
-        {"height", output->height},
-        {"refreshMilliHz", output->refresh},
-        {"scale", output->scale},
-        {"frames", state->frameCallbacks},
-        {"slowFrames", state->slowFrames},
-        {"lastFrameWorkUsec", state->lastFrameWorkUsec},
-        {"maxFrameWorkUsec", state->maxFrameWorkUsec},
-        {"stages", [state] {
-           Json stages = Json::object();
-           for (std::size_t i = 0; i < std::size(state->frameStageNames); ++i)
-             stages[state->frameStageNames[i]] = {
-                 {"lastUsec", state->frameStages[i].lastUsec},
-                 {"maxUsec", state->frameStages[i].maxUsec},
-                 {"over4ms", state->frameStages[i].slow}};
-           return stages;
-         }()},
-        {"softwareCursor", state->forceSoftwareCursor || state->softwareCursorLocked},
+        {"name", output->output().name()},
+        {"enabled", config.enabled},
+        {"width", area.width()},
+        {"height", area.height()},
+        {"refreshMilliHz", config.mode.refresh},
+        {"scale", config.scale},
+        {"frames", frames.frames},
+        {"slowFrames", frames.slow},
+        {"lastFrameWorkUsec", frames.lastUsec},
+        {"maxFrameWorkUsec", frames.maxUsec},
     });
   }
 
-  Json keyboards = Json::array();
-  for (const auto *state : d->keyboards)
-    if (state && state->keyboard)
-      keyboards.push_back({{"name", state->keyboard->base.name ? state->keyboard->base.name : ""},
-                           {"virtual", state->virtualKeyboard}});
-
   Json layers = Json::array();
-  for (const auto *state : d->layers) {
-    if (!state || !state->surface)
-      continue;
-    const auto &current = state->surface->current;
+  for (const auto &layer : d->layerSurfaces->layers()) {
+    const auto &current = layer->surface.current();
+    const kwx::Size size = layer->surface.size();
     layers.push_back({
-        {"namespace", state->surface->namespace_ ? state->surface->namespace_ : ""},
+        {"namespace", layer->surface.nameSpace()},
         {"layer", layerName(current.layer)},
-        {"mapped", state->mapped},
-        {"keyboard", keyboardInteractivity(current.keyboard_interactive)},
-        {"width", current.actual_width},
-        {"height", current.actual_height},
-        {"exclusiveZone", current.exclusive_zone},
-        // Whether the layer asked for blur (ext-background-effect-v1) and gets it.
-        {"backgroundBlur", d->backgroundEffects &&
-                               d->backgroundEffects->wantsBlur(state->surface->surface)},
+        {"mapped", layer->surface.mapped()},
+        {"keyboard", keyboardInteractivity(current.keyboard)},
+        {"width", size.width()},
+        {"height", size.height()},
+        {"exclusiveZone", current.exclusiveZone},
+        // Whether the layer asked for blur (ext-background-effect-v1).
+        {"backgroundBlur", !layer->surface.surface().current().blur.empty()},
     });
   }
 
@@ -124,38 +111,36 @@ Json WaylandCompositor::debugSnapshot() const {
           {"pid", process->busy() ? process->processId() : 0},
       });
 
-  auto *seat = d->seat;
+  auto &seat = d->input->seat();
+  const auto devices = d->input->devices().describe();
+  // KrakenWX loads XCURSOR_THEME, or the default theme.
+  const auto cursorTheme = environmentValue("XCURSOR_THEME");
+  const auto &loop = d->mainLoop->stats();
   const auto uptime = std::chrono::duration_cast<std::chrono::seconds>(
       std::chrono::steady_clock::now() - d->startedAt);
   return {
       {"version", BuildConfig::version},
       {"commit", BuildConfig::commit},
       {"uptimeSeconds", uptime.count()},
-      {"renderer", ludash_renderer_name(d->renderer)},
+      {"renderer", graphicsName(d->server->graphics())},
       {"outputs", outputs},
       {"input",
        {
-           {"keyboards", keyboards},
-           {"pointerDevices", d->pointers.size()},
-           {"keyboardFocus",
-            describe(seat ? seat->keyboard_state.focused_surface : nullptr)},
-           {"pointerFocus",
-            describe(seat ? seat->pointer_state.focused_surface : nullptr)},
-           {"pointerGrab", seat && wlr_seat_pointer_has_grab(seat)},
+           {"keyboards", devices["keyboards"]},
+           {"pointerDevices", devices["pointerDevices"]},
+           {"keyboardFocus", describe(seat.keyboardFocus())},
+           {"pointerFocus", describe(seat.pointerFocus())},
+           {"pointerGrab", d->input->pointerGrabbed()},
            {"windowPointerOperation",
             d->pointerWindow ? (d->pointerResize ? "resize" : "move") : "none"},
-           {"inputMethod", d->inputMethod != nullptr},
-           {"textInputActive", d->activeTextInput != nullptr},
        }},
       {"cursor",
        {
-           {"x", d->cursor ? d->cursor->x : 0.0},
-           {"y", d->cursor ? d->cursor->y : 0.0},
+           {"x", d->input->x()},
+           {"y", d->input->y()},
            {"image", d->cursorImage},
-           {"theme", d->cursorManager && d->cursorManager->name
-                         ? d->cursorManager->name
-                         : ""},
-           {"size", d->cursorManager ? d->cursorManager->size : 0},
+           {"theme", cursorTheme.empty() ? std::string("default") : cursorTheme},
+           {"size", d->input->cursorSize()},
        }},
       {"layers", layers},
       {"animations",
@@ -182,36 +167,22 @@ Json WaylandCompositor::debugSnapshot() const {
       {"processes", processes},
       {"eventLoop",
        {
-           {"dispatches", d->dispatchCalls},
-           {"slowDispatches", d->slowDispatches},
-           {"lastDispatchUsec", d->lastDispatchUsec},
-           {"maxDispatchUsec", d->maxDispatchUsec},
+           {"dispatches", loop.dispatches},
+           {"slowDispatches", loop.slow},
+           {"lastDispatchUsec", loop.lastUsec},
+           {"maxDispatchUsec", loop.maxUsec},
        }},
       {"protocols",
        {
            {"backgroundEffect", d->backgroundEffects != nullptr},
-           {"cursorShape", d->cursorShapeManager != nullptr},
-           {"fractionalScale", d->fractionalScale != nullptr},
-           {"inputMethod", d->inputMethodManager != nullptr},
-           {"textInput", d->textInputManager != nullptr},
-           {"virtualKeyboard", d->virtualKeyboardManager != nullptr},
-           {"idleInhibit", d->idleInhibit != nullptr},
-           {"idleNotify", d->idleNotify && d->idleNotify->valid()},
-           {"idleInhibitors", d->idleNotify ? d->idleNotify->inhibitors() : 0},
-           {"sessionLock", d->sessionLock && d->sessionLock->valid()},
+           {"foreignToplevel", d->foreignToplevels != nullptr},
+           {"xdgActivation", d->activation != nullptr},
+           {"xdgDecoration", d->decorations != nullptr},
+           {"sessionLock", d->lockScreen != nullptr},
            {"sessionLocked", d->sessionLocked()},
-           {"extWorkspace",
-            d->workspaceProtocol && d->workspaceProtocol->valid()},
-           {"screencopy", d->screencopy != nullptr},
-#if LUDASH_WLR_HAS_DATA_CONTROL
-           {"dataControl", d->dataControl != nullptr},
-#endif
-#if LUDASH_WLR_HAS_DRM_SYNCOBJ
-           {"explicitSync", d->explicitSync != nullptr},
-#endif
-#if LUDASH_WLR_HAS_XDG_ACTIVATION
-           {"xdgActivation", d->xdgActivation != nullptr},
-#endif
+           {"extWorkspace", d->workspaceProtocol != nullptr},
+           {"imageCapture", d->outputCapture != nullptr},
+           {"xwayland", d->x11 && d->x11->xwayland()},
        }},
   };
 }
