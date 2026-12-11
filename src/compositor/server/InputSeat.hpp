@@ -100,6 +100,8 @@ public:
 
 private:
   void key(std::uint32_t timeMs, std::uint32_t key, bool pressed);
+  // A Ctrl+Alt+Fn keysym switches to that virtual terminal (DRM only).
+  bool switchVt(const std::vector<std::uint32_t> &keysyms);
   void addVirtualKeyboard(kwx::wayland::VirtualKeyboard &keyboard);
   // The devices' capabilities, and a keyboard while a virtual one exists.
   void updateCapabilities();

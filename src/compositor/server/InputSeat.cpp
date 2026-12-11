@@ -5,6 +5,9 @@
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 
+#include <krakenwx/wayland/session/Session.hpp>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -175,10 +178,9 @@ bool InputSeat::start(std::string *error) {
 void InputSeat::updateCapabilities() {
   // A virtual keyboard is a keyboard too: clients need one to receive its
   // keys, on a seat without a physical one as well.
-  seat_->setCapabilities(devices_.capabilities() |
-                         (virtualKeyboardCount_ > 0
-                              ? kwx::wayland::Seat::KeyboardCap
-                              : 0));
+  seat_->setCapabilities(
+      devices_.capabilities() |
+      (virtualKeyboardCount_ > 0 ? kwx::wayland::Seat::KeyboardCap : 0));
 }
 
 void InputSeat::applyPreferences(const nlohmann::json &preferences) {
@@ -196,6 +198,21 @@ void InputSeat::applyPreferences(const nlohmann::json &preferences) {
 
 void InputSeat::activity() { idleNotifier_->activity(*seat_); }
 
+bool InputSeat::switchVt(const std::vector<std::uint32_t> &keysyms) {
+  kwx::wayland::Session *session = server_.session();
+  if (!session)
+    return false;
+  for (const std::uint32_t keysym : keysyms)
+    if (keysym >= XKB_KEY_XF86Switch_VT_1 &&
+        keysym <= XKB_KEY_XF86Switch_VT_12) {
+      const int vt = static_cast<int>(keysym - XKB_KEY_XF86Switch_VT_1) + 1;
+      if (!session->switchVt(vt))
+        logWarning("LunaDash: could not switch to virtual terminal %d", vt);
+      return true;
+    }
+  return false;
+}
+
 void InputSeat::key(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
   activity();
   // Clients follow the keyboard that types.
@@ -207,6 +224,10 @@ void InputSeat::key(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
     leds_ = leds;
     devices_.setLeds(leds);
   }
+  // Ctrl+Alt+F1-F12 switch virtual terminals before anything else sees the
+  // keys, locked or not: the way out to a text console.
+  if (pressed && switchVt(press.keysyms))
+    return;
   if (lock_) {
     keptKeys_.erase(code);
     seat_->sendKey(timeMs, code, pressed);
