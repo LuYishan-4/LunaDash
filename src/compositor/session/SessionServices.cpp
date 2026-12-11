@@ -1,14 +1,18 @@
 #include "compositor/session/SessionServices.hpp"
+#include "core/filesystem/FileIo.hpp"
 #include "core/process/ExecutableLookup.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <spawn.h>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
+
+extern char **environ;
 
 namespace LunaDash {
 namespace {
@@ -60,13 +64,56 @@ std::string diagnostic(const std::string &output) {
   return output.substr(first, std::min(last - first + 1, kMaximumDiagnostic));
 }
 
+constexpr const char *kSessionTarget = "lunadash-session.target";
+
 } // namespace
 
 SessionServices::SessionServices(kwx::EventLoop &eventLoop)
     : activationProcess_(eventLoop), systemctlProcess_(eventLoop) {}
 
+SessionServices::~SessionServices() {
+  if (!sessionTarget_)
+    return;
+  // The event loop is going: nobody waits for this one.
+  const auto systemctl = findSessionExecutable("systemctl");
+  if (systemctl.empty())
+    return;
+  char *arguments[] = {const_cast<char *>("systemctl"),
+                       const_cast<char *>("--user"),
+                       const_cast<char *>("stop"),
+                       const_cast<char *>("--no-block"),
+                       const_cast<char *>(kSessionTarget), nullptr};
+  pid_t child = 0;
+  if (::posix_spawn(&child, systemctl.c_str(), nullptr, nullptr, arguments,
+                    environ) != 0)
+    std::cerr << "LunaDash could not stop " << kSessionTarget << '\n';
+}
+
 void SessionServices::publishActivationEnvironment(
     const ProcessEnvironment &environment,
+    std::function<void(bool, const std::string &)> completion) {
+  std::vector<std::string> available;
+  for (const auto *name : kActivationVariables)
+    if (environment.contains(name))
+      available.emplace_back(name);
+
+  // As Hyprland: systemd's user manager first, then D-Bus activation.
+  const auto systemctl = findSessionExecutable("systemctl");
+  std::vector<std::string> arguments{"--user", "import-environment"};
+  arguments.insert(arguments.end(), available.begin(), available.end());
+  auto next = [this, environment, available,
+               completion = std::move(completion)](
+                  bool, const std::string &) mutable {
+    updateActivationEnvironment(environment, available, std::move(completion));
+  };
+  if (systemctl.empty() ||
+      !systemctlProcess_.run(systemctl, arguments, next, 3000, environment))
+    next(false, {});
+}
+
+void SessionServices::updateActivationEnvironment(
+    const ProcessEnvironment &environment,
+    const std::vector<std::string> &available,
     std::function<void(bool, const std::string &)> completion) {
   const auto callback =
       std::make_shared<std::function<void(bool, const std::string &)>>(
@@ -83,11 +130,6 @@ void SessionServices::publishActivationEnvironment(
     finish(false, "dbus-update-activation-environment is not installed.");
     return;
   }
-
-  std::vector<std::string> available;
-  for (const auto *name : kActivationVariables)
-    if (environment.contains(name))
-      available.emplace_back(name);
 
   std::vector<std::string> systemdArguments{"--systemd"};
   systemdArguments.insert(systemdArguments.end(), available.begin(),
@@ -162,6 +204,31 @@ bool SessionServices::startSystemctl(const ProcessEnvironment &environment,
   if (!started)
     finish();
   return started;
+}
+
+void SessionServices::startSessionTarget(const ProcessEnvironment &environment,
+                                         std::function<void()> completion) {
+  // A compositor run as a systemd service leaves the target to its unit.
+  const auto systemctl = findSessionExecutable("systemctl");
+  if (std::getenv("MANAGERPID") ||
+      environmentInt("LUNADASH_NO_SD_TARGET") == 1 || systemctl.empty()) {
+    if (completion)
+      completion();
+    return;
+  }
+  const bool started = systemctlProcess_.run(
+      systemctl, {"--user", "start", kSessionTarget},
+      [this, completion](bool success, const std::string &output) {
+        sessionTarget_ = success;
+        if (!success)
+          std::cerr << "LunaDash could not start " << kSessionTarget << ": "
+                    << diagnostic(output) << '\n';
+        if (completion)
+          completion();
+      },
+      5000, environment);
+  if (!started && completion)
+    completion();
 }
 
 void SessionServices::refreshScreencastPortalServices(

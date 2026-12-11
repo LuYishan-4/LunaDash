@@ -394,3 +394,6 @@ install(FILES data/session/lunadash-session.rules
         DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/ananicy.d)
 install(FILES data/session/launch-capabilities.json
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lunadash/session)
+# Started by the compositor like hyprland-session.target: it binds
+# graphical-session.target, which the portals and other services require.
+install(FILES data/session/lunadash-session.target DESTINATION lib/systemd/user)

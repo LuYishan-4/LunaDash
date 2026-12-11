@@ -130,11 +130,15 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
         // Applications may ask the portals at once; the shell hears from them
         // when they are up.
         startSession();
-        if (ok)
+        if (!ok) {
+          startAutostart();
+          return;
+        }
+        // The target first: some portals require graphical-session.target.
+        sessionServices_->startSessionTarget(clientEnvironment_, [this] {
           sessionServices_->refreshScreencastPortalServices(
               clientEnvironment_, [this] { startAutostart(); });
-        else
-          startAutostart();
+        });
       });
 }
 
