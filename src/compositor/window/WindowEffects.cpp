@@ -122,8 +122,8 @@ void WaylandCompositor::Impl::updateWindowEffects() {
     }
     const kwx::Size size = layer->surface.size();
     const std::optional<kwx::render::Box> clip(kwx::render::Box{
-        0, 0, static_cast<float>(size.width()),
-        static_cast<float>(size.height())});
+        0, 0, static_cast<float>(size.width),
+        static_cast<float>(size.height)});
     tree.setClip(clip);
     tree.setCorners(corners(layerBlurRadius(layer->surface.current())));
     if (!effects.backdrop || effects.backdrop->passes != glass->passes ||

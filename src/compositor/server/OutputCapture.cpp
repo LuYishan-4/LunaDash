@@ -157,9 +157,9 @@ void OutputCapture::fill(DisplayServer::Output &output, CaptureFrame &frame) {
   kwx::scene::Output copy(server_.scene());
   copy.setScale(shown.scale());
   copy.setTransform(shown.transform());
-  copy.setSize(region.width(), region.height());
-  copy.setPosition(shown.x() + static_cast<int>(region.x() / shown.scale()),
-                   shown.y() + static_cast<int>(region.y() / shown.scale()));
+  copy.setSize(region.width, region.height);
+  copy.setPosition(shown.x() + static_cast<int>(region.x / shown.scale()),
+                   shown.y() + static_cast<int>(region.y / shown.scale()));
   if (!frame.paintCursor())
     copy.setExcluded(&cursor_);
 
@@ -177,7 +177,7 @@ void OutputCapture::fill(DisplayServer::Output &output, CaptureFrame &frame) {
   timespec now{};
   clock_gettime(CLOCK_MONOTONIC, &now);
   // Painted as the output shows it: turned as the output is.
-  frame.ready(kwx::Region(kwx::Rect(0, 0, region.width(), region.height())),
+  frame.ready(kwx::Region(kwx::Rect(0, 0, region.width, region.height)),
               shown.transform(), now);
 }
 

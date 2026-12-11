@@ -94,8 +94,8 @@ Json WaylandCompositor::debugSnapshot() const {
         {"layer", layerName(current.layer)},
         {"mapped", layer->surface.mapped()},
         {"keyboard", keyboardInteractivity(current.keyboard)},
-        {"width", size.width()},
-        {"height", size.height()},
+        {"width", size.width},
+        {"height", size.height},
         {"exclusiveZone", current.exclusiveZone},
         // Whether the layer asked for blur (ext-background-effect-v1).
         {"backgroundBlur", !layer->surface.surface().current().blur.empty()},

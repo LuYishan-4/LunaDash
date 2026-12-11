@@ -342,8 +342,8 @@ bool InputSeat::inRegion(const wl::PointerConstraint &constraint, double localX,
                          static_cast<int>(std::floor(localY)));
   if (const auto &region = constraint.region())
     return region->contains(point);
-  return point.x() >= 0 && point.y() >= 0 && point.x() < surface.width() &&
-         point.y() < surface.height();
+  return point.x >= 0 && point.y >= 0 && point.x < surface.width() &&
+         point.y < surface.height();
 }
 
 void InputSeat::updateConstraint() {
@@ -536,7 +536,7 @@ void InputSeat::placeInputPopups() {
     if (!field || !cursor)
       continue;
     const auto [px, py] =
-        toLayout(*field, cursor->x(), cursor->y() + cursor->height());
+        toLayout(*field, cursor->x, cursor->y + cursor->height);
     popup->tree->tree().setPosition(static_cast<float>(px),
                                     static_cast<float>(py));
   }

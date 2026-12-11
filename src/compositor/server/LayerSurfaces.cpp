@@ -145,18 +145,17 @@ void LayerSurfaces::arrange(DisplayServer::Output &output) {
       const kwx::Rect placed = layer->surface.place(box, usable);
       if (layer->sent != placed.size()) {
         layer->sent = placed.size();
-        layer->surface.configure(placed.width(), placed.height());
+        layer->surface.configure(placed.width, placed.height);
       }
-      layer->tree.tree().setPosition(static_cast<float>(placed.x()),
-                                     static_cast<float>(placed.y()));
+      layer->tree.tree().setPosition(static_cast<float>(placed.x),
+                                     static_cast<float>(placed.y));
       // Popups stay on the output.
-      layer->tree.setPopupBounds(kwx::Rect(box.x() - placed.x(),
-                                           box.y() - placed.y(), box.width(),
-                                           box.height()));
+      layer->tree.setPopupBounds(
+          kwx::Rect(box.x - placed.x, box.y - placed.y, box.width, box.height));
       if (layer->surface.mapped())
         this->placed.emit(*layer);
     }
-  const Rect next(usable.x(), usable.y(), usable.width(), usable.height());
+  const Rect next(usable.x, usable.y, usable.width, usable.height);
   const Rect before = usableArea(output);
   usable_[&output] = next;
   if (next != before)

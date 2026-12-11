@@ -39,7 +39,7 @@ LayerSlideOffset layerSlide(const kwx::wayland::LayerSurface &surface) {
 SceneAnimationRectangle layerRectangle(Layer &layer) {
   auto &tree = layer.tree.tree();
   return {static_cast<int>(tree.x()), static_cast<int>(tree.y()),
-          layer.surface.size().width(), layer.surface.size().height()};
+          layer.surface.size().width, layer.surface.size().height};
 }
 
 } // namespace

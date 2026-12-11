@@ -221,7 +221,7 @@ Rect clientWindowGeometry(const ClientWindow &client) {
   if (!client.toplevel)
     return {};
   const kwx::Rect geometry = client.toplevel->xdgSurface().geometry();
-  return {geometry.x(), geometry.y(), geometry.width(), geometry.height()};
+  return {geometry.x, geometry.y, geometry.width, geometry.height};
 }
 
 void configureClientSurface(ClientWindow *client, const Rect &rectangle) {
@@ -241,8 +241,8 @@ Size clientMinimumSize(const ClientWindow &client) {
     return Size(std::max(0, client.x11->sizeHints().minWidth),
                 std::max(0, client.x11->sizeHints().minHeight));
   if (client.toplevel)
-    return Size(client.toplevel->minSize().width(),
-                client.toplevel->minSize().height());
+    return Size(client.toplevel->minSize().width,
+                client.toplevel->minSize().height);
   return Size();
 }
 
