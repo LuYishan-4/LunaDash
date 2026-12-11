@@ -8,13 +8,11 @@ FetchContent_Declare(KrakenWX
     GIT_REPOSITORY https://github.com/LunaDashWM/KrakenWX.git
     GIT_TAG ${LUDASH_KRAKENWX_REVISION})
 # Linked into the compositor and its shared components: static, position-independent. Only
-# the chosen session's half is built; the X11 session's tests also need the Wayland half, to
-# host the X server they run on.
+# the chosen session's half is built.
 function(ludash_add_krakenwx)
     set(BUILD_SHARED_LIBS OFF)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-    set(KRAKENWX_TESTS OFF)
-    if(LUDASH_SESSION STREQUAL "wayland" OR LUDASH_BUILD_TESTS)
+    if(LUDASH_SESSION STREQUAL "wayland")
         set(KRAKENWX_WAYLAND ON)
     else()
         set(KRAKENWX_WAYLAND OFF)

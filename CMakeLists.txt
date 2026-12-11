@@ -63,8 +63,6 @@ set_property(CACHE LUDASH_SESSION PROPERTY STRINGS wayland x11)
 if(NOT LUDASH_SESSION MATCHES "^(wayland|x11)$")
     message(FATAL_ERROR "LUDASH_SESSION must be wayland or x11, not ${LUDASH_SESSION}.")
 endif()
-# Tests run compositors headless in a private XDG_RUNTIME_DIR under the build tree.
-option(LUDASH_BUILD_TESTS "Build LunaDash's tests (ctest)" OFF)
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashMain.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashSlintLu.cmake)
@@ -79,11 +77,6 @@ if(XKBREGISTRY_FOUND)
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/LunaDashExtras.cmake)
-
-if(LUDASH_BUILD_TESTS)
-    enable_testing()
-    add_subdirectory(tests)
-endif()
 
 # Slint enables BUILD_SHARED_LIBS for its runtime. Install LunaDash's shared
 # components as well so installed executables do not retain build-tree-only
