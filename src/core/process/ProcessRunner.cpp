@@ -20,6 +20,21 @@
 extern char **environ;
 
 namespace LunaDash {
+
+int initChildSpawnAttributes(posix_spawnattr_t &attributes, short flags) {
+  if (const int error = ::posix_spawnattr_init(&attributes))
+    return error;
+  sigset_t defaults;
+  sigemptyset(&defaults);
+  sigaddset(&defaults, SIGPIPE);
+  int error = ::posix_spawnattr_setsigdefault(&attributes, &defaults);
+  if (error == 0)
+    error = ::posix_spawnattr_setflags(
+        &attributes, static_cast<short>(flags | POSIX_SPAWN_SETSIGDEF));
+  if (error != 0)
+    ::posix_spawnattr_destroy(&attributes);
+  return error;
+}
 namespace {
 constexpr std::size_t kMaximumOutput = 64 * 1024;
 constexpr std::size_t kMaximumDrainPerDispatch = 64 * 1024;
@@ -210,11 +225,9 @@ bool ProcessRunner::runWithEnvironment(
   // forever. Children start in their own session without a terminal.
   posix_spawnattr_t attributes;
   const bool attributesInitialized =
-      spawnError == 0 && ::posix_spawnattr_init(&attributes) == 0;
-  if (spawnError == 0 && !attributesInitialized)
-    spawnError = ENOMEM;
-  if (spawnError == 0)
-    spawnError = ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
+      spawnError == 0 &&
+      (spawnError = initChildSpawnAttributes(attributes, POSIX_SPAWN_SETSID)) ==
+          0;
 
   pid_t child = -1;
   if (spawnError == 0)

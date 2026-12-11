@@ -2,6 +2,7 @@
 
 #include "compositor/server/InputSeat.hpp"
 #include "core/process/ExecutableLookup.hpp"
+#include "core/process/ProcessRunner.hpp"
 
 #include "krakenwx/gfx/CursorTheme.hpp"
 
@@ -161,10 +162,14 @@ bool X11Display::launch(const std::vector<std::string> &command,
   pointers.push_back(nullptr);
 
   pid_t process = 0;
-  if (const int status =
-          ::posix_spawn(&process, executable.c_str(), nullptr, nullptr,
-                        arguments.data(), pointers.data());
-      status != 0) {
+  posix_spawnattr_t attributes;
+  int status = initChildSpawnAttributes(attributes);
+  if (status == 0) {
+    status = ::posix_spawn(&process, executable.c_str(), nullptr, &attributes,
+                           arguments.data(), pointers.data());
+    ::posix_spawnattr_destroy(&attributes);
+  }
+  if (status != 0) {
     *error = "Could not launch X11 application: " +
              std::string(std::strerror(status));
     return false;

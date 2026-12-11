@@ -8,11 +8,17 @@
 
 #include <chrono>
 #include <functional>
+#include <spawn.h>
 #include <string>
 #include <sys/types.h>
 #include <vector>
 
 namespace LunaDash {
+
+// posix_spawn attributes for a program the session starts, with `flags`:
+// the compositor ignores SIGPIPE, its children get the default back.
+// Returns an errno value; on success the caller destroys `attributes`.
+int initChildSpawnAttributes(posix_spawnattr_t &attributes, short flags = 0);
 
 struct ProcessResult {
   bool success = false;

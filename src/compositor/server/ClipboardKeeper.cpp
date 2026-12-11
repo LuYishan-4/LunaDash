@@ -4,11 +4,8 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <csignal>
 #include <cstring>
-#include <ctime>
 #include <fcntl.h>
-#include <pthread.h>
 #include <unistd.h>
 
 namespace LunaDash {
@@ -22,31 +19,6 @@ constexpr auto kCaptureTimeout = std::chrono::seconds(10);
 bool setNonBlocking(int fd) {
   const int flags = ::fcntl(fd, F_GETFL);
   return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) >= 0;
-}
-
-// A reader that went away must not kill the compositor with SIGPIPE.
-ssize_t writeWithoutSigpipe(int fd, const void *data, std::size_t size) {
-  sigset_t pipeSignal;
-  sigset_t oldMask;
-  sigset_t pending;
-  sigemptyset(&pipeSignal);
-  sigaddset(&pipeSignal, SIGPIPE);
-  if (const int error = ::pthread_sigmask(SIG_BLOCK, &pipeSignal, &oldMask)) {
-    errno = error;
-    return -1;
-  }
-  const bool alreadyPending =
-      ::sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE);
-  const auto result = ::write(fd, data, size);
-  const int error = errno;
-  if (result < 0 && error == EPIPE && !alreadyPending) {
-    timespec none{};
-    while (::sigtimedwait(&pipeSignal, nullptr, &none) < 0 && errno == EINTR) {
-    }
-  }
-  ::pthread_sigmask(SIG_SETMASK, &oldMask, nullptr);
-  errno = error;
-  return result;
 }
 
 } // namespace
@@ -228,7 +200,7 @@ void ClipboardKeeper::send(const std::string &mime, kwx::UniqueFd fd) {
 void ClipboardKeeper::write(Write &write) {
   while (write.offset < write.bytes->size()) {
     const auto count =
-        writeWithoutSigpipe(write.fd.get(), write.bytes->data() + write.offset,
+        ::write(write.fd.get(), write.bytes->data() + write.offset,
                             write.bytes->size() - write.offset);
     if (count > 0) {
       write.offset += static_cast<std::size_t>(count);

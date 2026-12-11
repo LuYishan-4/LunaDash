@@ -23,6 +23,12 @@ int main(int argc, char **argv) {
     sigaction(signalNumber, &action, nullptr);
   }
 
+  // A reader that went away (a client, Xwayland, a helper's pipe) must not
+  // kill the compositor: writes fail with EPIPE instead. GIO's sockets would
+  // ignore it later anyway; children get the default back
+  // (initChildSpawnAttributes).
+  ::signal(SIGPIPE, SIG_IGN);
+
   const auto options = LunaDash::parseCompositorOptions(argc, argv);
   if (!options)
     return 1;
