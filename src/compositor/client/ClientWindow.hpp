@@ -28,7 +28,7 @@ enum class ClientType { XdgShell, X11 };
 // A window: an xdg toplevel or an X11 window, where it is and what it is.
 struct ClientWindow {
   ClientType type = ClientType::XdgShell;
-  // The one its type has; the other is null.
+
   kwx::wayland::XdgToplevel *toplevel = nullptr;
   kwx::wayland::XWaylandSurface *x11 = nullptr;
 
@@ -37,11 +37,10 @@ struct ClientWindow {
   std::string appId;
   std::string title;
   std::string iconName;
-  // An X11 window's own icon as a PNG, when it sets one; "" otherwise.
+
   std::string iconFile;
   int iconRevision = 0;
   bool utility = false;
-  bool shellDialog = false;
 
   struct Scene {
     // At the window's place, in the layer it is in.

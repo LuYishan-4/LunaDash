@@ -12,6 +12,9 @@ struct ClientWindow;
 bool clientReady(const ClientWindow *client);
 bool clientIsTransientOf(const ClientWindow *client,
                          const ClientWindow *ancestor, std::size_t maxDepth);
+// A dialog of a shown layer surface (a portal dialog a shell panel opened):
+// it goes above that layer and has the keyboard.
+bool clientIsLayerDialog(const ClientWindow *client);
 void setClientActivated(ClientWindow *client, bool active);
 void closeClient(ClientWindow *client);
 void setClientMinimizedHint(ClientWindow *client, bool minimized);

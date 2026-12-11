@@ -1,5 +1,6 @@
 #include "compositor/capture/ScreenCapture.hpp"
 #include "compositor/client/ClientWindow.hpp"
+#include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -82,7 +83,7 @@ void WaylandCompositor::Impl::watchLayerSurfaces() {
       q->windowAnimations_->cancel(&tree);
     // After it is gone.
     scheduleCallback(0, [this] {
-      releaseShellDialogs();
+      q->arrange();
       restoreLayerFocus();
     });
   }));
@@ -155,30 +156,13 @@ int WaylandCompositor::Impl::mappedLayerCount() const {
       [](const auto &layer) { return layer->surface.mapped(); }));
 }
 
-void WaylandCompositor::Impl::adoptShellDialog(ClientWindow *client) {
-  if (!client || client->utility || !shellOverlayHasKeyboard())
-    return;
-  client->shellDialog = true;
-  client->state.floating = true;
-}
-
-void WaylandCompositor::Impl::releaseShellDialogs() {
-  if (shellOverlayHasKeyboard())
-    return;
-  for (const auto &client : q->clients_)
-    if (client->shellDialog) {
-      client->shellDialog = false;
-      client->state.floating = false;
-    }
-}
-
 void WaylandCompositor::Impl::restoreLayerFocus() {
   if (q->lifecycle_.shuttingDown || q->lifecycle_.testStopping || !input)
     return;
-  // A dialog the shell opened keeps the keyboard over the overlay that
-  // opened it.
+  // A panel's dialog keeps the keyboard over the panel.
   for (auto it = q->clients_.rbegin(); it != q->clients_.rend(); ++it)
-    if ((*it)->shellDialog && (*it)->state.mapped && (*it)->surface()) {
+    if (clientIsLayerDialog(it->get()) && (*it)->state.mapped &&
+        (*it)->surface()) {
       focusSurface((*it)->surface());
       return;
     }

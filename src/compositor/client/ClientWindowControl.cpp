@@ -4,6 +4,7 @@
 
 #include <krakenwx/core/Matrix.hpp>
 #include <krakenwx/wayland/server/ShellSurfaceTree.hpp>
+#include <krakenwx/wayland/server/protocols/LayerShell.hpp>
 #include <krakenwx/wayland/xwayland/XWayland.hpp>
 
 #include <algorithm>
@@ -73,9 +74,10 @@ void readXdgMetadata(ClientWindow &client) {
   client.title = sanitizedUtf8(toplevel.title());
   client.appId = sanitizedUtf8(toplevel.appId());
   client.utility = isUtilityWindow(client.appId);
+  const bool dialog = toplevel.parent() || toplevel.layerParent();
   if (!client.layout.initialStateSet)
-    client.state.floating = toplevel.parent() != nullptr;
-  else if (toplevel.parent())
+    client.state.floating = dialog;
+  else if (dialog)
     client.state.floating = true;
 }
 
@@ -111,6 +113,12 @@ bool clientIsTransientOf(const ClientWindow *client,
     }
   }
   return false;
+}
+
+bool clientIsLayerDialog(const ClientWindow *client) {
+  const auto *layer =
+      client && client->toplevel ? client->toplevel->layerParent() : nullptr;
+  return layer && layer->mapped();
 }
 
 void setClientActivated(ClientWindow *client, bool active) {

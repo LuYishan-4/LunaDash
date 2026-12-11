@@ -18,6 +18,7 @@
 
 #include <krakenwx/anim/Animator.hpp>
 #include <krakenwx/wayland/server/protocols/XdgActivation.hpp>
+#include <krakenwx/wayland/server/protocols/XdgForeign.hpp>
 #include <krakenwx/wayland/server/protocols/XdgDecoration.hpp>
 #include <krakenwx/scene/Node.hpp>
 
@@ -105,6 +106,8 @@ public:
   std::unique_ptr<X11Display> x11;
   std::unique_ptr<kwx::wayland::XdgDecorationManager> decorations;
   std::unique_ptr<kwx::wayland::XdgActivation> activation;
+  // Dialogs of other clients' windows, a portal's over a shell panel too.
+  std::unique_ptr<kwx::wayland::XdgForeign> foreign;
   std::unique_ptr<kwx::wayland::ForeignToplevels> foreignToplevels;
   std::unique_ptr<kwx::wayland::BackgroundEffectManager> backgroundEffects;
   // ext-workspace-v1 (updated by WaylandCompositor::arrange).
@@ -172,10 +175,6 @@ public:
   onDemandLayer(const kwx::wayland::Surface *surface) const;
   // A shell overlay (a layer surface taking the keyboard) is up.
   bool shellOverlayHasKeyboard() const;
-  // A window mapping now: it is a dialog for the shell's overlay when one is up.
-  void adoptShellDialog(ClientWindow *client);
-  // No overlay is left: shell dialogs become ordinary windows.
-  void releaseShellDialogs();
   int mappedLayerCount() const;
   // A layer surface slides in and out (not the wallpaper, the screenshot
   // selection, or while the screen is being captured).

@@ -39,7 +39,6 @@ void WaylandCompositor::Impl::windowMapped(ClientWindow *client) {
   client->layout.pending = false;
   finishSplash();
   desktop->updateClientMetadata(client);
-  adoptShellDialog(client);
   client->scene.tree->setEnabled(true);
   updateForeignToplevel(client);
   desktop->arrange();

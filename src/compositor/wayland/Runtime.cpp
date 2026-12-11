@@ -60,10 +60,11 @@ bool WaylandCompositor::Impl::initialize() {
   auto &display = server->display();
   decorations = kwx::wayland::XdgDecorationManager::create(display);
   activation = kwx::wayland::XdgActivation::create(display);
+  foreign = kwx::wayland::XdgForeign::create(display);
   foreignToplevels = kwx::wayland::ForeignToplevels::create(display);
   backgroundEffects = kwx::wayland::BackgroundEffectManager::create(display);
   if (!layerSurfaces || !lockScreen || !outputCapture || !decorations ||
-      !activation || !foreignToplevels || !backgroundEffects)
+      !activation || !foreign || !foreignToplevels || !backgroundEffects)
     return fail("The compositor's Wayland globals could not be created.");
 
   connections.add(server->xdgShell().newToplevel.connect(

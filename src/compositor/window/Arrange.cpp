@@ -337,10 +337,10 @@ void WaylandCompositor::arrange() {
           (fullscreenClient ? inFullscreenFamily
                             : !client->layout.hiddenByMaximize)));
     if (client->scene.tree) {
-      // Shell dialogs go above the shell's overlay, which takes the top of
-      // the layers below.
+      // Dialogs of a shell panel go above it, in the top layer of all.
       auto &layers = d->layers();
-      auto *targetLayer = unmanagedX11 || client->shellDialog ? &layers.overlay
+      auto *targetLayer = unmanagedX11 || clientIsLayerDialog(client.get())
+                              ? &layers.overlay
                           : fullscreenClient && inFullscreenFamily
                               ? &layers.fullscreen
                               : &layers.normal;

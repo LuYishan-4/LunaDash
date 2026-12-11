@@ -106,7 +106,9 @@ void WaylandCompositor::focus(ClientWindow *client) {
     d->updateForeignToplevel(previous);
     d->updateForeignToplevel(client);
   }
-  d->focusSurface(client->surface());
+  // A shell overlay taking the keyboard keeps it, but for its own dialogs.
+  if (!d->shellOverlayHasKeyboard() || clientIsLayerDialog(client))
+    d->focusSurface(client->surface());
   scheduleEvents(true);
 }
 
