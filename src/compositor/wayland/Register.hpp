@@ -126,6 +126,8 @@ public:
   // The session shell's process and its connection, once it has one.
   pid_t shellProcess = -1;
   wl_client *shellClient = nullptr;
+  // --demo: the shell's first connection opens Welcome, once.
+  bool demoWelcomeSent = false;
   // Keeps the shell's picture if it goes away (SessionShell.cpp).
   void watchShellClient(const kwx::wayland::LayerSurface &surface);
   void holdShell();

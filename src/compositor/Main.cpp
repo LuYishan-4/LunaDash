@@ -37,13 +37,6 @@ int main(int argc, char **argv) {
   LunaDash::WaylandCompositor compositor(*options);
   if (!compositor.start())
     return 2;
-  if (options->demo &&
-      !compositor.scheduleEventLoopCallback(
-          3000, [&compositor, shell = !options->noShell] {
-            if (shell)
-              compositor.sendShellRequest("welcome");
-          }))
-    return 2;
   if (options->exitAfterSet &&
       !compositor.scheduleEventLoopCallback(
           std::max(1000, options->exitAfterMilliseconds),

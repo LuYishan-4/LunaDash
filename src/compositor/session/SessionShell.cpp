@@ -199,6 +199,10 @@ void WaylandCompositor::Impl::watchShellClient(
   };
   wl_client_add_destroy_listener(client, &watch->destroy);
   shellClient = client;
+  if (q->options_.demo && !demoWelcomeSent) {
+    demoWelcomeSent = true;
+    q->sendShellRequest("welcome");
+  }
 }
 
 void WaylandCompositor::Impl::holdShell() {
