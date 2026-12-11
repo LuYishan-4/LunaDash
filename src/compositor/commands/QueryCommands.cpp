@@ -46,12 +46,6 @@ void CompositorCommands::registerQueryCommands(CommandRegistry &registry) {
   registry.add("get-renderer", [](C &c, const R &) -> CommandResult {
     return c.describeRenderer();
   });
-  registry.add("get-extensions", [](C &c, const R &) -> CommandResult {
-    return c.describeExtensions();
-  });
-  registry.add("get-settings", [](C &c, const R &) -> CommandResult {
-    return c.describeSettings();
-  });
 }
 
 } // namespace LunaDash

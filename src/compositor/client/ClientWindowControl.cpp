@@ -62,7 +62,7 @@ void readX11Metadata(ClientWindow &client) {
   client.processId = window.pid();
   client.utility = window.overrideRedirect();
   const bool transient = window.parent() || window.modal();
-  if (!client.layout.initialRuleApplied)
+  if (!client.layout.initialStateSet)
     client.state.floating = client.utility || transient;
   else if (transient)
     client.state.floating = true;
@@ -73,7 +73,7 @@ void readXdgMetadata(ClientWindow &client) {
   client.title = sanitizedUtf8(toplevel.title());
   client.appId = sanitizedUtf8(toplevel.appId());
   client.utility = isUtilityWindow(client.appId);
-  if (!client.layout.initialRuleApplied)
+  if (!client.layout.initialStateSet)
     client.state.floating = toplevel.parent() != nullptr;
   else if (toplevel.parent())
     client.state.floating = true;

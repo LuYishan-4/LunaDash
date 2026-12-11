@@ -62,8 +62,8 @@ if(NOT LUNADASH_GIT_COMMIT)
 endif()
 
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/plugins/macros/Version.hpp.in"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/plugins/macros/Version.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/macros/Version.hpp.in"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/core/macros/Version.hpp"
     @ONLY
 )
 
@@ -124,9 +124,6 @@ target_include_directories(ludash-process-runner PUBLIC src)
 target_link_libraries(ludash-process-runner PUBLIC ludash-executable-lookup
     KrakenWX::common
     PRIVATE PkgConfig::LUDASH_GIO)
-add_library(ludash-crypto src/core/crypto/Sha256.cpp)
-target_include_directories(ludash-crypto PUBLIC src)
-target_link_libraries(ludash-crypto PUBLIC PkgConfig::LUDASH_GIO)
 add_library(ludash-input-settings src/compositor/input/InputSettings.cpp)
 target_include_directories(ludash-input-settings PUBLIC src)
 target_link_libraries(ludash-input-settings PUBLIC PkgConfig::LUDASH_XKBCOMMON)
@@ -171,7 +168,6 @@ target_link_libraries(ludash-key-bindings
     PUBLIC nlohmann_json::nlohmann_json PkgConfig::LUDASH_XKBCOMMON
     PRIVATE ludash-desktop-preferences ludash-log)
 add_library(ludash-tiling
-    src/compositor/layout/WindowLayout.cpp
     src/compositor/window/WindowTemplate.cpp
     src/compositor/window/BuiltinWindowTemplates.cpp
     src/compositor/layout/FreeformLayout.cpp
@@ -182,28 +178,6 @@ add_library(ludash-window-rules src/compositor/window/WindowRules.cpp src/compos
 target_include_directories(ludash-window-rules PUBLIC src)
 target_link_libraries(ludash-window-rules PUBLIC
     ludash-tiling ludash-process-runner ludash-file-io ludash-text)
-add_library(ludash-plugin-catalog
-    src/config/plugins/PluginCatalog.cpp
-    src/config/plugins/ExtensionRegistry.cpp
-    src/config/plugins/ExtensionConfiguration.cpp)
-target_include_directories(ludash-plugin-catalog PUBLIC src)
-target_link_libraries(ludash-plugin-catalog PUBLIC
-    ludash-configuration ludash-crypto ludash-json ludash-file-io ludash-text)
-target_compile_definitions(ludash-plugin-catalog PRIVATE
-    LUDASH_PLUGIN_TARGETS_SOURCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/plugins/targets.json"
-    LUDASH_PLUGIN_TARGETS_INSTALL_FILE="${CMAKE_INSTALL_FULL_DATADIR}/lunadash/plugins/targets.json")
-install(FILES data/plugins/targets.json data/plugins/catalog.json
-    DESTINATION "${CMAKE_INSTALL_DATADIR}/lunadash/plugins")
-add_library(ludash-plugins src/compositor/plugins/PluginManager.hpp
-    src/compositor/plugins/PluginManager.cpp
-    src/compositor/plugins/ExtensionHooks.cpp)
-target_include_directories(ludash-plugins PUBLIC src)
-target_link_libraries(ludash-plugins PUBLIC
-    ludash-plugin-catalog ludash-tiling ludash-crypto ludash-process-runner
-    ludash-file-io ludash-text ${CMAKE_DL_LIBS})
-target_compile_definitions(ludash-plugins PRIVATE
-    LUDASH_PLUGIN_CATALOG_SOURCE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/plugins/catalog.json"
-    LUDASH_PLUGIN_CATALOG_INSTALL_FILE="${CMAKE_INSTALL_FULL_DATADIR}/lunadash/plugins/catalog.json")
 add_library(ludash-default-applications src/compositor/session/DefaultApplications.cpp)
 target_include_directories(ludash-default-applications PUBLIC src)
 target_link_libraries(ludash-default-applications
@@ -271,7 +245,6 @@ if(LUDASH_SESSION STREQUAL "wayland")
         src/compositor/commands/CaptureCommands.cpp
         src/compositor/commands/CommandArguments.cpp
         src/compositor/commands/DisplayCommands.cpp
-        src/compositor/commands/ExtensionCommands.cpp
         src/compositor/commands/LaunchCommands.cpp
         src/compositor/commands/QueryCommands.cpp
         src/compositor/commands/SessionCommands.cpp
@@ -290,7 +263,6 @@ if(LUDASH_SESSION STREQUAL "wayland")
         src/compositor/session/ShellHold.cpp
         src/compositor/session/ShellLocation.cpp
         src/compositor/session/ShellRequests.cpp
-        src/compositor/settings/SettingsApi.cpp
         src/compositor/wayland/DebugSnapshot.cpp
         src/compositor/wayland/Layers.cpp
         src/compositor/wayland/Runtime.cpp
@@ -334,8 +306,6 @@ if(LUDASH_SESSION STREQUAL "wayland")
             ludash-tiling
             ludash-window-rules
             ludash-theme-sync
-            ludash-plugins
-            ludash-crypto
             ludash-json
             ludash-text
             ludash-file-io
@@ -359,7 +329,6 @@ target_include_directories(ludashctl PRIVATE src)
 target_link_libraries(ludashctl PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(ludashctl PROPERTIES OUTPUT_NAME lunadashctl)
 add_custom_command(TARGET ludashctl POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink $<TARGET_FILE_NAME:ludashctl> ${CMAKE_CURRENT_BINARY_DIR}/ludashctl)
-include(${CMAKE_CURRENT_LIST_DIR}/modules/Plugins.cmake)
 configure_file(data/lunadash.desktop.in lunadash.desktop @ONLY)
 install(TARGETS ludashctl RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ludashctl DESTINATION ${CMAKE_INSTALL_BINDIR})

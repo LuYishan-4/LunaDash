@@ -25,21 +25,13 @@ SceneAnimationRectangle animationRectangle(const Rect &rectangle) {
   return {rectangle.x(), rectangle.y(), rectangle.width(), rectangle.height()};
 }
 
-SceneAnimationOptions sceneAnimationOptions(const nlohmann::json &profile,
+SceneAnimationOptions sceneAnimationOptions(const nlohmann::json &preferences,
                                             const nlohmann::json &motion) {
   SceneAnimationOptions options;
-  options.duration = jsonInt(profile, "duration", options.duration);
-  options.enterOffset = jsonInt(profile, "enterOffset", options.enterOffset);
-  options.focusOpacity =
-      jsonDouble(profile, "focusOpacity", options.focusOpacity);
-  options.exitScale = jsonDouble(profile, "exitScale", options.exitScale);
-  const auto curve = jsonString(profile, "easing");
-  if (curve == "linear")
-    options.curve = SceneAnimationCurve::Linear;
-  else if (curve == "outQuint")
-    options.curve = SceneAnimationCurve::OutQuint;
-  else if (curve == "inOutCubic")
-    options.curve = SceneAnimationCurve::InOutCubic;
+  options.duration = jsonBool(preferences, "animations")
+                         ? jsonInt(preferences, "animationDuration",
+                                   options.duration)
+                         : 0;
 
   // Motion is tuned for the default animation duration. A spring's settle
   // time scales with 1 / sqrt(stiffness).

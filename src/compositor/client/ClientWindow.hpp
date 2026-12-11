@@ -77,7 +77,7 @@ struct ClientWindow {
     bool pending = false;       // a new tile, configured once it is placed
     bool manualResize = false;
     bool hiddenByMaximize = false;
-    bool initialRuleApplied = false;
+    bool initialStateSet = false;
   } layout;
 
   // An xdg toplevel made its initial commit, so it can be configured.

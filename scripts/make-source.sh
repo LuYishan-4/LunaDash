@@ -2,8 +2,7 @@
 set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
-# Native plugin examples live under data/plugins; lunadash-create-plugin writes new
-# plugin projects itself. Keep required inputs strict instead of skipping omissions.
+# Keep required inputs strict instead of skipping omissions.
 set -- CMakeLists.txt .clang-format cmake LICENSE README.md install.sh src data \
   protocols scripts docs packaging/arch/PKGBUILD \
   packaging/shell-revision packaging/slintlu-revision packaging/krakenwx-revision \

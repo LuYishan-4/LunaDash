@@ -1,10 +1,8 @@
-#include "compositor/plugins/PluginManager.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
-#include "config/plugins/ExtensionConfiguration.hpp"
 #include "core/json/JsonAccess.hpp"
 #include "core/log/Log.hpp"
 
@@ -13,12 +11,8 @@
 namespace LunaDash {
 
 std::string WaylandCompositor::selectedWindowTemplateKey() const {
-  // A window-layout plugin wins over the window style preference.
-  const auto plugin = pluginManager_->windowTemplateKey();
   return windowTemplateForKey(
-             plugin.empty()
-                 ? preferenceValue(desktopPreferences(), Preference::windowStyle)
-                 : plugin)
+             preferenceValue(desktopPreferences(), Preference::windowStyle))
       .key;
 }
 
@@ -33,10 +27,6 @@ Json WaylandCompositor::currentWindowLayoutSettings() const {
     const auto preferences = desktopPreferences();
     if (preferences.contains(Preference::gap.name))
       values["gap"] = jsonInt(preferences, Preference::gap.name);
-    const int legacyGap =
-        jsonInt(configuredBuiltinSettings("window-layout"), "gap", -1);
-    if (legacyGap >= 0)
-      values["gap"] = legacyGap;
   }
 
   std::string storageError;

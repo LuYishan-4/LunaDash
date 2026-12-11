@@ -1,6 +1,5 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
@@ -65,7 +64,7 @@ void WaylandCompositor::Impl::windowUnmapped(ClientWindow *client) {
   client->foreign.reset();
   client->state.mapped = false;
   client->layout.pending = false;
-  client->layout.initialRuleApplied = false;
+  client->layout.initialStateSet = false;
   client->layout.preferredFloatingSize = {};
   desktop->windowSwitcher_->remove(client->id);
   if (pointerWindow == client->id)
@@ -77,25 +76,12 @@ void WaylandCompositor::Impl::windowUnmapped(ClientWindow *client) {
   desktop->synchronizeWindowFocus();
 }
 
-void WaylandCompositor::Impl::applyInitialRule(ClientWindow *client) {
-  if (!client->layout.initialRuleApplied && !client->utility &&
-      !client->state.floating) {
-    const auto rule = initialWindowRule(
-        *q->pluginManager_,
-        {{"appId", client->appId}, {"title", client->title}, {"id", client->id}},
-        client->state.workspace, client->state.maximized, q->workspaceCount());
-    client->state.workspace = jsonInt(rule, "workspace");
-    client->state.maximized = jsonBool(rule, "maximized");
-  }
-  client->layout.initialRuleApplied = true;
-}
-
 void WaylandCompositor::Impl::configureInitialToplevel(ClientWindow *client) {
   if (!client || !client->toplevel || !client->configurable)
     return;
   applyDecorationMode(client);
   q->updateClientMetadata(client);
-  applyInitialRule(client);
+  client->layout.initialStateSet = true;
   client->layout.lastSize = {};
   client->layout.pending =
       q->windowTemplate_ && !q->windowTemplate_->allowOverlap &&
@@ -253,7 +239,7 @@ void WaylandCompositor::Impl::addX11Window(XWaylandSurface &window) {
     if (!client->utility)
       q->updateX11Icon(client);
     q->updateClientMetadata(client);
-    applyInitialRule(client);
+    client->layout.initialStateSet = true;
     windowMapped(client);
   }));
   c.add(window.unmapping.connect([this, client] {

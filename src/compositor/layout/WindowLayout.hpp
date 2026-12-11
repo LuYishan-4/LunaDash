@@ -21,7 +21,6 @@ struct WindowPlacement {
   Rect geometry;
   Json metadata = Json::object();
   bool hiddenByMaximize = false;
-  bool newWindow = false;
   bool maximized = false;
 };
 
@@ -36,10 +35,7 @@ struct WorkspaceLayoutSnapshot {
 // interaction policy belong to WindowTemplate, not this interface.
 class WindowLayout {
 public:
-  virtual ~WindowLayout();
-  using PlacementFilter = std::function<std::vector<WindowPlacement>(
-      LayoutWorkspaceId, Rect, const std::vector<WindowPlacement> &)>;
-  void setPlacementFilter(PlacementFilter filter);
+  virtual ~WindowLayout() = default;
 
   // A copy to try changes on, or null when windows do not make room for each
   // other.
@@ -69,14 +65,6 @@ public:
       LayoutWorkspaceId workspace, Rect area) = 0;
   virtual WorkspaceLayoutSnapshot
   snapshot(LayoutWorkspaceId workspace) const = 0;
-
-protected:
-  std::vector<WindowPlacement> filterPlacements(
-      LayoutWorkspaceId workspace, Rect area,
-      const std::vector<WindowPlacement> &placements) const;
-
-private:
-  PlacementFilter placementFilter_;
 };
 
 } // namespace LunaDash

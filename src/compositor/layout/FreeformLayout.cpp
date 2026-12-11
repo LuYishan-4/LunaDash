@@ -118,7 +118,6 @@ public:
     Rect geometry;
     bool minimized = false;
     bool maximized = false;
-    bool fresh = true;
     // Quick tiling: the screen edges it fills (xdg edges: top 1, bottom 2,
     // left 4, right 8), and the size it goes back to.
     std::uint32_t tile = 0;
@@ -424,14 +423,6 @@ std::vector<WindowPlacement> FreeformLayout::layout(LayoutWorkspaceId workspace,
     }
     entry.geometry = Impl::bounded(entry.geometry, area);
   }
-  const auto placements =
-      filterPlacements(workspace, area, snapshot(workspace).columns);
-  for (const auto &placement : placements) {
-    auto &entry = d->entries[placement.window];
-    entry.geometry = placement.geometry;
-    if (!entry.minimized)
-      entry.fresh = false;
-  }
   return snapshot(workspace).columns;
 }
 std::vector<WindowPlacement>
@@ -459,7 +450,6 @@ FreeformLayout::snapshot(LayoutWorkspaceId workspace) const {
     placement.minimized = entry.minimized;
     placement.focused = result.focusedWindow == id;
     placement.geometry = entry.geometry;
-    placement.newWindow = entry.fresh;
     if (entry.tile)
       placement.metadata = {{"tile", entry.tile},
                             {"restoreWidth", entry.restore.width()},

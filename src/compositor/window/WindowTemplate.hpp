@@ -21,9 +21,6 @@ struct WindowTemplate {
   Json layoutSettingsSchema = Json::object();
   Json layoutSettingsDefaults = Json::object();
   Json layoutActions = Json::object();
-
-  Json animation = Json::object();
-
   Json motion = Json::object();
   // Layout mode reported to the shell (state().layoutMode).
   std::string layoutMode;

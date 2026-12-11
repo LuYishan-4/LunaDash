@@ -11,7 +11,6 @@ void CompositorCommands::registerBuiltins(CommandRegistry &registry) {
   registerSettingsCommands(registry);
   registerWallpaperCommands(registry);
   registerDisplayCommands(registry);
-  registerExtensionCommands(registry);
   registerQueryCommands(registry);
 }
 

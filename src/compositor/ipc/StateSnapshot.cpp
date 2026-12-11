@@ -3,12 +3,9 @@
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/input/InputSettings.hpp"
 #include "compositor/input/KeyBindings.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
-#include "compositor/plugins/PluginManager.hpp"
 #include "compositor/display/DesktopScene.hpp"
 #include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/SessionActions.hpp"
-#include "compositor/settings/SettingsApi.hpp"
 #include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "compositor/wallpaper/WallpaperSettings.hpp"
@@ -24,7 +21,6 @@
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
-#include "core/settings/SettingsTarget.hpp"
 #include "core/text/Url.hpp"
 
 #include <algorithm>
@@ -277,14 +273,8 @@ Json WaylandCompositor::describeLayout() const {
                                      {"edge", d ? d->pointerEdge : 0}})}});
 }
 
-Json WaylandCompositor::describePreferences() const {
-  auto preferences = desktopPreferences();
-  preferences["plugins"] = jsonArray(pluginManager_->snapshot(), "installed");
-  return preferences;
-}
-
 Json WaylandCompositor::describeAppearance() const {
-  const auto preferences = describePreferences();
+  const auto preferences = desktopPreferences();
   const auto palette = appearancePalette(preferences);
   return Json::object(
       {{"appearance", preferences},
@@ -328,25 +318,6 @@ Json WaylandCompositor::describeRenderer() const {
   return Json::object(
       {{"blur", Json::object({{"ready", d && d->glass.has_value()}})},
        {"layerSurfaces", d ? d->mappedLayerCount() : 0}});
-}
-
-Json WaylandCompositor::describeExtensions() const {
-  return Json::object(
-      {{"extensions", pluginManager_->snapshot()},
-       {"shellAnimationDuration",
-        shellAnimationDuration(
-            *pluginManager_, preferenceValue(desktopPreferences(),
-                                             Preference::animationDuration))}});
-}
-
-Json WaylandCompositor::describeSettings() const {
-  const auto layoutTarget = Settings::target(
-      "layout:" + windowTemplate_->key, "Window layout", "layout", "Windows",
-      windowTemplate_->layoutSettingsSchema, currentWindowLayoutSettings());
-  return Json::object(
-      {{"version", 1},
-       {"targets",
-        settingsApiTargets(pluginManager_->snapshot(), layoutTarget)}});
 }
 
 } // namespace LunaDash

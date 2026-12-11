@@ -30,7 +30,6 @@ struct SceneAnimationRectangle {
                          const SceneAnimationRectangle &) = default;
 };
 
-enum class SceneAnimationCurve { Linear, OutCubic, OutQuint, InOutCubic };
 
 // A damped spring (unit mass). Interrupted motions keep their velocity.
 struct SceneSpring {
@@ -57,15 +56,14 @@ struct SceneAnimationOptions {
   double exitScale = 0.90;
   // A new window grows from this scale.
   double openScale = 0.92;
-  SceneAnimationCurve curve = SceneAnimationCurve::OutCubic;
   SceneSpring windowOpen;
   // Every displacement of a window: layout moves and resizes, workspace slides.
   SceneSpring windowMovement;
 };
 
 // KrakenWX scene implementation for the generic window-animation template.
-// Policy is supplied by WindowTemplate/plugins; this class only executes it.
-// Geometry moves on springs; opacity follows `duration` and `curve`.
+// Policy is supplied by WindowTemplate; this class only executes it.
+// Geometry moves on springs; opacity follows `duration`, easing out.
 class SceneAnimation final {
 public:
   SceneAnimation() = default;
@@ -171,7 +169,6 @@ private:
   double focusOpacity_ = 1.0;
   double exitScale_ = 0.90;
   double openScale_ = 0.92;
-  SceneAnimationCurve curve_ = SceneAnimationCurve::OutCubic;
   SceneSpring windowOpen_;
   SceneSpring windowMovement_;
 };

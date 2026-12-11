@@ -9,8 +9,6 @@ depends=('ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdispla
 makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
-            'cmake: One-click plugin installation (with ninja and base-devel)'
-            'ninja: One-click plugin installation (with cmake and base-devel)'
             'polkit-gnome: Password dialogs for a shell without its own'
             'fish: Optional interactive shell'
             'noto-fonts-cjk: CJK interface fonts')

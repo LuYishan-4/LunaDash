@@ -20,8 +20,7 @@ std::vector<Rect> windowGrid(const std::vector<Rect> &windows, Rect area,
 
 // The stacking template: overlapping windows that keep their own size and
 // position, or fill a half or a quarter of the screen (quick tiling). New
-// windows open where they cover the others least; window-layout plugins can
-// place them otherwise.
+// windows open where they cover the others least.
 class FreeformLayout final : public WindowLayout {
 public:
   FreeformLayout();

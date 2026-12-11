@@ -12,7 +12,6 @@ using Json = nlohmann::json;
 constexpr auto preferences = "LunaDash/desktop-preferences.json";
 constexpr auto session = "LunaDash/session.json";
 constexpr auto applications = "LunaDash/default-applications.json";
-constexpr auto extensions = "LuDash/extensions.json";
 constexpr auto launch = "lunadash/launch-capabilities.json";
 constexpr auto presets = "lunadash/presets";
 
@@ -28,7 +27,7 @@ Json readObject(const fs::path &path) {
 bool hasFormerFiles(const fs::path &root) {
   std::error_code error;
   for (const auto *name :
-       {preferences, session, applications, extensions, launch, presets})
+       {preferences, session, applications, launch, presets})
     if (fs::exists(root / name, error))
       return true;
   return false;
@@ -70,11 +69,6 @@ FormerSettings readFormerFiles(const fs::path &root) {
     splitDesktopSettings(stored, &former.config, &former.state);
   former.config["session"] = readObject(root / session);
   former.config["applications"] = readObject(root / applications);
-  if (auto stored = readObject(root / extensions);
-      stored.value("schemaVersion", Json()) == 1) {
-    stored.erase("schemaVersion");
-    former.config["extensions"] = std::move(stored);
-  }
   if (const auto stored = readObject(root / launch);
       stored.value("schemaVersion", Json()) == 1 &&
       stored.contains("applications"))

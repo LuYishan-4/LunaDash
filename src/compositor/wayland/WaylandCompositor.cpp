@@ -7,8 +7,6 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/input/KeyBindings.hpp"
 #include "compositor/ipc/ControlServer.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
-#include "compositor/plugins/PluginManager.hpp"
 #include "compositor/session/SessionActions.hpp"
 #include "compositor/session/SessionEnvironment.hpp"
 #include "compositor/session/SessionServices.hpp"
@@ -51,7 +49,6 @@ WaylandCompositor::WaylandCompositor(const CompositorOptions &options)
   windowTemplate_ = &defaultWindowTemplate();
   windowLayout_ = createWindowLayout(*windowTemplate_);
   createDesktopServices();
-  installWindowPlacementFilter();
 }
 
 bool WaylandCompositor::start() {
@@ -86,10 +83,6 @@ bool WaylandCompositor::start() {
       d->server->display(), [this](int index) { selectWorkspace(index); },
       [this] { selectWorkspace(workspaceCount() - 1); });
 
-  pluginManager_->setChangedCallback([this] {
-    if (!d->scheduleCallback(0, [this] { arrange(); }))
-      logWarning("Could not schedule a plugin change relayout.");
-  });
   windowAnimations_ = std::make_unique<SceneWindowAnimationTemplate>();
   windowAnimations_->animation().setSnapshotLayer(&d->layers().animation);
   windowAnimations_->animation().setResizeHook(
@@ -101,9 +94,8 @@ bool WaylandCompositor::start() {
             return;
           }
       });
-  windowAnimations_->configure(sceneAnimationOptions(
-      windowAnimationProfile(*pluginManager_, desktopPreferences(), *windowTemplate_),
-      windowTemplate_->motion));
+  windowAnimations_->configure(
+      sceneAnimationOptions(desktopPreferences(), windowTemplate_->motion));
 
   if (!startControlServer())
     return false;
@@ -146,8 +138,6 @@ void WaylandCompositor::createDesktopServices() {
         const auto call = parseActionCall(action, error);
         return call && checkActionCall(actions_, *call, error);
       });
-  pluginManager_ = std::make_unique<PluginManager>(&d->eventLoop());
-  pluginManager_->loadEnabled();
 }
 
 bool WaylandCompositor::startControlServer() {
@@ -216,7 +206,6 @@ WaylandCompositor::~WaylandCompositor() {
   if (d)
     d->releaseRuntime();
   controlServer_.reset();
-  pluginManager_.reset();
   windowSwitcher_.reset();
   thumbnailWrite_.reset();
   d.reset();

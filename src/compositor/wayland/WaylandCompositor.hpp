@@ -36,7 +36,6 @@ namespace LunaDash {
 
 class WindowSwitcher;
 class ScreenCapture;
-class PluginManager;
 class SessionActions;
 class SessionServices;
 class KeyBindings;
@@ -197,7 +196,6 @@ private:
   std::unique_ptr<SessionServices> sessionServices_;
   std::unique_ptr<KeyBindings> keyBindings_;
   std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
-  std::unique_ptr<PluginManager> pluginManager_;
   std::unique_ptr<ControlServer> controlServer_;
   // What `subscribe` connections were last told, by event (ipc/Events.cpp).
   std::map<std::string, Json, std::less<>> publishedEvents_;
@@ -299,15 +297,14 @@ private:
   void applyVisualPreferences(const Json &preferences);
   // Switches to the selected window template; true when it changed.
   bool selectWindowTemplate();
-  void installWindowPlacementFilter();
   Rect floatingGeometry(const ClientWindow &client, const Rect &area) const;
   // Places windows anew when stacking takes over (arrange()).
   void placeSwitchedToStacking();
   int layoutGap() const;
   Rect workArea() const;
   Json currentWindowLayoutSettings() const;
-  // The window template in use: a layout plugin's, or tiling in its fill or
-  // scrolling mode.
+  // The window template in use: tiling in its fill or scrolling mode, or
+  // stacking.
   std::string selectedWindowTemplateKey() const;
   bool updateWindowLayoutSettings(const Json &changes, std::string *error);
   bool performLayoutAction(const std::string &action, const Json &payload);
@@ -320,13 +317,10 @@ private:
   void updateX11Icon(ClientWindow *client);
   Json describeWorkspaces() const;
   Json describeLayout() const;
-  Json describePreferences() const;
   Json describeAppearance() const;
   Json describeWallpaper() const;
   Json describeSession() const;
   Json describeRenderer() const;
-  Json describeExtensions() const;
-  Json describeSettings() const;
   // sway-style event subscriptions (compositor/ipc/Events.cpp).
   std::optional<ControlServer::Subscription>
   subscribe(std::string_view request);

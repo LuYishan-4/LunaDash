@@ -2,8 +2,6 @@
 #include "compositor/client/ClientWindowControl.hpp"
 #include <krakenwx/wayland/server/protocols/BackgroundEffect.hpp>
 #include "compositor/layout/FreeformLayout.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
-#include "compositor/plugins/PluginManager.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowRules.hpp"
@@ -68,14 +66,6 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
   d->configureGlass(blur, preferenceValue(preferences, Preference::blurRadius));
 }
 
-void WaylandCompositor::installWindowPlacementFilter() {
-  windowLayout_->setPlacementFilter(
-      [this](auto workspace, auto area, const auto &placements) {
-        return pluginWindowPlacements(*pluginManager_, *windowTemplate_,
-                                      workspace, area, placements);
-      });
-}
-
 bool WaylandCompositor::selectWindowTemplate() {
   const auto &selectedTemplate = windowTemplateForKey(selectedWindowTemplateKey());
   if (windowTemplate_ && windowTemplate_->key == selectedTemplate.key)
@@ -93,7 +83,6 @@ bool WaylandCompositor::selectWindowTemplate() {
   // stacking desktop has.
   synchronizeWindowButtons(windowTemplate_->allowOverlap);
   windowLayout_ = createWindowLayout(*windowTemplate_);
-  installWindowPlacementFilter();
   return true;
 }
 
@@ -246,9 +235,8 @@ void WaylandCompositor::arrange() {
 
 
   if (windowAnimations_)
-    windowAnimations_->configure(sceneAnimationOptions(
-        windowAnimationProfile(*pluginManager_, preferences, *windowTemplate_),
-        windowTemplate_->motion));
+    windowAnimations_->configure(
+        sceneAnimationOptions(preferences, windowTemplate_->motion));
   const int count = workspaceCount();
   workspace_ = std::clamp(workspace_, 0, std::max(0, count - 1));
   const Rect area = workArea();

@@ -35,7 +35,7 @@ Every PR must use the [PR template](.github/pull_request_template.md) and answer
 Start the description with the problem and the observable result. Include:
 
 - **Behavior:** what triggers the problem, what happened before, and what happens after the change.
-- **Defaults and customization:** how the change improves the first-login experience or an optional setting, shortcut, module, or plugin. Omit this when unrelated.
+- **Defaults and customization:** how the change improves the first-login experience or an optional setting, shortcut, or module. Omit this when unrelated.
 - **Scope:** the affected features and source areas. Mention documentation or website changes only when they are actually part of the PR.
 - **Validation:** the commands actually run, their results, and the platforms or hardware covered. For visible UI changes, include before/after screenshots from a real session and check smaller windows.
 - **Limitations and release impact:** behavior still unverified, required dependencies, configuration changes, updated `shell-revision` or `slintlu-revision` pins, and whether users must log in again or restart.

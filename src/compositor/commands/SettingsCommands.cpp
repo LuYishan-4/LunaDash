@@ -1,7 +1,5 @@
 #include "compositor/commands/CompositorCommands.hpp"
 #include "compositor/input/KeyBindings.hpp"
-#include "compositor/plugins/PluginManager.hpp"
-#include "compositor/settings/SettingsApi.hpp"
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -13,7 +11,6 @@
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
-#include "core/settings/SettingsTarget.hpp"
 
 #include <cstddef>
 #include <string>
@@ -22,7 +19,6 @@
 namespace LunaDash {
 namespace {
 
-constexpr std::size_t maximumSettingsRequestBytes = 24 * 1024;
 
 void synchronizeThemeWithPreferences() {
   const auto preferences = desktopPreferences();
@@ -82,31 +78,6 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
   registry.add("open-settings", [](C &c, const R &r) -> CommandResult {
     c.openSettingsPage(r.value);
     return {};
-  });
-  registry.add("settings-update", [](C &c, const R &r) -> CommandResult {
-    c.pluginManager_->refresh();
-    c.arrange();
-    if (r.value.size() > maximumSettingsRequestBytes)
-      return commandError("Settings request exceeds 24 KiB.");
-    const auto document = parseJsonObject(r.value);
-    if (!document.is_object() || !c.windowTemplate_)
-      return commandError("Expected a settings update object.");
-    const auto layout = Settings::target(
-        "layout:" + c.windowTemplate_->key, "Window layout", "layout", "Windows",
-        c.windowTemplate_->layoutSettingsSchema, c.currentWindowLayoutSettings());
-    std::string error;
-    if (!updateSettingsApi(
-            *c.pluginManager_, layout, document,
-            [&c](const auto &changes, std::string *message) {
-              return c.updateWindowLayoutSettings(changes, message);
-            },
-            &error))
-      return Json{{"success", false},
-                  {"error", error},
-                  {"settingsTarget", jsonValue(document, "target")}};
-    c.arrange();
-    return Json{{"success", true},
-                {"settingsTarget", jsonValue(document, "target")}};
   });
   registry.add("reset-preferences", [](C &c, const R &) -> CommandResult {
     ensureLegacyDesktopSettingsImported();

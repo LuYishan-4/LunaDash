@@ -226,8 +226,7 @@ int bundle(ControlClient &client, int argc, char **argv) {
   for (const char *topic :
        {"get-version", "get-workspaces", "get-clients", "get-layout",
         "get-outputs", "get-inputs", "get-keybindings", "get-appearance",
-        "get-wallpaper", "get-session", "get-renderer",
-        "get-extensions"}) {
+        "get-wallpaper", "get-session", "get-renderer"}) {
     const auto reply = query(client, topic);
     write((std::string(topic) + ".json").c_str(),
           reply ? reply->dump(2) + "\n" : "{\"error\":\"no answer\"}\n");

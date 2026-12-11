@@ -195,35 +195,6 @@ inline bool validateSchema(const Json &schema, std::string *error = nullptr) {
   return true;
 }
 
-inline bool validatePluginSchema(const Json &schema, std::string *error = nullptr) {
-  if (!validateSchema(schema, error))
-    return false;
-  static constexpr std::array<std::string_view, 4> allowedControls{
-      "toggle", "select", "number", "slider"};
-  for (auto it = schema.begin(); it != schema.end(); ++it) {
-    const auto widget = control(it.value());
-    if (jsonString(it.value(), "type") == "array" ||
-        std::find(allowedControls.begin(), allowedControls.end(), widget) ==
-            allowedControls.end()) {
-      if (error)
-        *error =
-            "Plugin settings support only toggle, select, number and slider: " +
-            it.key();
-      return false;
-    }
-  }
-  return true;
-}
-
-inline Json defaults(const Json &schema) {
-  Json values = Json::object();
-  if (!schema.is_object())
-    return values;
-  for (auto it = schema.begin(); it != schema.end(); ++it)
-    values[it.key()] = jsonValue(it.value(), "default");
-  return values;
-}
-
 inline bool validateValues(const Json &schema, const Json &values,
                            std::string *error = nullptr) {
   if (!values.is_object()) {
@@ -242,17 +213,4 @@ inline bool validateValues(const Json &schema, const Json &values,
   return true;
 }
 
-inline Json describe(const Json &schema) {
-  Json result = Json::object();
-  if (!schema.is_object())
-    return result;
-  for (auto it = schema.begin(); it != schema.end(); ++it) {
-    auto rule = jsonAsObject(it.value());
-    rule["control"] = control(rule);
-    if (!jsonContains(rule, "label"))
-      rule["label"] = it.key();
-    result[it.key()] = rule;
-  }
-  return result;
-}
 } // namespace LunaDash::Settings

@@ -139,8 +139,6 @@ public:
   // Windows (Windows.cpp).
   void addXdgToplevel(kwx::wayland::XdgToplevel &toplevel);
   void configureInitialToplevel(ClientWindow *client);
-  // The window rules a plugin gives a new window, once.
-  void applyInitialRule(ClientWindow *client);
   void windowMapped(ClientWindow *client);
   void windowUnmapped(ClientWindow *client);
   void addX11Window(kwx::wayland::XWaylandSurface &surface);

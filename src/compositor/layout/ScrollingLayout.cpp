@@ -681,14 +681,6 @@ std::vector<WindowPlacement> ScrollingLayout::layout(LayoutWorkspaceId workspace
       used += rowHeight;
     }
   }
-
-  const auto placements =
-      filterPlacements(workspaceId, area, snapshot(workspaceId).columns);
-  for (auto &column : workspace.columns)
-    for (auto &member : column.members)
-      for (const auto &placement : placements)
-        if (placement.window == member.window)
-          member.geometry = placement.geometry;
   return snapshot(workspaceId).columns;
 }
 

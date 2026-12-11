@@ -42,19 +42,8 @@ double timeProgress(std::uint64_t started, std::uint64_t now,
                     0.0, 1.0);
 }
 
-double ease(SceneAnimationCurve curve, double progress) {
-  switch (curve) {
-  case SceneAnimationCurve::Linear:
-    return progress;
-  case SceneAnimationCurve::OutQuint:
-    return 1.0 - std::pow(1.0 - progress, 5.0);
-  case SceneAnimationCurve::InOutCubic:
-    return progress < 0.5 ? 4.0 * progress * progress * progress
-                          : 1.0 - std::pow(-2.0 * progress + 2.0, 3.0) / 2.0;
-  case SceneAnimationCurve::OutCubic:
-  default:
-    return 1.0 - std::pow(1.0 - progress, 3.0);
-  }
+double easeOutCubic(double progress) {
+  return 1.0 - std::pow(1.0 - progress, 3.0);
 }
 
 
@@ -265,7 +254,6 @@ void SceneAnimation::configure(const SceneAnimationOptions &options) {
   focusOpacity_ = std::clamp(options.focusOpacity, 0.0, 1.0);
   exitScale_ = std::clamp(options.exitScale, 0.5, 1.0);
   openScale_ = std::clamp(options.openScale, 0.5, 1.0);
-  curve_ = options.curve;
   windowOpen_ = sanitized(options.windowOpen);
   windowMovement_ = sanitized(options.windowMovement);
 }
@@ -304,7 +292,7 @@ void SceneAnimation::startLive(LiveState *state) {
 void SceneAnimation::applyLive(LiveState *state, std::uint64_t nowNs) {
   state->current = state->motion.current();
   const double faded =
-      ease(curve_, timeProgress(state->started, nowNs, state->fadeDuration));
+      easeOutCubic(timeProgress(state->started, nowNs, state->fadeDuration));
   if (state->preview) {
     // The client is configured once at its final size. Its previous frame
     // moves through the animated rectangle while the live window fades in.
