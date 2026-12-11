@@ -141,8 +141,7 @@ InputSeat::InputSeat(DisplayServer &server)
   keep(devices_.pointerScroll.connect(
       [this](const InputDevices::Scroll &event) { scroll(event); }));
   keep(devices_.pointerFrame.connect([this] { seat_->sendPointerFrame(); }));
-  keep(devices_.devicesChanged.connect(
-      [this] { seat_->setCapabilities(devices_.capabilities()); }));
+  keep(devices_.devicesChanged.connect([this] { updateCapabilities(); }));
 
   keep(seat_->requestCursor.connect(
       [this](const kwx::wayland::Seat::CursorRequest &request) {
@@ -169,8 +168,17 @@ bool InputSeat::start(std::string *error) {
   }
   if (!devices_.start(error))
     return false;
-  seat_->setCapabilities(devices_.capabilities());
+  updateCapabilities();
   return true;
+}
+
+void InputSeat::updateCapabilities() {
+  // A virtual keyboard is a keyboard too: clients need one to receive its
+  // keys, on a seat without a physical one as well.
+  seat_->setCapabilities(devices_.capabilities() |
+                         (virtualKeyboardCount_ > 0
+                              ? kwx::wayland::Seat::KeyboardCap
+                              : 0));
 }
 
 void InputSeat::applyPreferences(const nlohmann::json &preferences) {
@@ -223,6 +231,8 @@ void InputSeat::key(std::uint32_t timeMs, std::uint32_t code, bool pressed) {
 }
 
 void InputSeat::addVirtualKeyboard(wl::VirtualKeyboard &keyboard) {
+  ++virtualKeyboardCount_;
+  updateCapabilities();
   watch(&keyboard, keyboard.key.connect([this, &keyboard](std::uint32_t time,
                                                           std::uint32_t code,
                                                           bool pressed) {
@@ -231,6 +241,8 @@ void InputSeat::addVirtualKeyboard(wl::VirtualKeyboard &keyboard) {
   watch(&keyboard, keyboard.destroying.connect([this, &keyboard] {
     if (&seat_->activeKeyboard() == &keyboard.keyboard())
       seat_->setActiveKeyboard(nullptr);
+    --virtualKeyboardCount_;
+    updateCapabilities();
     watched_.erase(&keyboard);
   }));
 }

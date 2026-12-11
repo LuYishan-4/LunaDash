@@ -101,6 +101,8 @@ public:
 private:
   void key(std::uint32_t timeMs, std::uint32_t key, bool pressed);
   void addVirtualKeyboard(kwx::wayland::VirtualKeyboard &keyboard);
+  // The devices' capabilities, and a keyboard while a virtual one exists.
+  void updateCapabilities();
   void virtualKey(kwx::wayland::VirtualKeyboard &keyboard, std::uint32_t timeMs,
                   std::uint32_t key, bool pressed);
   void activity();
@@ -142,6 +144,7 @@ private:
   std::unique_ptr<kwx::wayland::TextInputManager> textInputs_;
   std::unique_ptr<kwx::wayland::InputMethodManager> inputMethods_;
   std::unique_ptr<kwx::wayland::VirtualKeyboardManager> virtualKeyboards_;
+  int virtualKeyboardCount_ = 0;
   std::unique_ptr<kwx::wayland::TextInputRelay> textRelay_;
   InputDevices devices_;
   CursorShake shake_;
