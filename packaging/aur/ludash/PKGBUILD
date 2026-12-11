@@ -4,7 +4,7 @@ pkgname=ludash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
 _slintver=1.18.1
 # KrakenWX at packaging/krakenwx-revision of $_commit.
-_krakenwx=04c1dfafb66097d030d91285f03271f578171c95
+_krakenwx=7be617d10320ef032a2d6b04a2ca3a8b3771667b
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
 pkgrel=1
