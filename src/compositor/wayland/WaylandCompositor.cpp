@@ -62,7 +62,6 @@ bool WaylandCompositor::start() {
   if (controlPath_.empty())
     controlPath_ =
         std::string(g_get_user_runtime_dir()) + "/" + options_.socket + "-control";
-  ensureLegacyDesktopSettingsImported();
   clientEnvironment_ = createClientEnvironment(
       options_.socket, controlPath_, executableDirectory(),
       loadDesktopPreferences());

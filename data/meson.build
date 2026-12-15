@@ -34,4 +34,4 @@ install_data('portal/xdg-desktop-portal-wlr/LunaDash',
 # ----- Assets -----------------------------------------------------------------
 install_subdir('assets', install_dir: datadir / 'lunadash/data')
 install_data('assets/lunadash.png', install_dir: datadir / 'icons/hicolor/512x512/apps')
-install_subdir('wallpapers', install_dir: datadir / 'ludash')
+install_subdir('wallpapers', install_dir: datadir / 'lunadash')

@@ -80,7 +80,6 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     return {};
   });
   registry.add("reset-preferences", [](C &c, const R &) -> CommandResult {
-    ensureLegacyDesktopSettingsImported();
     std::string error;
     if (!resetDesktopPreferences(&error))
       return commandError(error);
@@ -118,7 +117,6 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
   const auto preset = [](bool (*apply)(std::string_view, std::string *),
                          bool synchronizeTheme) {
     return [apply, synchronizeTheme](C &c, const R &r) -> CommandResult {
-      ensureLegacyDesktopSettingsImported();
       std::string error;
       if (!apply(r.value, &error))
         return commandError(error);

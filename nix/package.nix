@@ -79,13 +79,13 @@ stdenv.mkDerivation {
     done
     # Session scripts also need their dependencies before the compositor starts.
     wrapProgram "$out/bin/lunadash-update" --set LUNADASH_PACKAGE_MANAGER nix --prefix PATH : "${lib.makeBinPath [ bash coreutils gnused ]}"
-    wrapProgram "$out/bin/ludash-session" --prefix PATH : "$out/bin:${runtimePath}"
+    wrapProgram "$out/bin/lunadash-session" --prefix PATH : "$out/bin:${runtimePath}"
     wrapProgram "$out/bin/lunadash-polkit-agent" --prefix PATH : "${runtimePath}"
     wrapProgram "$out/bin/lunadash-clipboard-history" --prefix PATH : "${lib.makeBinPath [ python3 wl-clipboard coreutils ]}"
   '';
 
   passthru = {
-    providedSessions = [ "lunadash" "ludash" ];
+    providedSessions = [ "lunadash" ];
     inherit slintlu;
   };
   meta = {

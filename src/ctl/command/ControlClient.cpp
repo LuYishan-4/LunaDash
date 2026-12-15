@@ -153,9 +153,8 @@ int connectControlSocket(const std::string &path,
 } // namespace
 
 std::string ControlClient::socketPath() {
-  for (const char *name : {"LUNADASH_CONTROL", "LUDASH_CONTROL"})
-    if (const char *control = std::getenv(name); control && *control)
-      return control;
+  if (const char *control = std::getenv("LUNADASH_CONTROL"); control && *control)
+    return control;
   return defaultControlPath();
 }
 

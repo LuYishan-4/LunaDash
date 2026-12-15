@@ -404,10 +404,6 @@ build_desktop() {
         # Not --needed: an update rebuilds the same version number from newer source.
         as_root pacman -U --noconfirm "${packages[@]}"
     )
-    if [[ -e /usr/local/bin/lunadash-compositor ]]; then
-        say 'Warning: an older LunaDash under /usr/local (manual install) takes precedence over this package at login. Remove its files from /usr/local.' \
-            '警告：/usr/local 底下有舊版 LunaDash（手動安裝），登入時會蓋過這個套件。請移除 /usr/local 底下的 LunaDash 檔案。' >&2
-    fi
     if systemctl --user show-environment >/dev/null 2>&1; then
         run systemctl --user daemon-reload
     else

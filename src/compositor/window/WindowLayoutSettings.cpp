@@ -22,21 +22,15 @@ Json WaylandCompositor::currentWindowLayoutSettings() const {
 
   auto values = windowTemplate_->layoutSettingsDefaults;
 
-  // Preserve legacy gap preferences until the user edits the new template API.
+  // Templates that share the desktop gap take the gap preference.
   if (windowTemplate_->sharesDesktopGap) {
     const auto preferences = desktopPreferences();
     if (preferences.contains(Preference::gap.name))
       values["gap"] = jsonInt(preferences, Preference::gap.name);
   }
 
-  std::string storageError;
-  const auto stored = loadWindowLayoutSettings(
-      windowTemplate_->key, windowTemplate_->layoutSettingsSchema, &storageError);
-  if (!storageError.empty())
-    logWarning("Could not load window layout settings: %s",
-               storageError.c_str());
   // Settings a former layout of this template stored are left out.
-  const auto storedValues = jsonAsObject(stored);
+  const auto storedValues = jsonAsObject(loadWindowLayoutSettings(windowTemplate_->key));
   for (auto it = storedValues.begin(); it != storedValues.end(); ++it)
     if (windowTemplate_->layoutSettingsSchema.contains(it.key()))
       values[it.key()] = it.value();

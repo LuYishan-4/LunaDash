@@ -149,15 +149,13 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
     assetDirectory = LUDASH_ASSET_SOURCE_DIR;
   environment["LUNADASH_ASSET_DIR"] = assetDirectory.string();
 
-  auto wallpaperDirectory = locateData("ludash/wallpapers");
+  auto wallpaperDirectory = locateData("lunadash/wallpapers");
   if (wallpaperDirectory.empty())
     wallpaperDirectory = assetDirectory.parent_path() / "wallpapers";
   environment["LUNADASH_WALLPAPER_DIR"] = wallpaperDirectory.string();
 
   environment["LUNADASH_BIN_DIR"] = binaryDirectory;
   environment["LUNADASH_CONTROL"] = controlPath;
-  environment["LUDASH_BIN_DIR"] = binaryDirectory;
-  environment["LUDASH_CONTROL"] = controlPath;
   return environment;
 }
 

@@ -60,19 +60,6 @@ def normalize_entry(item: dict) -> dict | None:
     stamp = item.get("timestamp")
     if not isinstance(stamp, (int, float)):
         return None
-    # Schema-1 text compatibility.
-    if "kind" not in item and isinstance(item.get("text"), str):
-        raw = item["text"].encode("utf-8")
-        digest = hashlib.sha256(b"text/plain\0" + raw).hexdigest()
-        return {
-            "id": digest,
-            "kind": "text",
-            "mime": "text/plain;charset=utf-8",
-            "text": item["text"],
-            "preview": preview_text(item["text"]),
-            "size": len(raw),
-            "timestamp": int(stamp),
-        }
     kind = item.get("kind")
     mime = item.get("mime")
     digest = item.get("id")

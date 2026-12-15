@@ -106,8 +106,6 @@ if session == 'wayland'
         dependencies: ludash_wayland_dep,
         install: true,
     )
-    install_symlink('ludash-compositor', pointing_to: 'lunadash-compositor',
-        install_dir: bindir)
 endif
 
 executable(
@@ -119,7 +117,6 @@ executable(
     dependencies: nlohmann_json_dep,
     install: true,
 )
-install_symlink('ludashctl', pointing_to: 'lunadashctl', install_dir: bindir)
 
 executable(
     'xdg-desktop-portal-lunadash',

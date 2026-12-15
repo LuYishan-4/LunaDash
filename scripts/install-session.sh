@@ -304,34 +304,15 @@ else
     # Meson downloads the pinned subprojects itself; fetch them first through the mirrors.
     run bash "$project_dir/scripts/fetch-subprojects.sh"
     setup=(meson setup "$build_dir" "$project_dir")
-    if [[ -d $build_dir/meson-private ]]; then
-        setup+=(--reconfigure)
-    elif [[ -f $build_dir/CMakeCache.txt ]]; then
-        # This installer's build tree from before LunaDash built with Meson.
-        run rm -rf -- "$build_dir"
-    fi
+    [[ -d $build_dir/meson-private ]] && setup+=(--reconfigure)
     run "${setup[@]}" --buildtype=release --prefix=/usr \
         -Dshell="$shell_mode" -Dslintlu="$slintlu"
     report_progress 58 build "Building LunaDash."
     run meson compile -C "$build_dir"
     install_system "Installing LunaDash system files." meson install -C "$build_dir" --no-rebuild
-    install_system "Removing the obsolete compatibility session entry." \
-        rm -f /usr/share/wayland-sessions/ludash.desktop
 fi
 
 report_progress 96 finalize "Finalizing the LunaDash installation."
-
-# A former `cmake --install` to /usr/local shadows the packaged session: login managers list
-# its session entry, and D-Bus and systemd prefer its portal backend.
-if [[ $package_manager == pacman && -e /usr/local/bin/lunadash-compositor ]]; then
-    cat >&2 <<'EOF'
-Warning: an older LunaDash is installed under /usr/local (a manual install). Its login
-entry and portal backend take precedence over the package just installed. Remove it, for
-example with `sudo ninja -C build uninstall` from that Meson build, or delete the
-LunaDash files under /usr/local (bin, lib/libludash-*, libexec, share/lunadash, share/ludash,
-share/wayland-sessions, share/dbus-1/services, share/xdg-desktop-portal, lib/systemd/user).
-EOF
-fi
 
 install_greetd() {
     case "$package_manager" in

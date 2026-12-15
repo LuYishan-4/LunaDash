@@ -32,7 +32,6 @@ setup_packages() {
 setup_choose() {
     local first_install=true group summary
     if command -v lunadash-compositor >/dev/null 2>&1 ||
-       command -v ludash-compositor >/dev/null 2>&1 ||
        [[ -e ${XDG_STATE_HOME:-$HOME/.local/state}/lunadash/setup/complete.json ]]; then
         first_install=false
     fi

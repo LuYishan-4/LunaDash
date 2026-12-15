@@ -31,17 +31,22 @@ constexpr std::size_t kWallpaperFavoriteLimit = 256;
 using Json = nlohmann::json;
 using PathList = std::vector<std::filesystem::path>;
 
+// The wallpaper LunaDash installs, else the source tree's for a build-tree run.
 std::filesystem::path bundledWallpaperPath() {
-  std::vector<std::filesystem::path> roots;
-  roots.emplace_back(g_get_user_data_dir());
+  std::vector<std::filesystem::path> candidates;
+  candidates.push_back(std::filesystem::path(g_get_user_data_dir()) /
+                       "lunadash/wallpapers/bocchi.jpg");
   for (const auto *const *directory = g_get_system_data_dirs(); *directory;
        ++directory)
-    roots.emplace_back(*directory);
-  const auto fallback =
-      std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) / "bocchi.jpg";
+    candidates.push_back(std::filesystem::path(*directory) /
+                         "lunadash/wallpapers/bocchi.jpg");
+  candidates.push_back(std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) /
+                       "bocchi.jpg");
   std::error_code error;
-  return std::filesystem::is_regular_file(fallback, error) ? fallback
-                                                            : std::filesystem::path{};
+  for (const auto &candidate : candidates)
+    if (std::filesystem::is_regular_file(candidate, error))
+      return candidate;
+  return {};
 }
 
 std::filesystem::path canonicalExistingFile(const std::filesystem::path &path) {
@@ -54,7 +59,6 @@ std::filesystem::path canonicalExistingFile(const std::filesystem::path &path) {
 }
 
 Json wallpaperSettings() {
-  ensureLegacyDesktopSettingsImported();
   return loadWallpaperSettings();
 }
 
@@ -469,7 +473,6 @@ Json wallpaperSnapshot() {
 }
 
 bool refreshWallpaperLibrary(std::string *error) {
-  ensureLegacyDesktopSettingsImported();
   gchar *uuid = g_uuid_string_random();
   const bool saved = saveWallpaperSettings({{"libraryRefresh", uuid}}, error);
   g_free(uuid);

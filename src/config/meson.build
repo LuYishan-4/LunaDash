@@ -2,7 +2,6 @@
 
 ludash_config_file = static_library('ludash-config-file',
     'file/ConfigFile.cpp',
-    'file/FormerFiles.cpp',
     include_directories: src_include,
     dependencies: [ludash_toml_dep, ludash_file_io_dep, ludash_log_dep],
 )

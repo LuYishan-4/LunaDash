@@ -1,6 +1,5 @@
 # Session helpers installed beside the programs.
 install_data(
-    'ludash-session',
     'lunadash-clipboard-history',
     'lunadash-polkit-agent',
     'lunadash-screencast-chooser',

@@ -1,5 +1,6 @@
 #include "compositor/server/DisplayServer.hpp"
 
+#include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
@@ -107,11 +108,7 @@ void DisplayServer::Output::announce() {
 SceneOutput::Config DisplayServer::Output::initialConfig() const {
   const kwx::wayland::Output &output = shown_.output();
   SceneOutput::Config config;
-  std::string settingsError;
-  const auto settings = loadDisplayConfiguration(output.name(), &settingsError);
-  if (!settingsError.empty())
-    logWarning("Could not read the saved settings of %s: %s",
-               output.name().c_str(), settingsError.c_str());
+  const auto settings = loadDisplaySettings(output.name());
   const auto &modes = output.modes();
   const auto preferred = std::ranges::find_if(
       modes, [](const kwx::wayland::Mode &mode) { return mode.preferred; });

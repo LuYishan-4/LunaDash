@@ -89,7 +89,6 @@ void CompositorCommands::registerWallpaperCommands(CommandRegistry &registry) {
     const auto shader = parseInteger(trimmed(r.value));
     if (!shader || *shader < 0)
       return invalidCommand();
-    ensureLegacyDesktopSettingsImported();
     std::string error;
     if (!saveWallpaperSettings({{"shader", *shader}, {"mode", "shader"}}, &error))
       return commandError(error);

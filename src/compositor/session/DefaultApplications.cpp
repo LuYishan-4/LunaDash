@@ -69,7 +69,7 @@ bool validCommand(const Json &value) {
   if (program.empty() || program.starts_with('-'))
     return false;
   const auto name = basename(program);
-  return name != "ludashctl" && name != "lunadashctl";
+  return name != "lunadashctl";
 }
 
 std::string trim(std::string value) {
@@ -78,84 +78,6 @@ std::string trim(std::string value) {
     return {};
   const auto last = value.find_last_not_of(" \t\r\n");
   return value.substr(first, last - first + 1);
-}
-
-// QSettings writes QStringList values as comma-separated fields with quoted
-// entries when needed. Read that legacy spelling so existing defaults remain
-// available after the native JSON store is introduced.
-Command parseLegacyStringList(std::string_view source) {
-  const auto text = trim(std::string(source));
-  if (text.empty() || text == "@Invalid()")
-    return {};
-  Command result;
-  std::string item;
-  bool quoted = false;
-  bool escaped = false;
-  bool fieldWasQuoted = false;
-  for (const char character : text) {
-    if (escaped) {
-      switch (character) {
-      case 'n':
-        item.push_back('\n');
-        break;
-      case 'r':
-        item.push_back('\r');
-        break;
-      case 't':
-        item.push_back('\t');
-        break;
-      default:
-        item.push_back(character);
-        break;
-      }
-      escaped = false;
-    } else if (character == '\\' && quoted) {
-      escaped = true;
-    } else if (character == '"') {
-      if (!quoted && trim(item).empty())
-        item.clear();
-      quoted = !quoted;
-      fieldWasQuoted = true;
-    } else if (character == ',' && !quoted) {
-      result.push_back(fieldWasQuoted ? item : trim(item));
-      item.clear();
-      fieldWasQuoted = false;
-    } else {
-      item.push_back(character);
-    }
-  }
-  if (escaped)
-    item.push_back('\\');
-  result.push_back(fieldWasQuoted ? item : trim(item));
-  return result;
-}
-
-Command readLegacyRole(std::string_view role) {
-  const auto root = configRoot();
-  if (root.empty())
-    return {};
-  for (const auto &filename :
-       {"LunaDash/LunaDash.conf", "LunaDash/LunaDash.ini"}) {
-    std::ifstream input(root / filename);
-    std::string line;
-    bool inDefaults = false;
-    while (std::getline(input, line)) {
-      const auto entry = trim(line);
-      if (entry.empty() || entry.front() == '#' || entry.front() == ';')
-        continue;
-      if (entry.front() == '[' && entry.back() == ']') {
-        inDefaults = entry == "[defaultApps]";
-        continue;
-      }
-      if (!inDefaults)
-        continue;
-      const auto separator = entry.find('=');
-      if (separator != std::string::npos &&
-          trim(entry.substr(0, separator)) == role)
-        return parseLegacyStringList(entry.substr(separator + 1));
-    }
-  }
-  return {};
 }
 
 Json readConfigured() {
@@ -168,13 +90,6 @@ Json readConfigured() {
   for (const auto role : roles)
     if (stored.contains(role) && validCommand(stored[role]))
       result[role] = stored[role];
-
-  for (const auto role : roles)
-    if (!result.contains(role)) {
-      const auto legacy = readLegacyRole(role);
-      if (validCommand(legacy))
-        result[role] = legacy;
-    }
   return result;
 }
 

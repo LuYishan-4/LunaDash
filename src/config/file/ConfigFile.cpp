@@ -1,11 +1,9 @@
 #include "config/file/ConfigFile.hpp"
 
-#include "config/file/FormerFiles.hpp"
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 #include "core/toml/Toml.hpp"
 
-#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
@@ -47,29 +45,6 @@ fs::path statePath() {
   return root.empty() ? root : root / "lunadash/state.toml";
 }
 
-// Set once the former files were taken over, or there was nothing to do.
-std::atomic_bool formerFilesDone{false};
-
-bool needsFormerFiles() {
-  std::error_code error;
-  return !configPath().empty() && !fs::exists(configPath(), error) && !fs::exists(statePath(), error) &&
-         hasFormerFiles(configPath().parent_path().parent_path());
-}
-
-void takeOverFormerFiles() {
-  if (formerFilesDone.exchange(true) || !needsFormerFiles())
-    return;
-  const auto former =
-      readFormerFiles(configPath().parent_path().parent_path());
-  std::string error;
-  if (!configFile().write(former.config, &error) ||
-      !stateFile().write(former.state, &error))
-    logWarning("Could not take over the former settings: %s", error.c_str());
-  else
-    logInfo("The settings are in %s now; the former files are kept.",
-            configPath().c_str());
-}
-
 } // namespace
 
 ConfigLock::ConfigLock(std::string *error) {
@@ -95,7 +70,6 @@ ConfigLock::ConfigLock(std::string *error) {
     descriptor_ = -1;
     return;
   }
-  takeOverFormerFiles();
 }
 
 ConfigLock::~ConfigLock() {
@@ -110,11 +84,6 @@ ConfigFile::ConfigFile(fs::path (*locate)()) : locate_(locate) {
 }
 
 ConfigFile::Contents ConfigFile::read() {
-  if (!formerFilesDone.load(std::memory_order_acquire)) {
-    if (needsFormerFiles())
-      ConfigLock lock(nullptr);
-    formerFilesDone.store(true, std::memory_order_release);
-  }
   const auto path = locate_();
   Identity identity;
   struct stat status{};

@@ -11,8 +11,7 @@
 namespace LunaDash {
 
 // Holds $XDG_CONFIG_HOME/LunaDash/config.toml.lock while a setting is read,
-// changed and written. Takes over the former JSON files when there is neither
-// a config.toml nor a state.toml yet.
+// changed and written.
 class ConfigLock final {
 public:
   explicit ConfigLock(std::string *error);
