@@ -14,7 +14,7 @@ Titles such as "Dev", "Update" or "Fix bugs" are not accepted.
 
 #### What does this PR change? Check every type the diff contains, across all commits. (If the boxes or the title tags don't match the actual commits, you will be asked to correct them before review continues.)
 
-- [ ] Source: `src/` (C++, C, Slint, shaders), `protocols/`, `meson.build`, `meson.options`, `subprojects/`
+- [ ] Source: `src/` (C++), `meson.build`, `meson.options`, `subprojects/`
 - [ ] Script: `scripts/`, `install.sh`
 - [ ] Other: `docs/`, `README.md`, `AGENTS.md`, `data/`, `packaging/`, `nix/`, `flake.nix`, `flake.lock`, `.github/` or tool configuration. Files:
 

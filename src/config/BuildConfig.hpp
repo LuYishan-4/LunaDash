@@ -16,7 +16,6 @@
 
 namespace LunaDash::BuildConfig {
 inline constexpr bool hasXkbRegistry = LUDASH_HAS_XKBREGISTRY != 0;
-inline constexpr bool rendererOpenGL = LUDASH_RENDERER_OPENGL != 0;
 inline constexpr const char *version = LUDASH_VERSION;
 inline constexpr const char *commit = LUDASH_GIT_COMMIT;
 } // namespace LunaDash::BuildConfig

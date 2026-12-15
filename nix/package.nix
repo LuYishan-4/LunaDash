@@ -37,7 +37,7 @@ stdenv.mkDerivation {
     root = ../.;
     fileset = lib.fileset.unions [
       ../meson.build ../meson.options ../subprojects ../src ../data
-      ../protocols ../scripts ../LICENSE
+      ../scripts ../LICENSE
     ];
   };
 

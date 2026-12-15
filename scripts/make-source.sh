@@ -4,7 +4,7 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 # Keep required inputs strict instead of skipping omissions.
 set -- meson.build meson.options .clang-format LICENSE README.md install.sh src data \
-  protocols scripts docs subprojects/packagefiles packaging/arch/PKGBUILD \
+  scripts docs subprojects/packagefiles packaging/arch/PKGBUILD \
   flake.nix flake.lock nix
 for entry do
   if [ ! -e "$project_dir/$entry" ]; then

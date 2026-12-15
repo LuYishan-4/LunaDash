@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse
 import re
 
-DOMAINS = {"compositor", "config", "core", "ctl", "desktop", "service"}
+DOMAINS = {"compositor", "config", "core", "ctl", "service"}
 CPP_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\Z")
 DIRECTORY = re.compile(r"[a-z][a-z0-9]*\Z")
 LEGACY = re.compile(r"\b(?:[A-Za-z]\w*Backend|Backend)\w*\b")
@@ -16,7 +16,6 @@ GL_IMPLEMENTATION = re.compile(
 SHADER_SUFFIXES = {".vert", ".frag", ".geom", ".comp", ".tesc", ".tese", ".glsl", ".glal", ".shader", ".vsh", ".fsh", ".gsh", ".csh", ".vs", ".fs", ".gs", ".cs"}
 MAINS = {
     "compositor/Main.cpp",
-    "desktop/Main.cpp",
     "ctl/Main.cpp",
     "service/portal/Main.cpp",
 }
@@ -67,10 +66,7 @@ def violations(root: Path) -> list[str]:
         if path.suffix in {".cpp", ".c"} and label not in inventory:
             errors.append(f"meson-source-check: implementation is not explicitly listed: {label}")
         if path.suffix in SHADER_SUFFIXES:
-            if relative.parts[:4] != ("compositor", "renderer", "opengl", "shaders"):
-                errors.append(f"renderer-architecture: built-in shader outside OpenGL resources: {label}")
-            if label not in inventory:
-                errors.append(f"meson-source-check: shader is not explicitly embedded: {label}")
+            errors.append(f"renderer-architecture: shaders belong to KrakenWX: {label}")
         if path.suffix not in {".c", ".cpp", ".h", ".hpp"}:
             continue
         text = path.read_text(encoding="utf-8")
@@ -78,10 +74,8 @@ def violations(root: Path) -> list[str]:
             errors.append(f"source-naming: generic Backend naming is prohibited: {label}")
         if re.search(r'\bnamespace\s+LuDash\b|\bLuDash::', text):
             errors.append(f"source-naming: project namespace must be LunaDash: {label}")
-        opengl = relative.parts[:3] == ("compositor", "renderer", "opengl")
-        renderer = relative.parts[:2] == ("compositor", "renderer")
-        if not opengl and GL_IMPLEMENTATION.search(text):
-            errors.append(f"renderer-architecture: OpenGL implementation outside renderer/opengl: {label}")
+        if GL_IMPLEMENTATION.search(text):
+            errors.append(f"renderer-architecture: rendering belongs to KrakenWX: {label}")
         if re.search(r'\bint\s+main\s*\(', text) and str(relative) not in MAINS:
             errors.append(f"source-layout: entrypoint must use domain-local Main.cpp: {label}")
         for included in INCLUDE.findall(text):
@@ -96,18 +90,10 @@ def violations(root: Path) -> list[str]:
                 errors.append(f"forbidden-includes: core cannot depend on higher domains: {label}: {included}")
             if relative.parts[0] == "config" and target.parts[0] not in {"core", "config"}:
                 errors.append(f"forbidden-includes: config cannot depend on runtime domains: {label}: {included}")
-            if relative.parts[0] == "desktop" and target.parts[0] == "compositor":
-                errors.append(f"forbidden-includes: desktop cannot depend on compositor internals: {label}: {included}")
-            if renderer and target.parts[0] == "desktop":
-                errors.append(f"forbidden-includes: renderer cannot depend on desktop UI: {label}: {included}")
     for name in MAINS:
         path = source / name
         if not path.is_file() or len(path.read_text().splitlines()) > 20:
             errors.append(f"source-layout: missing or oversized entrypoint src/{name}")
-    if (source / "compositor/render").exists():
-        errors.append("renderer-architecture: duplicate render/renderer trees")
-    if (root / "data/shaders").exists():
-        errors.append("renderer-architecture: built-in shaders belong to renderer/opengl/shaders")
     return errors
 
 
