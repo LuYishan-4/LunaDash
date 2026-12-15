@@ -7,6 +7,7 @@
 #include "krakenwx/core/EventLoop.hpp"
 #include "krakenwx/scene/Graphics.hpp"
 #include "krakenwx/scene/Scene.hpp"
+#include "compositor/server/Presentation.hpp"
 #include "krakenwx/wayland/output/SceneOutput.hpp"
 #include "krakenwx/wayland/platform/NestedInput.hpp"
 #include "krakenwx/wayland/platform/Platform.hpp"
@@ -58,6 +59,7 @@ public:
 
     kwx::wayland::Output &output() const { return shown_.output(); }
     kwx::wayland::SceneOutput &shown() { return shown_; }
+    const kwx::wayland::SceneOutput &shown() const { return shown_; }
     // What clients see of it; null while it is off.
     kwx::wayland::OutputGlobal *global() const { return global_.get(); }
     const kwx::wayland::SceneOutput::Config &config() const {
@@ -139,6 +141,15 @@ public:
   // out of that range.
   bool setNightTemperature(int kelvin);
   int nightTemperature() const { return nightTemperature_; }
+  // How outputs present frames. Outputs whose HDR or direct scanout changes
+  // are reconfigured; one that refuses HDR stays SDR.
+  void setPresentationPreferences(const PresentationPreferences &preferences);
+  const PresentationPreferences &presentationPreferences() const {
+    return presentation_;
+  }
+  // Presents `output`'s next frames for `fullscreen`, the surface of the
+  // window filling it, or null (see choosePresentation).
+  void present(Output &output, const kwx::wayland::SurfaceState *fullscreen);
 
   // Opens the client sockets and starts announcing outputs. Clients connect
   // to `socket`; a session on real hardware also offers wayland-0.
@@ -164,6 +175,10 @@ private:
   void arrange();
   void updateBackground();
   void applyNightLight(Output &output) const;
+  // `config` with HDR and direct scanout as the preferences have them.
+  kwx::wayland::SceneOutput::Config
+  withPresentation(const Output &output,
+                   kwx::wayland::SceneOutput::Config config) const;
 
   Options options_;
   MainLoop &loop_;
@@ -200,6 +215,7 @@ private:
   kwx::wayland::NestedInput *nestedInput_ = nullptr;
   bool nested_ = false;
   int nightTemperature_ = kNeutralTemperature;
+  PresentationPreferences presentation_;
   kwx::Signal<kwx::wayland::Output &>::Connection newOutput_;
 };
 

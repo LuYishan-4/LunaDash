@@ -259,6 +259,14 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
     return isString(value, 4096) &&
            fs::path(value.get<std::string>()).is_absolute() &&
            value.get_ref<const std::string &>().find('\n') == std::string::npos;
+  if (key == Preference::allowTearing.name ||
+      key == Preference::directScanout.name || key == Preference::hdr.name)
+    return value.is_boolean();
+  if (key == Preference::adaptiveSync.name)
+    return value.is_string() &&
+           (value == "off" || value == "fullscreen" || value == "always");
+  if (key == Preference::hdrSdrBrightness.name)
+    return integerWithin(value, 80, 500);
   if (key == "wallpaperColors" || key == "eyeCare" ||
       key == "syncApplicationThemes" || key == "dockEnabled" ||
       key == "dockAutoHide" || key == Preference::mouseMotion.acceleration ||
@@ -458,6 +466,11 @@ Json defaultDesktopPreferenceValues() {
       {Preference::windowStyle.name, std::string(Preference::windowStyle.fallback)},
       {Preference::mouseScrollSpeed.name, Preference::mouseScrollSpeed.fallback},
       {Preference::touchpadScrollSpeed.name, Preference::touchpadScrollSpeed.fallback},
+      {Preference::allowTearing.name, Preference::allowTearing.fallback},
+      {Preference::adaptiveSync.name, std::string(Preference::adaptiveSync.fallback)},
+      {Preference::directScanout.name, Preference::directScanout.fallback},
+      {Preference::hdr.name, Preference::hdr.fallback},
+      {Preference::hdrSdrBrightness.name, Preference::hdrSdrBrightness.fallback},
       {"fontFamily", "sans-serif"},
       {"clock24Hour", true},
       {"proxyEnabled", false},

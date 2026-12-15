@@ -27,6 +27,27 @@ std::string modeLabel(const Mode &mode) {
          " · " + refresh + " Hz";
 }
 
+// How the output shows frames now: what games get (see Presentation.hpp).
+Json presentationSnapshot(const DisplayServer::Output &output) {
+  using kwx::wayland::ContentType;
+  using kwx::wayland::PresentMode;
+  const auto &config = output.config();
+  const char *mode = config.presentMode == PresentMode::Tearing    ? "tearing"
+                     : config.presentMode == PresentMode::Adaptive ? "adaptive"
+                                                                   : "vsync";
+  static constexpr const char *kContentTypes[] = {"none", "graphics", "photo",
+                                                  "video", "game"};
+  const auto &capabilities = output.output().capabilities();
+  return {{"presentMode", mode},
+          {"contentType", kContentTypes[static_cast<int>(config.contentType)]},
+          {"directScanout", output.shown().scanningOut()},
+          {"hdr", config.hdr.has_value()},
+          {"supports",
+           {{"tearing", capabilities.tearing},
+            {"adaptiveSync", capabilities.adaptiveSync},
+            {"hdr", capabilities.hdr && output.output().maxLuminance() > 0}}}};
+}
+
 } // namespace
 
 DisplaySettings::DisplaySettings(DisplayServer &server) : server_(server) {
@@ -205,7 +226,8 @@ Json DisplaySettings::snapshot() const {
           {"refreshRate", mode.refresh / 1000.0},
           {"output", primary ? primary->output().name() : std::string()},
           {"nested", server_.nested()},
-          {"fullscreen", server_.fullscreen()}};
+          {"fullscreen", server_.fullscreen()},
+          {"presentation", primary ? presentationSnapshot(*primary) : Json::object()}};
 }
 
 } // namespace LunaDash

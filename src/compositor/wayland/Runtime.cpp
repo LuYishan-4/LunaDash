@@ -12,6 +12,8 @@
 #include <krakenwx/wayland/server/protocols/ForeignToplevel.hpp>
 #include <krakenwx/wayland/server/protocols/XdgActivation.hpp>
 #include <krakenwx/wayland/server/protocols/XdgDecoration.hpp>
+#include <krakenwx/wayland/server/XdgShell.hpp>
+#include <krakenwx/wayland/xwayland/XWayland.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -73,7 +75,8 @@ bool WaylandCompositor::Impl::initialize() {
         addXdgToplevel(toplevel);
       }));
   connections.add(server->beforePaint.connect(
-      [this](DisplayServer::Output &, kwx::anim::Time time) {
+      [this](DisplayServer::Output &output, kwx::anim::Time time) {
+        presentOutput(output);
         beforePaint(time);
       }));
   connections.add(server->layoutChanged.connect([this] { relayoutOutputs(); }));
@@ -122,6 +125,8 @@ void WaylandCompositor::Impl::releaseRuntime() {
   workspaceProtocol.reset();
   backgroundEffects.reset();
   foreignToplevels.reset();
+  // Its globals belong to the display the server destroys.
+  foreign.reset();
   activation.reset();
   decorations.reset();
   outputCapture.reset();
@@ -210,6 +215,24 @@ void WaylandCompositor::Impl::updateNightLight() {
   if (server && !server->setNightTemperature(std::clamp(
                     temperature, kNightLightMinimum, kNeutralTemperature)))
     logWarning("LunaDash cannot warm the outputs to %d K.", temperature);
+}
+
+void WaylandCompositor::Impl::presentOutput(DisplayServer::Output &output) {
+  // A fullscreen window fills the primary output while nothing covers it:
+  // not the lock screen, the overview, or a window it stepped aside for.
+  const kwx::wayland::SurfaceState *fullscreen = nullptr;
+  if (&output == server->primaryOutput() && !sessionLocked() &&
+      !q->overviewShown())
+    if (const ClientWindow *client = q->workspaceFullscreen();
+        client && !q->steppedAsideFor(*client)) {
+      const kwx::wayland::Surface *surface =
+          client->toplevel ? &client->toplevel->xdgSurface().surface()
+          : client->x11    ? client->x11->surface()
+                           : nullptr;
+      if (surface)
+        fullscreen = &surface->current();
+    }
+  server->present(output, fullscreen);
 }
 
 void WaylandCompositor::Impl::beforePaint(kwx::anim::Time time) {

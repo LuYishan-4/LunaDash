@@ -29,6 +29,18 @@ inline constexpr PreferenceKey<std::string_view> windowStyle{"windowStyle", "til
 inline constexpr PreferenceKey<int> mouseScrollSpeed{"mouseScrollSpeed", 100};
 inline constexpr PreferenceKey<int> touchpadScrollSpeed{"touchpadScrollSpeed", 100};
 
+// Games and other fullscreen windows (compositor/server/Presentation.hpp).
+// Tear when a fullscreen window asks to (tearing-control), for lower latency.
+inline constexpr PreferenceKey<bool> allowTearing{"allowTearing", true};
+// Variable refresh rate: off, fullscreen (while a window fills the display) or always.
+inline constexpr PreferenceKey<std::string_view> adaptiveSync{"adaptiveSync", "fullscreen"};
+// Shows a fullscreen window's frames without compositing them when the display takes them.
+inline constexpr PreferenceKey<bool> directScanout{"directScanout", true};
+// HDR10 output on displays that support it.
+inline constexpr PreferenceKey<bool> hdr{"hdr", false};
+// With HDR: how bright SDR white is, in nits.
+inline constexpr PreferenceKey<int> hdrSdrBrightness{"hdrSdrBrightness", 203};
+
 // Unset until changed: each device has defaults of its own.
 struct PointerMotionKeys {
   const char *speed;

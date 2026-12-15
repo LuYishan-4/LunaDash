@@ -83,6 +83,9 @@ public:
 
   // Every frame: animations, the overview, the splash, window effects.
   void beforePaint(kwx::anim::Time time);
+  // Before each frame of `output`: tearing, variable refresh and the content
+  // type follow the window filling it (compositor/wayland/Runtime.cpp).
+  void presentOutput(DisplayServer::Output &output);
   // The compositor's own work before each frame is painted.
   struct FrameWork {
     std::uint64_t frames = 0;

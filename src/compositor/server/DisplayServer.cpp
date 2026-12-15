@@ -143,7 +143,7 @@ SceneOutput::Config DisplayServer::Output::initialConfig() const {
   }
   config.scale =
       std::clamp(static_cast<float>(settings.value("scale", 1.0)), 1.0f, 3.0f);
-  return config;
+  return server_.withPresentation(*this, config);
 }
 
 std::unique_ptr<DisplayServer> DisplayServer::create(MainLoop &loop,
@@ -158,7 +158,9 @@ std::unique_ptr<DisplayServer> DisplayServer::create(MainLoop &loop,
 DisplayServer::DisplayServer(const Options &options, MainLoop &loop)
     : options_(options), loop_(loop), layers_(scene_.root()),
       background_(layers_.background, 1, 1, kDesktopBackground),
-      fullscreenBackdrop_(layers_.fullscreen, 1, 1, {0, 0, 0, 1}) {
+      fullscreenBackdrop_(layers_.fullscreen, 1, 1, {0, 0, 0, 1}),
+      // Outputs start as the preferences say, before the compositor applies them.
+      presentation_(LunaDash::presentationPreferences(desktopPreferences())) {
   fullscreenBackdrop_.setEnabled(false);
 }
 
@@ -311,6 +313,7 @@ void DisplayServer::addOutput(kwx::wayland::Output &output) {
     // The saved mode or scale may no longer fit: try the plain preferred one.
     auto fallback = shown.initialConfig();
     fallback.scale = 1;
+    fallback.hdr.reset();
     const auto &modes = output.modes();
     const auto preferred = std::ranges::find_if(
         modes, [](const kwx::wayland::Mode &mode) { return mode.preferred; });
@@ -394,8 +397,53 @@ bool DisplayServer::setNightTemperature(int kelvin) {
 }
 
 void DisplayServer::applyNightLight(Output &output) const {
-  output.shown().sceneOutput().setEncoding(
-      nightLightEncoding(nightTemperature_));
+  const auto encoding = nightLightEncoding(nightTemperature_);
+  output.shown().setColorTransform(
+      encoding ? std::optional(encoding->matrix) : std::nullopt);
+}
+
+SceneOutput::Config DisplayServer::withPresentation(const Output &output,
+                                                    SceneOutput::Config config) const {
+  const kwx::wayland::Output &device = output.output();
+  config.directScanout = presentation_.directScanout;
+  config.sdrWhite = static_cast<float>(presentation_.sdrWhite);
+  // HDR on displays that report an HDR10 peak and take the metadata.
+  if (presentation_.hdr && device.capabilities().hdr && device.maxLuminance() > 0)
+    config.hdr = hdrMetadata(device.maxLuminance());
+  else
+    config.hdr.reset();
+  return config;
+}
+
+void DisplayServer::setPresentationPreferences(
+    const PresentationPreferences &preferences) {
+  if (preferences == presentation_)
+    return;
+  presentation_ = preferences;
+  for (const auto &output : outputs_) {
+    if (!output->config().enabled)
+      continue;
+    auto next = withPresentation(*output, output->config());
+    if (next == output->config())
+      continue;
+    if (output->configure(next))
+      continue;
+    if (next.hdr) {
+      logWarning("%s could not switch to HDR; it stays SDR.",
+                 output->output().name().c_str());
+      next.hdr.reset();
+      if (next == output->config() || output->configure(next))
+        continue;
+    }
+    logWarning("%s refused the new presentation settings.",
+               output->output().name().c_str());
+  }
+}
+
+void DisplayServer::present(Output &output,
+                            const kwx::wayland::SurfaceState *fullscreen) {
+  const PresentationChoice choice = choosePresentation(presentation_, fullscreen);
+  output.shown().setPresentation(choice.mode, choice.type);
 }
 
 void DisplayServer::scheduleFrames() {

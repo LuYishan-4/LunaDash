@@ -224,6 +224,8 @@ void WaylandCompositor::arrange() {
       slide * (std::max(1, d->outputSize().height()) + WindowTuning::workspaceSlideGap);
   const auto preferences = desktopPreferences();
   applyVisualPreferences(preferences);
+  if (d->server)
+    d->server->setPresentationPreferences(presentationPreferences(preferences));
   const bool templateChanged = selectWindowTemplate();
   d->styleSwitch = templateChanged;
 

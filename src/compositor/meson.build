@@ -181,6 +181,7 @@ if session == 'wayland'
         'server/LayerSurfaces.cpp',
         'server/LockScreen.cpp',
         'server/OutputCapture.cpp',
+        'server/Presentation.cpp',
         'server/X11Display.cpp',
         include_directories: src_include,
         dependencies: [
