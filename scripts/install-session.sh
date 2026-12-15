@@ -38,13 +38,13 @@ Usage: ./scripts/install-session.sh [--guided|--skip-guide] [--apps GROUPS]
 
 Supported installation paths:
   Arch Linux / derivatives      makepkg + pacman package installation
-  Debian / Ubuntu derivatives   standard CMake system installation
-  Fedora derivatives            standard CMake system installation
-  openSUSE family               standard CMake system installation
-  Alpine Linux                  apk dependencies + standard CMake install
-  Void Linux                    xbps dependencies + standard CMake install
-  Gentoo Linux                  emerge dependencies + standard CMake install
-  Other Linux distributions     existing toolchain + standard CMake install
+  Debian / Ubuntu derivatives   standard Meson system installation
+  Fedora derivatives            standard Meson system installation
+  openSUSE family               standard Meson system installation
+  Alpine Linux                  apk dependencies + standard Meson install
+  Void Linux                    xbps dependencies + standard Meson install
+  Gentoo Linux                  emerge dependencies + standard Meson install
+  Other Linux distributions     existing toolchain + standard Meson install
 
 Options:
   --guided       Show the first-install guide again (requires a terminal).
@@ -59,7 +59,7 @@ Options:
                   lunadash (the LunaDash shell, default), custom (your own bar or
                   shell, see --shell-command) or none. Written to
                   ~/.config/LunaDash/config.toml; other keys there are kept.
-                  With custom or none the CMake path skips the LunaDash shell and
+                  With custom or none the Meson path skips the LunaDash shell and
                   SlintLu; the Arch package always contains them.
   --shell-command CMD
                   The custom shell's command line, for example 'waybar'.
@@ -290,51 +290,31 @@ if [[ $package_manager == pacman ]]; then
         fi
     )
 else
-    for tool in cmake ninja; do
+    for tool in meson ninja; do
         command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required. Run bash scripts/install-dependencies.sh first." >&2; exit 1; }
     done
-    command -v cargo >/dev/null 2>&1 || { echo 'cargo is required to build Slint and SlintLu. Run bash scripts/install-dependencies.sh first.' >&2; exit 1; }
-    shell_override=${LUDASH_SHELL_SOURCE_DIR:-}
-    install_shell=ON
-    [[ ${shell_choice:-lunadash} == lunadash ]] || install_shell=OFF
-    if [[ $install_shell == OFF ]]; then
-        # A custom shell or none: neither the LunaDash shell nor SlintLu is built.
-        shell_source_dir=''
-    elif [[ -n $shell_override ]]; then
-        shell_source_dir=$(cd -- "$shell_override" && pwd)
-        [[ -f $shell_source_dir/shell.slint ]] || {
-            printf 'LUDASH_SHELL_SOURCE_DIR does not contain shell.slint: %s\n' "$shell_source_dir" >&2
-            exit 1
-        }
-    elif $dry_run; then
-        shell_source_dir="${TMPDIR:-/tmp}/lunadash-shell-pinned"
-        printf '+ Fetch the pinned LunaDash-Shell revision into %s\n' "$shell_source_dir"
-    else
-        shell_work=$(mktemp -d "${TMPDIR:-/tmp}/lunadash-shell-install.XXXXXXXX")
-        shell_source_dir="$shell_work/source"
-        run bash "$project_dir/scripts/fetch-shell.sh" "$shell_source_dir"
-    fi
-    if [[ $install_shell == OFF ]]; then
-        slintlu_source_dir=''
-    elif [[ -n ${LUDASH_SLINTLU_SOURCE_DIR:-} ]]; then
-        slintlu_source_dir=$(cd -- "$LUDASH_SLINTLU_SOURCE_DIR" && pwd)
-    elif $dry_run; then
-        slintlu_source_dir="${TMPDIR:-/tmp}/lunadash-slintlu-pinned"
-        printf '+ Fetch the pinned SlintLu revision into %s\n' "$slintlu_source_dir"
-    else
-        slintlu_work=$(mktemp -d "${TMPDIR:-/tmp}/lunadash-slintlu-install.XXXXXXXX")
-        slintlu_source_dir="$slintlu_work/source"
-        run bash "$project_dir/scripts/fetch-slintlu.sh" "$slintlu_source_dir"
+    # The LunaDash shell comes with SlintLu, built from the pinned source; a custom shell or
+    # none needs neither.
+    shell_mode=bundled slintlu=true
+    [[ ${shell_choice:-lunadash} == lunadash ]] || { shell_mode=none; slintlu=false; }
+    if $slintlu; then
+        command -v cargo >/dev/null 2>&1 || { echo 'cargo is required to build SlintLu. Run bash scripts/install-dependencies.sh first.' >&2; exit 1; }
     fi
     report_progress 44 configure "Configuring the LunaDash release build."
-    run cmake -S "$project_dir" -B "$build_dir" -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-        -DLUDASH_INSTALL_SHELL="$install_shell" \
-        -DLUDASH_SHELL_SOURCE_DIR="$shell_source_dir" \
-        -DLUDASH_SLINTLU_SOURCE_DIR="$slintlu_source_dir"
+    # Meson downloads the pinned subprojects itself; fetch them first through the mirrors.
+    run bash "$project_dir/scripts/fetch-subprojects.sh"
+    setup=(meson setup "$build_dir" "$project_dir")
+    if [[ -d $build_dir/meson-private ]]; then
+        setup+=(--reconfigure)
+    elif [[ -f $build_dir/CMakeCache.txt ]]; then
+        # This installer's build tree from before LunaDash built with Meson.
+        run rm -rf -- "$build_dir"
+    fi
+    run "${setup[@]}" --buildtype=release --prefix=/usr \
+        -Dshell="$shell_mode" -Dslintlu="$slintlu"
     report_progress 58 build "Building LunaDash."
-    run cmake --build "$build_dir" --parallel
-    install_system "Installing LunaDash system files." cmake --install "$build_dir"
+    run meson compile -C "$build_dir"
+    install_system "Installing LunaDash system files." meson install -C "$build_dir" --no-rebuild
     install_system "Removing the obsolete compatibility session entry." \
         rm -f /usr/share/wayland-sessions/ludash.desktop
 fi
@@ -345,9 +325,9 @@ report_progress 96 finalize "Finalizing the LunaDash installation."
 # its session entry, and D-Bus and systemd prefer its portal backend.
 if [[ $package_manager == pacman && -e /usr/local/bin/lunadash-compositor ]]; then
     cat >&2 <<'EOF'
-Warning: an older LunaDash is installed under /usr/local (a manual CMake install). Its login
+Warning: an older LunaDash is installed under /usr/local (a manual install). Its login
 entry and portal backend take precedence over the package just installed. Remove it, for
-example with `sudo xargs rm -rf < build/install_manifest.txt` from that build, or delete the
+example with `sudo ninja -C build uninstall` from that Meson build, or delete the
 LunaDash files under /usr/local (bin, lib/libludash-*, libexec, share/lunadash, share/ludash,
 share/wayland-sessions, share/dbus-1/services, share/xdg-desktop-portal, lib/systemd/user).
 EOF

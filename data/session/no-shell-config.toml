@@ -1,0 +1,4 @@
+# Installed when LunaDash is built without a shell (-Dshell=none). A user's
+# ~/.config/LunaDash/config.toml can name a custom one.
+[session]
+shell = "none"

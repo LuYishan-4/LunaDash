@@ -67,7 +67,7 @@ cd LunaDash
 
 インストーラーはディストリビューションの依存関係を処理し、LunaDash をビルドしてログインセッションをインストールします。完了したらログアウトし、ディスプレイマネージャーで **LunaDash** を選択してください。初回起動時には 1.0.1a Welcome カード、システム情報、クイックアクションが表示されます。言語とデスクトップの外観は設定画面で変更できます。
 
-`./scripts/install-session.sh --dry-run` で実行内容を事前に確認できます。デスクトップシェルは SlintLu 上で動作し、インストーラーが `packaging/slintlu-revision` のリビジョンをソースからビルドします（Slint と同じく Rust 1.92+ が必要です）。オプションと復旧方法は[インストールガイド](../LOGIN_SESSION.md)、手動ビルドは[ビルドとソースマップ](../TESTING_AND_FILES.md)を参照してください。
+`./scripts/install-session.sh --dry-run` で実行内容を事前に確認できます。デスクトップシェルは SlintLu 上で動作し、インストーラーが `subprojects/slintlu.wrap` で固定したリビジョンをソースからビルドします（Slint と同じく Rust 1.92+ が必要です）。オプションと復旧方法は[インストールガイド](../LOGIN_SESSION.md)、手動ビルドは[ビルドとソースマップ](../TESTING_AND_FILES.md)を参照してください。
 
 ## 主なショートカット
 

@@ -6,4 +6,4 @@ After=graphical-session.target
 [Service]
 Type=dbus
 BusName=org.freedesktop.impl.portal.desktop.lunadash
-ExecStart=@CMAKE_INSTALL_FULL_LIBEXECDIR@/xdg-desktop-portal-lunadash
+ExecStart=@LIBEXECDIR@/xdg-desktop-portal-lunadash

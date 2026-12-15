@@ -7,7 +7,28 @@ Technical documentation is organized by language.
 
 Shared screenshots and branding remain in `docs/image/` and `docs/brand/`. README translations remain in `docs/readme/`.
 
-The language directories are the canonical locations for new documentation links. The website source lives only in LunaDash-docs; the Slint shell source lives only in LunaDash-Shell and its runtime in SlintLu. LunaDash records the selected commits in `packaging/shell-revision` and `packaging/slintlu-revision` and does not contain their source. KrakenWX, the display-server library replacing wlroots, is pinned the same way in `packaging/krakenwx-revision`; CMake fetches it, or takes a checkout from `scripts/fetch-krakenwx.sh` through `-DFETCHCONTENT_SOURCE_DIR_KRAKENWX`. `-DLUDASH_SESSION=wayland` (the default) or `-DLUDASH_SESSION=x11` chooses the session to build, like KDE's Wayland and X11 sessions: a Wayland compositor, or the compositing window manager of an X11 session. `-DLUDASH_BUILD_TESTS=ON` builds the tests; `ctest` runs them headless in a private `XDG_RUNTIME_DIR` under the build tree, the X11 session's on a private rootful Xwayland. The older Markdown paths directly under `docs/` remain small compatibility forwarding pages so existing external links continue to work. The canonical document text lives only in the language directories.
+The language directories are the canonical locations for new documentation links. The website source lives only in LunaDash-docs; the Slint shell source lives only in LunaDash-Shell and its runtime in SlintLu. The older Markdown paths directly under `docs/` remain small compatibility forwarding pages so existing external links continue to work. The canonical document text lives only in the language directories.
+
+## Build system
+
+LunaDash builds with Meson, laid out like gamescope's:
+
+```sh
+meson setup build                 # downloads the pinned subprojects on first use
+meson compile -C build
+meson install -C build            # DESTDIR=... or --destdir for a staged install
+```
+
+| Path | What it holds |
+| --- | --- |
+| `meson.build` | project settings, dependencies, the shell choice, and the programs (`lunadash-compositor`, `lunadashctl`, `xdg-desktop-portal-lunadash`), which the build tree keeps side by side like the install's `bin` |
+| `meson.options` | `session` (`wayland` or `x11`), `shell` (`bundled`, `system`, `none`) and `slintlu` (build SlintLu with cargo; off by default, so no Rust is compiled) |
+| `src/meson.build` and `src/<domain>/meson.build` | one static library per module with a `ludash_<module>_dep`; domains build in dependency order: core, config, compositor |
+| `data/meson.build`, `scripts/meson.build` | installed data, session files and helper scripts |
+| `subprojects/*.wrap` | pinned dependencies: KrakenWX, LunaDash-Shell and SlintLu (Git revisions) and nlohmann_json and toml++ (fallbacks when the system has none) |
+| `subprojects/packagefiles/` | Meson builds overlaid on LunaDash-Shell (install rules) and SlintLu (cargo) |
+
+A new source file is listed in its module's `meson.build`; `scripts/check-source-layout.py` fails when one is missing. To move a pin, change `revision` in its wrap and run `meson subprojects update --reset`. To work on KrakenWX alongside LunaDash, replace `subprojects/krakenwx` with a checkout of your own (a symlink works); Meson uses whatever is there. Without access to GitHub, `scripts/fetch-subprojects.sh` fetches the Git subprojects through the mirrors in `LUNADASH_GIT_MIRRORS` before `meson setup`. `-Dsession=x11` builds the X11 session (the compositing window manager of an X display) instead of the Wayland compositor.
 
 ## Current development documentation
 

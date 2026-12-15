@@ -17,7 +17,7 @@ Supported package managers:
   emerge        Gentoo Linux
 
 If none of these package managers exists, the script enters generic validation
-mode and accepts an already-provisioned CMake/Ninja/Rust/Wayland toolchain.
+mode and accepts an already-provisioned Meson/Ninja/Rust/Wayland toolchain.
 
 The script installs only packages from enabled distribution repositories. It does
 not add third-party repositories. On Arch it also upgrades the whole system, because
@@ -87,7 +87,7 @@ case "$manager" in
         fi
         # Partial upgrades break packages tied to one version, such as PipeWire's.
         run "${elevate[@]}" pacman -Syu "${pacman_options[@]}" \
-            base-devel cmake ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
+            base-devel meson ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
             systemd glib2 ffmpeg \
             shaderc libdisplay-info libxcvt seatd libdrm pixman libxcb xorg-xwayland \
@@ -100,7 +100,7 @@ case "$manager" in
     apt)
         run "${elevate[@]}" apt-get update
         run "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            build-essential cmake ninja-build git python3 pkg-config rustc cargo \
+            build-essential meson ninja-build git python3 pkg-config rustc cargo \
             libgl-dev libegl-dev libvulkan-dev libwayland-dev wayland-protocols libinput-dev libgdk-pixbuf-2.0-dev \
             libxkbcommon-dev libudev-dev libglib2.0-dev curl libfontconfig1-dev libpam0g-dev \
             glslc libshaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libgbm-dev libdrm-dev \
@@ -114,7 +114,7 @@ case "$manager" in
         ;;
     dnf)
         run "${elevate[@]}" dnf install -y \
-            gcc gcc-c++ cmake ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
+            gcc gcc-c++ meson ninja-build git python3 pkgconf-pkg-config rust cargo gdk-pixbuf2-devel \
             mesa-libGL-devel mesa-libEGL-devel vulkan-headers vulkan-loader-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             glslc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel mesa-libgbm-devel \
@@ -135,7 +135,7 @@ case "$manager" in
         done
         run "${elevate[@]}" zypper --non-interactive refresh
         run "${elevate[@]}" zypper --non-interactive install \
-            gcc gcc-c++ cmake ninja git python3 pkg-config rust cargo \
+            gcc gcc-c++ meson ninja git python3 pkg-config rust cargo \
             Mesa-libGL-devel Mesa-libEGL-devel vulkan-devel wayland-devel wayland-protocols-devel libinput-devel \
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             gdk-pixbuf-devel \
@@ -147,7 +147,7 @@ case "$manager" in
         ;;
     apk)
         run "${elevate[@]}" apk add \
-            build-base cmake ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
+            build-base meson ninja git python3 pkgconf rust cargo mesa-dev vulkan-headers vulkan-loader-dev \
             wayland-dev wayland-protocols libinput-dev libxkbcommon-dev eudev-dev curl fontconfig-dev \
             glib-dev linux-pam-dev gdk-pixbuf-dev \
             shaderc shaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libdrm-dev pixman-dev \
@@ -158,7 +158,7 @@ case "$manager" in
         ;;
     xbps)
         run "${elevate[@]}" xbps-install -Sy \
-            base-devel cmake ninja git python3 pkg-config rust cargo MesaLib-devel \
+            base-devel meson ninja git python3 pkg-config rust cargo MesaLib-devel \
             wayland-devel wayland-protocols libinput-devel libxkbcommon-devel \
             eudev-libudev-devel glib-devel curl fontconfig-devel \
             shaderc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel libdrm-devel \
@@ -169,7 +169,7 @@ case "$manager" in
         ;;
     emerge)
         run "${elevate[@]}" emerge --noreplace \
-            dev-build/cmake app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python dev-lang/rust dev-lang/cargo \
+            dev-build/meson app-alternatives/ninja virtual/pkgconfig dev-vcs/git dev-lang/python dev-lang/rust dev-lang/cargo \
             media-libs/mesa dev-libs/wayland dev-libs/wayland-protocols \
             dev-libs/libinput x11-libs/libxkbcommon virtual/udev dev-libs/glib net-misc/curl media-libs/fontconfig \
             x11-libs/gdk-pixbuf \
@@ -179,7 +179,7 @@ case "$manager" in
         ;;
     generic)
         missing=()
-        for tool in cmake ninja pkg-config git python3 c++; do
+        for tool in meson ninja pkg-config git python3 c++; do
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
         done
         pkg-config --exists egl || missing+=("EGL development files (egl.pc)")
@@ -188,7 +188,7 @@ case "$manager" in
         if ((${#missing[@]})); then
             printf 'Generic Linux mode: missing required build dependencies: %s\n' "${missing[*]}" >&2
             cat >&2 <<'EOF'
-Install a C++20 compiler, CMake >= 3.21, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92,
+Install a C++20 compiler, Meson >= 1.1, Ninja, Python 3, pkg-config, Rust/Cargo >= 1.92,
 GdkPixbuf, Fontconfig, EGL and GL
 development headers, Wayland development headers, libinput, libxkbcommon, udev
 development headers, GLib, curl, KrakenWX's dependencies (shaderc with glslc,
@@ -199,7 +199,7 @@ shared-mime-info, Nautilus, Kitty and Fish; then rerun the installer.
 EOF
             exit 1
         fi
-        echo 'Generic Linux mode: package installation skipped; existing toolchain will be validated by CMake.'
+        echo 'Generic Linux mode: package installation skipped; existing toolchain will be validated by Meson.'
         ;;
 esac
 

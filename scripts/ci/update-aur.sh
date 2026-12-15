@@ -4,7 +4,7 @@
 # Usage: scripts/ci/update-aur.sh <tag> [--push]
 #
 # The PKGBUILD templates come from packaging/aur/ at the tag. ludash is pinned to the tag,
-# lunadash-shell and slintlu to packaging/shell-revision and packaging/slintlu-revision. Without
+# lunadash-shell, slintlu and KrakenWX to the revisions in subprojects/*.wrap. Without
 # --push the resulting AUR commits are only shown. Needs git, makepkg and updpkgsums
 # (pacman-contrib); makepkg does not run as root. Nothing is compiled.
 set -euo pipefail
@@ -85,15 +85,18 @@ update_package() {
     fi
 }
 
-krakenwx_revision=$(show packaging/krakenwx-revision)
-slintlu_revision=$(show packaging/slintlu-revision)
+# wrap_revision <name>: the pinned revision in subprojects/<name>.wrap at the tag.
+wrap_revision() { show "subprojects/$1.wrap" | sed -n 's/^revision *= *//p' | head -n 1; }
+
+krakenwx_revision=$(wrap_revision krakenwx)
+slintlu_revision=$(wrap_revision slintlu)
 revision_info=$(component_revision https://github.com/LunaDashWM/SlintLu.git "$slintlu_revision")
 read -r count short <<< "$revision_info"
 slintlu_version=$(git -C "$work/SlintLu" show "$slintlu_revision:Cargo.toml" |
     sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
 update_package slintlu "$slintlu_revision" "${slintlu_version:-0}.r$count.g$short"
 
-shell_revision=$(show packaging/shell-revision)
+shell_revision=$(wrap_revision lunadash-shell)
 revision_info=$(component_revision https://github.com/LunaDashWM/LunaDash-Shell.git "$shell_revision")
 read -r count short <<< "$revision_info"
 update_package lunadash-shell "$shell_revision" "0.r$count.g$short"

@@ -23,7 +23,7 @@ readonly -a base_packages=(base base-devel glibc git curl wget ca-certificates
     openssh unzip zip tar xz gzip bzip2 zstd rsync nano less man-db man-pages
     which file findutils grep sed gawk diffutils util-linux procps-ng iproute2
     iputils networkmanager wireless-regdb linux-firmware pciutils usbutils
-    xdg-user-dirs xdg-utils dbus sudo polkit jq python cmake ninja pkgconf
+    xdg-user-dirs xdg-utils dbus sudo polkit jq python meson ninja pkgconf
     fontconfig noto-fonts noto-fonts-emoji)
 readonly -a app_packages=(google-chrome discord zed visual-studio-code-bin
     obs-studio spotify protonplus kitty fish filezilla htop nmap tor)
@@ -147,7 +147,7 @@ cache_dir() {
     printf '%s/lunadash/source\n' "$base"
 }
 is_checkout() {
-    [[ -n $1 && -f $1/CMakeLists.txt && -f $1/packaging/arch/PKGBUILD &&
+    [[ -n $1 && -f $1/meson.build && -f $1/packaging/arch/PKGBUILD &&
         -f $1/scripts/make-source.sh && -f $1/install.sh ]]
 }
 # Git sources in order of preference. A mirror only carries bytes: every fetch is
@@ -387,7 +387,7 @@ build_desktop() {
     say 'Step 3/5 · LunaDash desktop (compositor, LunaDash shell and SlintLu)' \
         '步驟 3/5 · LunaDash 桌面（合成器、LunaDash 殼層與 SlintLu）'
     if $dry_run; then
-        printf '+ make-source.sh: fetch LunaDash-Shell and SlintLu at packaging/*-revision\n'
+        printf '+ make-source.sh: fetch KrakenWX, LunaDash-Shell and SlintLu at subprojects/*.wrap\n'
         printf '+ makepkg --syncdeps --force; sudo pacman -U (built package)\n'
         return
     fi
@@ -405,8 +405,8 @@ build_desktop() {
         as_root pacman -U --noconfirm "${packages[@]}"
     )
     if [[ -e /usr/local/bin/lunadash-compositor ]]; then
-        say 'Warning: an older LunaDash under /usr/local (manual CMake install) takes precedence over this package at login. Remove its files from /usr/local.' \
-            '警告：/usr/local 底下有舊版 LunaDash（手動 CMake 安裝），登入時會蓋過這個套件。請移除 /usr/local 底下的 LunaDash 檔案。' >&2
+        say 'Warning: an older LunaDash under /usr/local (manual install) takes precedence over this package at login. Remove its files from /usr/local.' \
+            '警告：/usr/local 底下有舊版 LunaDash（手動安裝），登入時會蓋過這個套件。請移除 /usr/local 底下的 LunaDash 檔案。' >&2
     fi
     if systemctl --user show-environment >/dev/null 2>&1; then
         run systemctl --user daemon-reload

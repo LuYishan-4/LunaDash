@@ -7,20 +7,19 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
-      shellSource = builtins.fetchGit {
-        url = "https://github.com/LunaDashWM/LunaDash-Shell.git";
-        rev = builtins.substring 0 40 (builtins.readFile ./packaging/shell-revision);
-      };
+      # A Git subproject at the url and revision pinned in subprojects/<name>.wrap.
+      fetchWrap = name:
+        let
+          lines = nixpkgs.lib.splitString "\n" (builtins.readFile (./subprojects + "/${name}.wrap"));
+          value = key: nixpkgs.lib.removePrefix "${key} = "
+            (nixpkgs.lib.findFirst (nixpkgs.lib.hasPrefix "${key} = ")
+              (throw "subprojects/${name}.wrap has no ${key}") lines);
+        in builtins.fetchGit { url = value "url"; rev = value "revision"; };
+      shellSource = fetchWrap "lunadash-shell";
       # SlintLu runs the shell; the package installs this revision as libexec/lunadash/slintlu.
-      slintluSource = builtins.fetchGit {
-        url = "https://github.com/LunaDashWM/SlintLu.git";
-        rev = builtins.substring 0 40 (builtins.readFile ./packaging/slintlu-revision);
-      };
+      slintluSource = fetchWrap "slintlu";
       # KrakenWX, the display-server library, built into the compositor.
-      krakenwxSource = builtins.fetchGit {
-        url = "https://github.com/LunaDashWM/KrakenWX.git";
-        rev = builtins.substring 0 40 (builtins.readFile ./packaging/krakenwx-revision);
-      };
+      krakenwxSource = fetchWrap "krakenwx";
       packageFor = pkgs: pkgs.callPackage ./nix/package.nix {
         revision = self.rev or self.dirtyRev or "unknown";
         inherit shellSource slintluSource krakenwxSource;

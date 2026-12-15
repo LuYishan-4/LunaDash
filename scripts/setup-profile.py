@@ -15,11 +15,11 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parents[1] / "data/setup"
 
 def get_ludash_version():
-    """Read LUDASH_RELEASE_VERSION from cmake/LunaDashMain.cmake."""
-    cmake_file = Path(__file__).resolve().parents[1] / "cmake" / "LunaDashMain.cmake"
+    """Read the project version from meson.build."""
+    meson_file = Path(__file__).resolve().parents[1] / "meson.build"
     try:
-        content = cmake_file.read_text()
-        match = re.search(r'set\(LUDASH_RELEASE_VERSION\s+"([^"]+)"\)', content)
+        content = meson_file.read_text()
+        match = re.search(r"^\s*version:\s*'([^']+)'", content, re.M)
         if match:
             return match.group(1)
     except Exception:

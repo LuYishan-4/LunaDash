@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish compiler, linker and CMake failures from a build log as annotations.
+"""Publish compiler, linker and Meson failures from a build log as annotations.
 
 GitHub keeps annotation text available through the checks API even when raw
 job logs are not reachable, so every distinct failure is reported in a few
@@ -11,7 +11,7 @@ import sys
 
 ERROR = re.compile(
     r"(?:\berror\b|undefined reference|multiple definition|cannot find -l|"
-    r"^CMake Error|^FAILED: |ld returned|FAIL!|\*\*\*Failed|\bFailed\b|"
+    r"meson\.build:\d+:\d+: ERROR:|^ERROR: |^FAILED: |ld returned|FAIL!|\*\*\*Failed|\bFailed\b|"
     r"Assertion|AssertionError|Traceback|Timeout|Segmentation fault|"
     r"Subprocess aborted|Child aborted|Exception)",
     re.IGNORECASE,

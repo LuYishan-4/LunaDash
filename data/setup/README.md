@@ -1,6 +1,6 @@
 # First-install templates
 
-The existing `scripts/install-session.sh` opens a terminal guide on a new interactive installation. `--guided` opens it again; `--skip-guide` keeps the direct core installer. Updates and ordinary dry runs never open the guide. The guide installs LunaDash through the existing Arch package or CMake path, then seeds only the selected missing settings.
+The existing `scripts/install-session.sh` opens a terminal guide on a new interactive installation. `--guided` opens it again; `--skip-guide` keeps the direct core installer. Updates and ordinary dry runs never open the guide. The guide installs LunaDash through the existing Arch package or Meson path, then seeds only the selected missing settings.
 
 The optional Arch package groups are defined in `scripts/setup-guide.sh`:
 

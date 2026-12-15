@@ -1,0 +1,8 @@
+# LunaDash-Shell, the session shell: Slint files run by SlintLu. Its Meson build (install
+# rules only) is the overlay in packagefiles/lunadash-shell.
+[wrap-git]
+url = https://github.com/LunaDashWM/LunaDash-Shell.git
+revision = e9abd2119cd468d631d703c61d153512365332b6
+depth = 1
+directory = lunadash-shell
+patch_directory = lunadash-shell

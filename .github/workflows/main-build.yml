@@ -43,11 +43,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Fetch pinned LunaDash-Shell and SlintLu sources
-        run: |
-          bash scripts/fetch-shell.sh "$RUNNER_TEMP/LunaDash-Shell"
-          bash scripts/fetch-slintlu.sh "$RUNNER_TEMP/SlintLu"
-      - name: Install the Rust toolchain required by Slint
+      - name: Fetch the pinned subprojects
+        run: bash scripts/fetch-subprojects.sh
+      - name: Install the Rust toolchain required by SlintLu
         uses: dtolnay/rust-toolchain@stable
       - uses: ./.github/actions/ubuntu-dependencies
       - uses: actions/cache@v6
@@ -57,33 +55,22 @@ jobs:
           restore-keys: |
             ubuntu-native-v1-${{ github.ref_name }}-
             ubuntu-native-v1-
-      # Slint is compiled from pinned Rust sources. Reuse its Cargo output
-      # across runs; C/C++ objects are covered by ccache above.
+      # SlintLu (the shell runtime) only changes with its pin in subprojects/slintlu.wrap.
       - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
-            build-main/cargo
-            build-main/_deps
-          key: ubuntu-slint-v1-${{ hashFiles('CMakeLists.txt') }}-${{ github.sha }}
-          restore-keys: |
-            ubuntu-slint-v1-${{ hashFiles('CMakeLists.txt') }}-
-      # SlintLu (the shell runtime) only changes with packaging/slintlu-revision.
-      - uses: actions/cache@v6
-        with:
-          path: build-main/slintlu
-          key: ubuntu-slintlu-v1-${{ hashFiles('packaging/slintlu-revision') }}
+            build-main/subprojects/slintlu/slintlu.p
+          key: ubuntu-slintlu-v2-${{ hashFiles('subprojects/slintlu.wrap') }}
       - name: Configure and build
         id: build
+        # Meson compiles through ccache whenever it is installed.
         run: |
           ccache --max-size=500M
-          cmake -S . -B build-main -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DLUDASH_SHELL_SOURCE_DIR="$RUNNER_TEMP/LunaDash-Shell" \
-            -DLUDASH_SLINTLU_SOURCE_DIR="$RUNNER_TEMP/SlintLu" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          meson setup build-main --buildtype=release -Dshell=bundled -Dslintlu=true \
             2>&1 | tee build-main.log
           test "${PIPESTATUS[0]}" -eq 0
-          cmake --build build-main --parallel 2 -- -k 0 2>&1 | tee -a build-main.log
+          ninja -C build-main -j 2 -k 0 2>&1 | tee -a build-main.log
           test "${PIPESTATUS[0]}" -eq 0
       - name: Report build failures
         if: ${{ failure() && steps.build.outcome == 'failure' }}
@@ -99,7 +86,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.nix == 'true'
     runs-on: ubuntu-24.04
-    # A cold store builds Slint, SlintLu and LunaDash from source; cached runs rebuild only
+    # A cold store builds SlintLu and LunaDash from source; cached runs rebuild only
     # the derivations whose inputs changed.
     timeout-minutes: 100
     steps:
@@ -110,7 +97,7 @@ jobs:
       - name: Restore and save the Nix store
         uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'packaging/slintlu-revision', 'packaging/shell-revision') }}
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'subprojects/*.wrap') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
           gc-max-store-size-linux: 6G
       - name: Build the package

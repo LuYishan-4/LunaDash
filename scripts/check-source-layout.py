@@ -22,15 +22,30 @@ MAINS = {
 }
 
 
+BUILD_SOURCE = re.compile(r"'([A-Za-z0-9_./-]+\.(?:cpp|c|hpp|h|vert|frag|geom|comp|tesc|tese|glsl|glal|shader))'")
+
+
+def build_inventory(root: Path) -> set[str]:
+    """Sources named in LunaDash's meson.build files, as paths relative to the root."""
+    inventory = set()
+    resolved_root = root.resolve()
+    for build_file in sorted(root.rglob("meson.build")):
+        relative = build_file.relative_to(root)
+        if relative.parts[0] in {"subprojects", ".git"} or relative.parts[0].startswith("build"):
+            continue
+        for name in BUILD_SOURCE.findall(build_file.read_text()):
+            path = (build_file.parent / name).resolve()
+            inventory.add(path.relative_to(resolved_root).as_posix())
+    return inventory
+
+
 def violations(root: Path) -> list[str]:
     errors = []
     source = root / "src"
-    cmake_files = [root / "CMakeLists.txt", *sorted((root / "cmake").rglob("*.cmake"))]
-    cmake = "\n".join(p.read_text() for p in cmake_files if p.is_file())
-    inventory = set(re.findall(r'\bsrc/[A-Za-z0-9_./-]+\.(?:cpp|c|hpp|h|vert|frag|geom|comp|tesc|tese|glsl|glal|shader)\b', cmake))
+    inventory = build_inventory(root)
     for name in inventory:
         if not (root / name).is_file():
-            errors.append(f"cmake-source-check: missing explicit source {name}")
+            errors.append(f"meson-source-check: missing explicit source {name}")
     if not source.is_dir():
         return ["source-layout: src/ is missing"]
     for domain in DOMAINS:
@@ -50,12 +65,12 @@ def violations(root: Path) -> list[str]:
         if path.suffix == ".h" and not path.with_suffix(".c").exists():
             errors.append(f"source-naming: C++ headers must use .hpp: {label}")
         if path.suffix in {".cpp", ".c"} and label not in inventory:
-            errors.append(f"cmake-source-check: implementation is not explicitly listed: {label}")
+            errors.append(f"meson-source-check: implementation is not explicitly listed: {label}")
         if path.suffix in SHADER_SUFFIXES:
             if relative.parts[:4] != ("compositor", "renderer", "opengl", "shaders"):
                 errors.append(f"renderer-architecture: built-in shader outside OpenGL resources: {label}")
             if label not in inventory:
-                errors.append(f"cmake-source-check: shader is not explicitly embedded: {label}")
+                errors.append(f"meson-source-check: shader is not explicitly embedded: {label}")
         if path.suffix not in {".c", ".cpp", ".h", ".hpp"}:
             continue
         text = path.read_text(encoding="utf-8")
@@ -105,7 +120,7 @@ def main() -> int:
         print(f"error: {error}")
     if errors:
         return 1
-    print("Source layout, naming, dependencies and CMake inventory passed.")
+    print("Source layout, naming, dependencies and Meson inventory passed.")
     return 0
 
 

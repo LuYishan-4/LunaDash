@@ -9,7 +9,7 @@ runs:
       run: |
         sudo apt-get update
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-          cmake g++ git ninja-build pkg-config python3 ccache clang clang-tidy \
+          meson g++ git ninja-build pkg-config python3 ccache clang clang-tidy \
           libgl-dev libgl1-mesa-dri libvulkan-dev mesa-vulkan-drivers libwayland-dev wayland-protocols libgdk-pixbuf-2.0-dev \
           glslc libshaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libgbm-dev libgles-dev libegl-dev \
           libxkbcommon-x11-dev libxcb1-dev libxcb-composite0-dev libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev \

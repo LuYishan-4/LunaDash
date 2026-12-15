@@ -3,9 +3,8 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 # Keep required inputs strict instead of skipping omissions.
-set -- CMakeLists.txt .clang-format cmake LICENSE README.md install.sh src data \
-  protocols scripts docs packaging/arch/PKGBUILD \
-  packaging/shell-revision packaging/slintlu-revision packaging/krakenwx-revision \
+set -- meson.build meson.options .clang-format LICENSE README.md install.sh src data \
+  protocols scripts docs subprojects/packagefiles packaging/arch/PKGBUILD \
   flake.nix flake.lock nix
 for entry do
   if [ ! -e "$project_dir/$entry" ]; then
@@ -19,51 +18,12 @@ trap 'rm -rf "$metadata"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-shell_source=${LUDASH_SHELL_SOURCE_DIR:-}
-if [ -z "$shell_source" ]; then
-  shell_source="$metadata/LunaDash-Shell"
-  bash "$project_dir/scripts/fetch-shell.sh" "$shell_source"
-else
-  if [ ! -d "$shell_source" ]; then
-    printf 'LunaDash-Shell source is unavailable: %s\n' "$shell_source" >&2
-    exit 1
-  fi
-  shell_source=$(CDPATH= cd -- "$shell_source" && pwd)
-fi
-if [ ! -f "$shell_source/shell.slint" ] ||
-   [ ! -x "$shell_source/install.sh" ]; then
-  printf 'LunaDash-Shell source is unavailable or incomplete: %s\n' "$shell_source" >&2
-  exit 1
-fi
-mkdir -p "$metadata/LunaDash-Shell-package"
-# The Slint shell's installer would compile it with whatever SlintLu the host has; the
-# package builds and checks it against the pinned SlintLu instead.
-if [ -f "$shell_source/shell.slint" ]; then
-  bash "$shell_source/install.sh" --prefix "$metadata/stage" --no-check
-else
-  bash "$shell_source/install.sh" --prefix "$metadata/stage"
-fi
-cp -a "$metadata/stage/share/lunadash/shell/." "$metadata/LunaDash-Shell-package/"
-# SlintLu, the shell runtime, at the pinned revision (sources only; built by the package).
-slintlu_source=${LUDASH_SLINTLU_SOURCE_DIR:-}
-if [ -z "$slintlu_source" ]; then
-  slintlu_source="$metadata/SlintLu"
-  bash "$project_dir/scripts/fetch-slintlu.sh" "$slintlu_source"
-fi
-if [ ! -f "$slintlu_source/Cargo.toml" ]; then
-  printf 'SlintLu source is unavailable or incomplete: %s\n' "$slintlu_source" >&2
-  exit 1
-fi
-# KrakenWX, the display-server library, at the pinned revision (sources only).
-krakenwx_source=${LUDASH_KRAKENWX_SOURCE_DIR:-}
-if [ -z "$krakenwx_source" ]; then
-  krakenwx_source="$metadata/KrakenWX"
-  bash "$project_dir/scripts/fetch-krakenwx.sh" "$krakenwx_source"
-fi
-if [ ! -f "$krakenwx_source/CMakeLists.txt" ]; then
-  printf 'KrakenWX source is unavailable or incomplete: %s\n' "$krakenwx_source" >&2
-  exit 1
-fi
+# The pinned subprojects (KrakenWX, LunaDash-Shell, SlintLu) with their overlays, so the
+# package builds without network access. The wraps are added by name: the checkouts under
+# subprojects/ may hold local work and are not packaged.
+mkdir -p "$metadata/subprojects"
+cp -- "$project_dir"/subprojects/*.wrap "$metadata/subprojects/"
+bash "$project_dir/scripts/fetch-subprojects.sh" --into "$metadata/subprojects"
 # The guided installer records the exact fetched commit before invoking this
 # packager. Never borrow a parent directory's Git revision or trust arbitrary
 # version-file contents.
@@ -84,29 +44,14 @@ else
   exit 1
 fi
 printf '%s\n' "$revision" > "$metadata/.lunadash-revision"
-ludash_version=$(sed -n 's/^    set(LUDASH_RELEASE_VERSION "\([^"]*\)")$/\1/p' "$project_dir/cmake/LunaDashMain.cmake" | head -n1)
+ludash_version=$(sed -n "s/^    version: '\([^']*\)',$/\1/p" "$project_dir/meson.build" | head -n1)
 if [ -z "$ludash_version" ]; then
-    echo 'Unable to read LUDASH_RELEASE_VERSION from cmake/LunaDashMain.cmake.' >&2
+    echo 'Unable to read the project version from meson.build.' >&2
     exit 1
 fi
 tar -czf "$metadata/ludash-${ludash_version}.tar.gz" \
-  --exclude='__pycache__' --exclude='*.pyc' --exclude='.git' \
+  --exclude='__pycache__' --exclude='*.pyc' --exclude='.git' --exclude='target' \
   --transform="s,^,ludash-${ludash_version}/," -C "$project_dir" "$@" \
-  -C "$metadata" .lunadash-revision
-tar -czf "$metadata/ludash-shell.tar.gz" \
-  --transform='s,^\./,LunaDash-Shell/,' \
-  -C "$metadata/LunaDash-Shell-package" .
-tar -czf "$metadata/ludash-slintlu.tar.gz" \
-  --exclude='.git' --exclude='target' \
-  --transform="s,^\\.,SlintLu," -C "$slintlu_source" .
-tar -czf "$metadata/ludash-krakenwx.tar.gz" \
-  --exclude='.git' --exclude='build' \
-  --transform="s,^\\.,KrakenWX," -C "$krakenwx_source" .
+  -C "$metadata" .lunadash-revision subprojects
 mv -f -- "$metadata/ludash-${ludash_version}.tar.gz" \
   "$project_dir/packaging/arch/ludash-${ludash_version}.tar.gz"
-mv -f -- "$metadata/ludash-shell.tar.gz" \
-  "$project_dir/packaging/arch/ludash-shell.tar.gz"
-mv -f -- "$metadata/ludash-slintlu.tar.gz" \
-  "$project_dir/packaging/arch/ludash-slintlu.tar.gz"
-mv -f -- "$metadata/ludash-krakenwx.tar.gz" \
-  "$project_dir/packaging/arch/ludash-krakenwx.tar.gz"

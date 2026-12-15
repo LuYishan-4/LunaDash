@@ -1,0 +1,19 @@
+# The session the compositor is built for, like KDE's Wayland and X11 sessions: a Wayland
+# compositor, or the compositing window manager of an X11 session (library only so far).
+option('session', type: 'combo', choices: ['wayland', 'x11'], value: 'wayland',
+    description: 'The LunaDash session to build')
+
+# Where the session shell comes from:
+#   bundled  install LunaDash-Shell at the revision in subprojects/lunadash-shell.wrap
+#   system   the shell is packaged on its own (e.g. the lunadash-shell package); install nothing
+#   none     no shell: the system config.toml sets `shell = "none"`; a user's config.toml can
+#            name a custom one
+option('shell', type: 'combo', choices: ['bundled', 'system', 'none'], value: 'bundled',
+    description: 'Where the session shell comes from')
+
+# SlintLu runs the shell. On, the pinned revision (subprojects/slintlu.wrap) is built with
+# cargo and installed to libexec/lunadash/slintlu, which the compositor prefers over any
+# `slintlu` on PATH. Off (the default), no Rust is compiled and the session uses `slintlu`
+# from PATH. Only with shell=bundled.
+option('slintlu', type: 'boolean', value: false,
+    description: 'Build and install the pinned SlintLu (needs cargo and Rust 1.92)')

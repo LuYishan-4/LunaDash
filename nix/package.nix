@@ -1,4 +1,4 @@
-{ lib, stdenv, runCommand, cmake, ninja, pkg-config, python3, makeWrapper
+{ lib, stdenv, runCommand, meson, ninja, pkg-config, python3, makeWrapper
 , rustPlatform
 , nlohmann_json, tomlplusplus
 , wayland, wayland-protocols, wayland-scanner
@@ -9,7 +9,7 @@
 , shaderc, libdisplay-info, libxcvt, seatd, libgbm
 }:
 let
-  # SlintLu, the shell runtime, at the revision in packaging/slintlu-revision. EGL and Vulkan
+  # SlintLu, the shell runtime, at the revision in subprojects/slintlu.wrap. EGL and Vulkan
   # are loaded at runtime, so their loaders go on the library path.
   slintlu = rustPlatform.buildRustPackage {
     pname = "slintlu";
@@ -36,12 +36,12 @@ stdenv.mkDerivation {
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../CMakeLists.txt ../cmake ../src ../data
+      ../meson.build ../meson.options ../subprojects ../src ../data
       ../protocols ../scripts ../LICENSE
     ];
   };
 
-  nativeBuildInputs = [ cmake ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
+  nativeBuildInputs = [ meson ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
   buildInputs = [
     fontconfig freetype
     vulkan-headers vulkan-loader wayland wayland-protocols libxkbcommon libGL glib libinput
@@ -49,14 +49,20 @@ stdenv.mkDerivation {
     # KrakenWX
     shaderc libdisplay-info libxcvt seatd libgbm
   ];
-  cmakeFlags = [
-    "-DCMAKE_INSTALL_SYSCONFDIR=etc"
-    "-DCMAKE_INSTALL_LIBEXECDIR=libexec"
-    "-DLUDASH_SHELL_SOURCE_DIR=${shellSource}"
-    "-DFETCHCONTENT_SOURCE_DIR_KRAKENWX=${krakenwxSource}"
+  # SlintLu is built by the slintlu derivation above, not by Meson.
+  mesonFlags = [
+    "--sysconfdir=${placeholder "out"}/etc"
+    "-Dshell=bundled"
+    "-Dslintlu=false"
   ];
+  # The pinned subprojects go where Meson looks for them; it never downloads here.
   postPatch = ''
     printf '%s\n' '${revision}' > .lunadash-revision
+    cp -r ${krakenwxSource} subprojects/krakenwx
+    cp -r ${shellSource} subprojects/lunadash-shell
+    chmod -R u+w subprojects/krakenwx subprojects/lunadash-shell
+    cp -r subprojects/packagefiles/lunadash-shell/. subprojects/lunadash-shell/
+    patchShebangs subprojects
   '';
   postInstall = ''
     install -d "$out/libexec/lunadash"

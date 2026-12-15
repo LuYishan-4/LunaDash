@@ -2,8 +2,7 @@
 # Published from packaging/aur/ludash in https://github.com/LuYishan-4/LunaDash by scripts/ci/update-aur.sh.
 pkgname=ludash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
-_slintver=1.18.1
-# KrakenWX at packaging/krakenwx-revision of $_commit.
+# KrakenWX at the revision in subprojects/krakenwx.wrap of $_commit.
 _krakenwx=7be617d10320ef032a2d6b04a2ca3a8b3771667b
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
@@ -23,7 +22,7 @@ depends=('lunadash-shell' 'slintlu'
          'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager'
          'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata'
          'udisks2' 'power-profiles-daemon')
-makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
+makedepends=('meson' 'ninja' 'pkgconf' 'python' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus')
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
             'polkit-gnome: Password dialogs for a shell without its own'
@@ -36,34 +35,23 @@ optdepends=('kitty: Optional default terminal'
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
 source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
-        "slint-$_slintver.tar.gz::https://github.com/slint-ui/slint/archive/refs/tags/v$_slintver.tar.gz"
         "krakenwx-$_krakenwx.tar.gz::https://github.com/LunaDashWM/KrakenWX/archive/$_krakenwx.tar.gz")
 sha256sums=('f898b17cfbdb06c50a9c8cae71aca0249dd5f2c941d16df68df2cf27cf5f3523'
-            'fe485305ed303215e76c04918ee9aefbffbe229f18f979098ec36c7fa1dab28b'
             'SKIP')
 
 prepare() {
-  cd "slint-$_slintver"
-  # Slint's tikv-jemallocator 0.7.0 is incompatible with Rust 1.99+
-  # (ld.lld: undefined symbol: _rjem_malloc), so build slint-compiler without jemalloc.
-  sed -i 's/"jemalloc", //' tools/compiler/Cargo.toml
-  sed -i '/# Enable jemalloc, except when cross-compiling/,/endif()/ s/list(APPEND slint_compiler_features "jemalloc")/# &/' \
-    api/cpp/CMakeLists.txt
+  # The pinned KrakenWX goes where Meson looks for the subproject.
+  ln -sfn "$srcdir/KrakenWX-$_krakenwx" "LunaDash-$_commit/subprojects/krakenwx"
 }
 
 build() {
   # The shell and SlintLu come from the lunadash-shell and slintlu packages.
-  cmake -S "LunaDash-$_commit" -B build -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DBUILD_TESTING=OFF \
-    -DLUDASH_INSTALL_SHELL=OFF \
-    -DFETCHCONTENT_SOURCE_DIR_SLINT="$srcdir/slint-$_slintver" \
-    -DFETCHCONTENT_SOURCE_DIR_KRAKENWX="$srcdir/KrakenWX-$_krakenwx"
-  cmake --build build
+  arch-meson "LunaDash-$_commit" build -Dshell=system -Dslintlu=false
+  meson compile -C build
 }
 
 package() {
-  DESTDIR="$pkgdir" cmake --install build
+  meson install -C build --destdir "$pkgdir"
   cd "LunaDash-$_commit"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }
