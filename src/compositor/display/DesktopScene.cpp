@@ -4,8 +4,38 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <optional>
+#include <string>
 
 namespace LunaDash {
+namespace {
+
+// Mesa's software rasterizer for what is created while this lives. The
+// variable is put back afterwards, so applications started later keep their
+// GPU.
+class SoftwareRendering {
+public:
+  SoftwareRendering() {
+    if (const char *value = std::getenv(kVariable))
+      previous_ = value;
+    setenv(kVariable, "1", 1);
+  }
+  ~SoftwareRendering() {
+    if (previous_)
+      setenv(kVariable, previous_->c_str(), 1);
+    else
+      unsetenv(kVariable);
+  }
+  SoftwareRendering(const SoftwareRendering &) = delete;
+  SoftwareRendering &operator=(const SoftwareRendering &) = delete;
+
+private:
+  static constexpr const char *kVariable = "LIBGL_ALWAYS_SOFTWARE";
+  std::optional<std::string> previous_;
+};
+
+} // namespace
 
 // Colour gains of a black body at `kelvin` relative to 6500 K (Tanner
 // Helland's fit), applied to linear light.
@@ -32,15 +62,31 @@ createDesktopGraphics(kwx::gfx::Device &device, const std::string &api,
     return nullptr;
   }
   using Api = kwx::scene::Graphics::Api;
-  auto graphics = kwx::scene::Graphics::create(
-      device, api == "vulkan" ? Api::Vulkan : Api::Gles);
+  std::unique_ptr<kwx::scene::Graphics> graphics;
+  if (api == "software") {
+    const SoftwareRendering software;
+    graphics = kwx::scene::Graphics::create(device, Api::Gles);
+  } else {
+    graphics = kwx::scene::Graphics::create(
+        device, api == "vulkan" ? Api::Vulkan : Api::Gles);
+  }
   if (!graphics && api == "auto")
     graphics = kwx::scene::Graphics::create(device, Api::Vulkan);
+  if (!graphics && api == "auto") {
+    // No GPU driver works: draw on the CPU rather than not at all.
+    logWarning("Neither OpenGL ES nor Vulkan started on the GPU; trying "
+               "software rendering.");
+    const SoftwareRendering software;
+    graphics = kwx::scene::Graphics::create(device, Api::Gles);
+  }
   if (!graphics) {
     *error = api == "vulkan"
                  ? "Vulkan could not start; check the render node, the Vulkan "
                    "driver and its external-memory support, or choose "
                    "--graphics auto."
+             : api == "software"
+                 ? "Software rendering could not start; check that Mesa's "
+                   "llvmpipe is installed."
                  : "No renderer could start on the render node.";
     return nullptr;
   }
@@ -50,7 +96,8 @@ createDesktopGraphics(kwx::gfx::Device &device, const std::string &api,
 }
 
 bool validGraphicsApi(const std::string &api) {
-  return api == "auto" || api == "opengl" || api == "gles" || api == "vulkan";
+  return api == "auto" || api == "opengl" || api == "gles" || api == "vulkan" ||
+         api == "software";
 }
 
 const char *graphicsName(const kwx::scene::Graphics &graphics) {

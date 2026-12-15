@@ -29,7 +29,7 @@ public:
   struct Options {
     // The X display; empty takes DISPLAY.
     std::string display;
-    // auto, opengl, gles or vulkan.
+    // auto, opengl, gles, vulkan or software.
     std::string graphics = "auto";
   };
 

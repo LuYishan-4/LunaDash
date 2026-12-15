@@ -1,7 +1,7 @@
 # KrakenWX, the display-server library LunaDash runs on. Update the revision to move the pin.
 [wrap-git]
 url = https://github.com/LunaDashWM/KrakenWX.git
-revision = 6c55eb5da60acec99c94328fdb3f9df87c61b5f6
+revision = 3e20372b31d98cf767dbc7581d11c8bd94d32f7d
 depth = 1
 directory = krakenwx
 

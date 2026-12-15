@@ -94,7 +94,7 @@ std::optional<CompositorOptions> parseArguments(int argc, char **argv,
 
   options.graphics = asciiLower(options.graphics);
   if (!validGraphicsApi(options.graphics)) {
-    error = "--graphics must be auto, opengl, gles, or vulkan.";
+    error = "--graphics must be auto, opengl, gles, vulkan, or software.";
     return std::nullopt;
   }
   options.platform = asciiLower(options.platform);
@@ -115,7 +115,7 @@ void printHelp() {
       << "  --session-shell        Print the shell config.toml selects (lunadash, custom, none)\n"
       << "  --set-session <json>   Change [session] in config.toml, for example\n"
       << "                         '{\"shell\": \"custom\", \"shellCommand\": [\"waybar\"]}'\n"
-      << "  --graphics <api>       Renderer: auto, opengl, gles, or vulkan\n"
+      << "  --graphics <api>       Renderer: auto, opengl, gles, vulkan, or software\n"
       << "  --platform <name>      Outputs and input: auto, drm, wayland, x11, or headless\n"
       << "  --socket <name>        Wayland socket name\n"
       << "  --profile              Log event-loop stalls longer than 25 ms\n"
