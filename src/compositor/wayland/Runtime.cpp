@@ -118,7 +118,7 @@ void WaylandCompositor::Impl::releaseRuntime() {
   connections.clear();
   splash.reset();
   shellHold.reset();
-  quickTileOutline.reset();
+  dropOutline.reset();
   // Windows hold scene nodes and protocol objects: they go first.
   q->clients_.clear();
   x11.reset();
@@ -256,7 +256,6 @@ void WaylandCompositor::Impl::beforePaint(kwx::anim::Time time) {
   const Rect layout = layoutBox();
   for (const auto &client : q->clients_) {
     applyClientContentScale(*client);
-    updateWindowBorder(client.get());
     // Menus may leave the window but not the screen.
     if (client->scene.xdg && client->state.mapped) {
       const kwx::Mat4 origin = client->scene.xdg->tree().layoutMatrix();

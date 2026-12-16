@@ -15,16 +15,13 @@ using WindowLayoutFactory = std::unique_ptr<WindowLayout> (*)();
 struct WindowTemplate {
   std::string key;
   WindowLayoutFactory createLayout = nullptr;
-  bool clientMoveResize = false;
-  bool allowOverlap = false;
-  bool activationTogglesMaximize = false;
   Json layoutSettingsSchema = Json::object();
   Json layoutSettingsDefaults = Json::object();
   Json layoutActions = Json::object();
   Json motion = Json::object();
   // Layout mode reported to the shell (state().layoutMode).
   std::string layoutMode;
-  // Uses the desktop's gap preference as its default gap.
+  // Takes its gaps from the desktop's gap and outerGap preferences.
   bool sharesDesktopGap = false;
 };
 
@@ -54,7 +51,7 @@ bool performWindowLayoutAction(WindowLayout &layout,
                                const std::string &action,
                                const Json &payload = {});
 
-// Registers tiling and stacking (BuiltinWindowTemplates.cpp).
+// Registers tiling (BuiltinWindowTemplates.cpp).
 void registerBuiltinWindowTemplates();
 
 } // namespace LunaDash

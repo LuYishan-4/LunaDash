@@ -308,8 +308,6 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
     return value.is_string() &&
            (value == "us" || value == "gb" || value == "de" || value == "fr" ||
             value == "es" || value == "jp" || value == "tw");
-  if (key == "windowStyle")
-    return value.is_string() && (value == "tiling" || value == "stacking");
   if (key == "fontFamily")
     return value.is_string() &&
            (value == "sans-serif" || value == "serif" || value == "monospace");
@@ -370,6 +368,8 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
   if (key == "overview" || key == "showHostDetails" || key == "blur" ||
       key == "animations" || key == "clock24Hour" || key == "proxyEnabled")
     return value.is_boolean();
+  if (key == Preference::outerGap.name)
+    return integerWithin(value, 0, 64);
   if (key == "gap" || key == "panelHeight" || key == "blurRadius" ||
       key == "windowOpacity" || key == "animationDuration") {
     if (!value.is_number())
@@ -476,6 +476,7 @@ Json defaultDesktopPreferenceValues() {
       {"dockAutoHide", true},
       {"colorPins", {"#9ccbfb", "#c4b5fd", "#7dcccf", "#e7b899", "#41576b"}},
       {Preference::gap.name, Preference::gap.fallback},
+      {Preference::outerGap.name, Preference::outerGap.fallback},
       {"panelHeight", 40},
       {Preference::blur.name, Preference::blur.fallback},
       {Preference::blurRadius.name, Preference::blurRadius.fallback},
@@ -485,7 +486,6 @@ Json defaultDesktopPreferenceValues() {
       {"workspaceCount", 10},
       {Preference::keyboardLayout.name, std::string(Preference::keyboardLayout.fallback)},
       {Preference::cursorSize.name, Preference::cursorSize.fallback},
-      {Preference::windowStyle.name, std::string(Preference::windowStyle.fallback)},
       {Preference::mouseScrollSpeed.name, Preference::mouseScrollSpeed.fallback},
       {Preference::touchpadScrollSpeed.name, Preference::touchpadScrollSpeed.fallback},
       {Preference::allowTearing.name, Preference::allowTearing.fallback},

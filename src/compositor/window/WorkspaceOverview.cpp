@@ -1,6 +1,5 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/display/HexColor.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
@@ -70,32 +69,6 @@ stackingOrder(const kwx::scene::Tree &layer,
   return order;
 }
 
-// Stacking windows spread out so none hides another: each scaled down (never
-// up) into its cell of a grid over `area`.
-std::vector<Rect> spreadOut(const std::vector<Rect> &windows, const Rect &area) {
-  auto places = windowGrid(windows, area, 24);
-  for (std::size_t index = 0; index < windows.size(); ++index) {
-    const Rect &window = windows[index];
-    Rect &cell = places[index];
-    const double fit =
-        std::min({1.0, static_cast<double>(cell.width()) / std::max(1, window.width()),
-                  static_cast<double>(cell.height()) / std::max(1, window.height())});
-    Rect fitted(Point(), Size(std::max(1, static_cast<int>(std::lround(window.width() * fit))),
-                              std::max(1, static_cast<int>(std::lround(window.height() * fit)))));
-    fitted.moveCenter(cell.center());
-    cell = fitted;
-  }
-  return places;
-}
-
-Rect interpolated(const Rect &from, const Rect &to, double progress) {
-  const auto mix = [progress](int a, int b) {
-    return static_cast<int>(std::lround(a + (b - a) * progress));
-  };
-  return Rect(mix(from.x(), to.x()), mix(from.y(), to.y()),
-              std::max(1, mix(from.width(), to.width())),
-              std::max(1, mix(from.height(), to.height())));
-}
 
 // The size the window is drawn at: what it committed, stretched while a
 // resize it has not drawn yet animates.
@@ -295,7 +268,6 @@ void WaylandCompositor::rebuildOverviewPreviews() {
   // out as the overview closes, and the others go back to their own places.
   const ClientWindow *aside = overviewAside();
   const double progress = std::clamp(overview_.progress, 0.0, 1.0);
-  const bool stacking = windowTemplate_ && windowTemplate_->allowOverlap;
   const auto previewable = [](const ClientWindow &client) {
     // A window a maximized one hides is not shown either: drawn underneath,
     // it could never be picked.
@@ -319,9 +291,9 @@ void WaylandCompositor::rebuildOverviewPreviews() {
     double scaleY = static_cast<double>(rect.height()) / std::max(1, drawn.height());
 
     Rect shown = rect;
-    // Fullscreen and spread-out stacking windows are drawn smaller than they
-    // are, scaled into their tile.
-    if ((client->state.fullscreen || stacking) &&
+    // Fullscreen windows are drawn smaller than they are, scaled into their
+    // tile.
+    if (client->state.fullscreen &&
         client->layout.geometry.isValid() && layout.isValid()) {
       const auto &source = client->layout.geometry;
       const double fit = std::min(
@@ -377,7 +349,7 @@ void WaylandCompositor::rebuildOverviewPreviews() {
   };
   std::unordered_set<int> spreading;
   for (const auto &client : clients_)
-    if (!stacking && client->state.fullscreen && client->state.mapped &&
+    if (client->state.fullscreen && client->state.mapped &&
         !client->state.minimized && !client->utility)
       spreading.insert(client->state.workspace);
 
@@ -390,34 +362,11 @@ void WaylandCompositor::rebuildOverviewPreviews() {
         client.scene.tree.get(), animationRectangle(client.layout.geometry));
     return Rect(frame.left, frame.top, frame.width, frame.height);
   };
-  // Stacking: each workspace's windows spread over it, moving out from where
-  // they are as the overview opens.
-  std::unordered_map<int, Rect> spreadPlaces;
-  if (stacking) {
-    std::unordered_map<int, std::vector<const ClientWindow *>> byWorkspace;
-    for (const auto &client : clients_)
-      if (previewable(*client))
-        byWorkspace[overview_.dragging && client->id == overview_.pressed
-                        ? overview_.drop->workspace
-                        : client->state.workspace]
-            .push_back(client.get());
-    for (const auto &[workspace, windows] : byWorkspace) {
-      std::vector<Rect> sizes;
-      for (const auto *client : windows)
-        sizes.push_back(client->layout.geometry);
-      const auto places = spreadOut(sizes, area);
-      for (std::size_t index = 0; index < windows.size(); ++index)
-        spreadPlaces[windows[index]->id] = places[index];
-    }
-  }
   const auto layoutRect = [&](const ClientWindow &client) {
-    if (const auto place = spreadPlaces.find(client.id); place != spreadPlaces.end())
-      return interpolated(placedRect(client), place->second, progress);
     const bool spread = spreading.contains(client.state.workspace);
-    if (stacking ||
-        (!spread && (client.state.floating ||
-                     (!overview_.rearranging &&
-                      client.state.workspace == workspace_))))
+    if (!spread && (client.state.floating ||
+                    (!overview_.rearranging &&
+                     client.state.workspace == workspace_)))
       return placedRect(client);
     const auto &shown = tilesOf(client.state.workspace);
     if (client.state.floating) {
@@ -448,7 +397,7 @@ void WaylandCompositor::rebuildOverviewPreviews() {
     auto [found, fresh] = overview_.tileMotion.try_emplace(client.id);
     auto &motion = found->second;
     if (fresh || held || !animated ||
-        !(overview_.rearranging || stacking ||
+        !(overview_.rearranging ||
           spreading.contains(client.state.workspace))) {
       motion.start(WindowTuning::overviewViewSpring, target, target);
     } else {
@@ -683,8 +632,7 @@ bool WaylandCompositor::overviewAxis(double delta, bool horizontal,
   beginOverviewDrag();
   overview_.edgesWait = overview_.dragging;
   const auto *held = overview_.dragging ? clientById(overview_.pressed) : nullptr;
-  if (horizontal && held && windowUsesManagedLayout(*held) &&
-      !windowTemplate_->allowOverlap) {
+  if (horizontal && held && windowUsesManagedLayout(*held)) {
     overview_.columnSteps += step;
     return true;
   }

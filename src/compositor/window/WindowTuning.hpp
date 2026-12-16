@@ -14,24 +14,12 @@ inline constexpr int cascadeStep = 32;
 
 inline constexpr int minimizeDropMinimum = 48;
 inline constexpr int minimizeDropDivisor = 6;
-// The outline stacking draws around each window.
-inline constexpr int stackingBorderWidth = 2;
-// The invisible border that resizes a window, outside a stacking one or
-// across the gap between tiles (and into them when the gap is narrower), and
-// how far a corner reaches along the edges. For stacking windows, how close an
-// edge comes to the screen or another window before it snaps there, and the
-// smallest size a resize leaves.
+// The invisible border that resizes a window, outside a floating one or
+// across the gap between tiles (and into them when the gap is narrower), how
+// far a corner reaches along the edges, and the smallest size a resize leaves.
 inline constexpr int resizeBorder = 10;
 inline constexpr int resizeCorner = 24;
-inline constexpr int snapDistance = 12;
 inline constexpr Size minimumWindowSize{120, 80};
-// A dragged stacking window held this close to the screen's edge quick-tiles
-// there; a tiled or maximized one goes back to its own size once dragged this far.
-inline constexpr int quickTileEdge = 3;
-inline constexpr double restoreDragDistance = 6.0;
-// Switching between tiling and stacking, windows travel to their new places
-// on this softer spring (about half a second), so the move can be followed.
-inline constexpr SceneSpring styleSwitchSpring{110.0, 1.0, 0.5, 10.0};
 
 // The workspace overview: workspaces shrink to this scale, stacked with this gap
 // (in screen pixels before scaling), zooming on this spring (in units of the zoom).

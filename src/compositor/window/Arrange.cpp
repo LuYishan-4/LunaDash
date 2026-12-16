@@ -1,7 +1,6 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include <krakenwx/wayland/server/protocols/BackgroundEffect.hpp>
-#include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowRules.hpp"
@@ -37,19 +36,6 @@ bool belongsToWindow(const ClientWindow &client, const ClientWindow *owner,
 } // namespace
 
 void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
-  // Stacking outlines: the accent around the focused window, a quiet line
-  // around the others.
-  const auto palette = appearancePalette(preferences);
-  const auto premultiplied = [](const std::string &hex, float alpha,
-                                std::array<float, 4> &rgba) {
-    if (!parseHexColor(hex, rgba.data()))
-      return;
-    for (int channel = 0; channel < 3; ++channel)
-      rgba[channel] *= alpha;
-    rgba[3] = alpha;
-  };
-  premultiplied(jsonString(palette, "accent"), 0.95f, d->borderFocused);
-  premultiplied(jsonString(palette, "border"), 0.6f, d->borderUnfocused);
   d->eyeCareActive = preferenceValue(preferences, Preference::eyeCare);
   const bool blur =
       preferenceValue(preferences, Preference::blur) && !d->eyeCareActive;
@@ -67,36 +53,13 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
 }
 
 bool WaylandCompositor::selectWindowTemplate() {
-  const auto &selectedTemplate = windowTemplateForKey(selectedWindowTemplateKey());
-  if (windowTemplate_ && windowTemplate_->key == selectedTemplate.key)
+  if (windowTemplate_)
     return false;
-  if (d->pointerWindow)
-    d->finishWindowPointer(false);
-  // Leaving stacking, windows remember their places for when it comes back.
-  if (windowTemplate_ && windowTemplate_->allowOverlap)
-    for (const auto &client : clients_)
-      for (const auto &slot : windowLayout_->snapshot(client->state.workspace).columns)
-        if (slot.window == static_cast<LayoutWindowId>(client->id))
-          client->layout.stackingGeometry = slot.geometry;
-  windowTemplate_ = &selectedTemplate;
-  // GTK applications draw their own titlebars: offer them every button a
-  // stacking desktop has.
-  synchronizeWindowButtons(windowTemplate_->allowOverlap);
+  windowTemplate_ = &defaultWindowTemplate();
+  // GTK applications draw their own titlebars: tiles only need to close.
+  synchronizeWindowButtons();
   windowLayout_ = createWindowLayout(*windowTemplate_);
   return true;
-}
-
-// Switching to stacking, each window goes back to where it was the last time
-// stacking was in use; the others are placed like new windows, at the default
-// size where they cover the rest least. No window's size depends on another's.
-void WaylandCompositor::placeSwitchedToStacking() {
-  for (const auto &client : clients_) {
-    const auto &place = client->layout.stackingGeometry;
-    if (windowUsesManagedLayout(*client) && place.isValid())
-      performLayoutAction("place", {{"window", client->id}, {"x", place.x()},
-                                    {"y", place.y()}, {"width", place.width()},
-                                    {"height", place.height()}});
-  }
 }
 
 Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
@@ -185,12 +148,11 @@ void WaylandCompositor::configure(ClientWindow *client,
         animationRectangle(rectangle), &d->layers().animation,
         client->state.mapped && client->scene.tree->enabled() &&
             !client->layout.manualResize && !dragged,
-        d->styleSwitch ? &WindowTuning::styleSwitchSpring : nullptr, kind);
+        nullptr, kind);
   else
     client->scene.tree->setPosition(static_cast<float>(rectangle.x()),
                                     static_cast<float>(rectangle.y()));
   configureClientSurface(client, rectangle);
-  d->updateWindowBorder(client);
 }
 
 
@@ -248,13 +210,7 @@ void WaylandCompositor::arrange() {
   applyVisualPreferences(preferences);
   if (d->server)
     d->server->setPresentationPreferences(presentationPreferences(preferences));
-  const bool templateChanged = selectWindowTemplate();
-  d->styleSwitch = templateChanged;
-
-  for (const auto &client : clients_) {
-    if (templateChanged)
-      d->applyDecorationMode(client.get());
-  }
+  selectWindowTemplate();
 
 
 
@@ -284,11 +240,10 @@ void WaylandCompositor::arrange() {
   // Keep the layout's window set in step with the clients.
   for (const auto &client : clients_) {
     client->state.workspace = std::min(client->state.workspace, count - 1);
-    // A window's own size, as it first drew itself free (stacking, or a
-    // floating dialog); a tile's size is the layout's, not its own.
+    // A floating window's own size, as it first drew itself; a tile's size
+    // is the layout's, not its own.
     if (client->state.mapped && !client->layout.preferredFloatingSize.isValid() &&
-        ((windowTemplate_->allowOverlap && !templateChanged) ||
-         client->state.floating)) {
+        client->state.floating) {
       const Size committed = clientCommittedSize(*client);
       if (committed.width() > 0 && committed.height() > 0)
         client->layout.preferredFloatingSize = committed;
@@ -299,23 +254,13 @@ void WaylandCompositor::arrange() {
     }
 
 
-    const Size preferred =
-        windowTemplate_ && windowTemplate_->allowOverlap &&
-                client->layout.preferredFloatingSize.isValid()
-            ? client->layout.preferredFloatingSize
-            : Size();
-    windowLayout_->insert(client->state.workspace, client->id, preferred);
+    windowLayout_->insert(client->state.workspace, client->id);
     windowLayout_->moveToWorkspace(client->id, client->state.workspace);
     windowLayout_->setMinimized(client->id, client->state.minimized);
     if (client->state.maximized)
       windowLayout_->setMaximized(client->id, true);
   }
 
-  if (templateChanged && windowTemplate_->allowOverlap)
-    placeSwitchedToStacking();
-  if (templateChanged && focused_ && focused_->state.mapped &&
-      !focused_->state.minimized)
-    windowLayout_->focus(focused_->id);
 
 
   std::vector<ClientWindow *> revealed;
@@ -424,10 +369,6 @@ void WaylandCompositor::arrange() {
   for (const int workspace : layoutWorkspaces)
     for (auto &placement : windowLayout_->presentation(workspace, area))
       placements.push_back(std::move(placement));
-  if (windowTemplate_->key != selectedWindowTemplateKey()) {
-    arrange();
-    return;
-  }
   for (const auto &placement : placements) {
     auto *client = clientById(static_cast<int>(placement.window));
     if (!client || client == steppedAside || client->state.minimized ||
@@ -438,9 +379,7 @@ void WaylandCompositor::arrange() {
     configure(client, placement.geometry);
   }
 
-  // Switching between tiling and stacking, windows that come out from behind
-  // a maximized one slide from their old place (configure) instead.
-  if (windowAnimations_ && !inOverview && !templateChanged)
+  if (windowAnimations_ && !inOverview)
     for (auto *client : revealed) {
       if (slide)
         windowAnimations_->open(client->scene.tree.get(),
@@ -460,7 +399,6 @@ void WaylandCompositor::arrange() {
   if (windowAnimations_ && windowAnimations_->activeCount() > 0)
     d->scheduleFrames();
 
-  d->styleSwitch = false;
   d->updateWindowEffects();
   publishWorkspaces();
   scheduleEvents(true);

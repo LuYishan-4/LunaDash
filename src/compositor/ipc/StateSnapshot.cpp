@@ -252,8 +252,6 @@ Json WaylandCompositor::describeLayout() const {
         Json::object(
             {{"template",
               windowTemplate_ ? windowTemplate_->key : std::string()},
-             {"allowOverlap",
-              windowTemplate_ ? windowTemplate_->allowOverlap : false},
              {"schema", windowTemplate_ ? windowTemplate_->layoutSettingsSchema
                                         : Json::object()},
              {"values", currentWindowLayoutSettings()},

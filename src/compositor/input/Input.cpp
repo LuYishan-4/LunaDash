@@ -204,7 +204,7 @@ bool WaylandCompositor::Impl::handlePointerMotion() {
     return false;
   if (q->overviewPointerMotion())
     return true;
-  // Just outside a stacking window's edge, or between tiles, the pointer
+  // At a floating window's edge, or in the gap between tiles, the pointer
   // resizes.
   ClientWindow *bordered = nullptr;
   if (const auto edges = resizeEdgesAt(input->x(), input->y(), &bordered)) {

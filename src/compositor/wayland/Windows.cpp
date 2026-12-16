@@ -83,7 +83,6 @@ void WaylandCompositor::Impl::configureInitialToplevel(ClientWindow *client) {
   client->layout.initialStateSet = true;
   client->layout.lastSize = {};
   client->layout.pending =
-      q->windowTemplate_ && !q->windowTemplate_->allowOverlap &&
       !client->state.floating && !client->utility &&
       !client->state.fullscreen && !client->state.maximized;
   // A tile is configured as arrange() places it; a pre-map maximize or

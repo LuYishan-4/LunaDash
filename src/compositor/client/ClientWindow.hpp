@@ -72,7 +72,6 @@ struct ClientWindow {
     Rect manualGeometry;        // moved or resized by hand while floating
     Size preferredFloatingSize; // the size it takes when it floats
     Size lastSize;              // the size last sent to the client
-    Rect stackingGeometry;      // its place when stacking was last in use
     bool pending = false;       // a new tile, configured once it is placed
     bool manualResize = false;
     bool hiddenByMaximize = false;
@@ -89,14 +88,6 @@ struct ClientWindow {
   // The client's xdg-decoration object. LunaDash keeps decorations
   // client-side, so the application owns its titlebar.
   kwx::wayland::XdgDecoration *decoration = nullptr;
-
-  // Stacking: the outline around the window (WindowBorders.cpp), the
-  // bottom child of its tree; what it was last drawn with.
-  struct {
-    std::unique_ptr<kwx::scene::RectNode> outline;
-    std::array<float, 4> color{};
-    int radius = -1;
-  } border;
 
   // Drawing only: visual effects, none of which moves the window.
   struct {

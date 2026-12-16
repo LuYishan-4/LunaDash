@@ -83,16 +83,10 @@ void WaylandCompositor::activateTask(int window) {
   for (const auto &client : clients_) {
     if (client->id != window || !client->state.mapped || client->utility)
       continue;
-    const bool restore = client.get() == focused_ &&
-                         client->state.workspace == workspace_ &&
-                         client->state.maximized;
     selectWorkspace(client->state.workspace);
     client->state.minimized = false;
     setClientMinimizedHint(client.get(), false);
     windowLayout_->setMinimized(window, false);
-    if (windowTemplate_ &&
-        windowActivationTogglesMaximize(*windowTemplate_, *client))
-      setMaximized(client.get(), !restore);
     windowLayout_->focus(window);
     arrange();
     focus(client.get());

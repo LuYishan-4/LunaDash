@@ -282,9 +282,9 @@ void setGSetting(const char *schema, const char *key, const char *value) {
 
 } // namespace
 
-void synchronizeWindowButtons(bool stacking) {
+void synchronizeWindowButtons() {
   setGSetting("org.gnome.desktop.wm.preferences", "button-layout",
-              stacking ? "appmenu:minimize,maximize,close" : "appmenu:close");
+              "appmenu:close");
 }
 
 Json synchronizeApplicationTheme(const Json &preferences, const Json &palette) {

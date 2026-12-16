@@ -190,15 +190,6 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
     c.focused_->state.minimized = true;
     c.windowLayout_->setMinimized(c.focused_->id, true);
   });
-  // Tiling and stacking take turns; the windows move to their new places.
-  add("toggle-window-style", none, ActionNone, [](C &, auto &) {
-    const bool stacking =
-        preferenceValue(desktopPreferences(), Preference::windowStyle) == "stacking";
-    std::string error;
-    if (!updateDesktopPreferences(
-            {{Preference::windowStyle.name, stacking ? "tiling" : "stacking"}}, &error))
-      logWarning("Could not switch the window style: %s", error.c_str());
-  });
   // Workspaces. Beyond the last one is the empty workspace after it.
   add("focus-workspace", ActionArgument::Number, ActionNone,
       [](C &c, const Arguments &arguments) {

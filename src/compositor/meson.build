@@ -109,7 +109,6 @@ ludash_shell_renderer_dep = declare_dependency(link_with: ludash_shell_renderer,
 # ----- Windows and layout -----------------------------------------------------
 
 ludash_tiling = static_library('ludash-tiling',
-    'layout/FreeformLayout.cpp',
     'layout/DwindleLayout.cpp',
     'window/BuiltinWindowTemplates.cpp',
     'window/WindowTemplate.cpp',
@@ -258,7 +257,6 @@ if session == 'wayland'
         'window/Arrange.cpp',
         'window/OverviewDrag.cpp',
         'window/OverviewTiles.cpp',
-        'window/WindowBorders.cpp',
         'window/WindowEffects.cpp',
         'window/WindowFocus.cpp',
         'window/WindowIcon.cpp',

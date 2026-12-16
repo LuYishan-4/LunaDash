@@ -81,8 +81,7 @@ void WaylandCompositor::focus(ClientWindow *client) {
         setMaximized(other.get(), false);
     arrange();
   }
-  if (!client->state.fullscreen && windowTemplate_ &&
-      !windowTemplate_->allowOverlap && !client->state.floating &&
+  if (!client->state.fullscreen && !client->state.floating &&
       !client->state.maximized &&
       windowLayout_->snapshot(client->state.workspace).maximizedWindow)
     setMaximized(client, true);
@@ -99,8 +98,6 @@ void WaylandCompositor::focus(ClientWindow *client) {
                              animationRectangle(client->layout.geometry));
   if (changed) {
     setClientActivated(client, true);
-    d->updateWindowBorder(previous);
-    d->updateWindowBorder(client);
   }
   if (changed) {
     d->updateForeignToplevel(previous);
@@ -140,24 +137,6 @@ void WaylandCompositor::focusNext(int direction) {
 void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
   if (!client)
     return;
-
-  // FreeformLayout makes maximization exclusive in a workspace, but that
-  // only updates its own entries. Keep the client-side state in sync too;
-  // otherwise arrange() can see the old window as maximized and re-apply it
-  // while the newly requested window is being configured.
-  const bool stacking = windowTemplate_ && windowTemplate_->allowOverlap;
-  const bool managed = stacking && !client->state.floating;
-  if (maximized && managed) {
-    for (const auto &other : clients_) {
-      if (other.get() == client || other->state.workspace != client->state.workspace ||
-          other->state.floating || !other->state.maximized)
-        continue;
-      other->state.maximized = false;
-      setClientMaximizedHint(other.get(), false);
-      if (d)
-        d->updateForeignToplevel(other.get());
-    }
-  }
 
   // A repeated maximize request is still useful above: it repairs the layout
   // state after another window was previously maximized.

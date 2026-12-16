@@ -20,7 +20,6 @@ nlohmann::json defaults() {
       {"Meta+Ctrl+L", "move-window-right"},
       {"Meta+Ctrl+K", "move-window-up"},
       {"Meta+Ctrl+J", "move-window-down"},
-      {"Meta+S", "toggle-window-style"},
       {"Meta+bracketleft", "toggle-split"},
       {"Meta+equal", "resize-split +10%"},
       {"Meta+minus", "resize-split -10%"},

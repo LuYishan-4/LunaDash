@@ -2,7 +2,7 @@
 # rules only) is the overlay in packagefiles/lunadash-shell.
 [wrap-git]
 url = https://github.com/LunaDashWM/LunaDash-Shell.git
-revision = d67a5b29c83854105caf6075cc2183ad2b3a04fb
+revision = 6e6b3e7895e0299b9d86d87cf071e632cb6c750f
 depth = 1
 directory = lunadash-shell
 patch_directory = lunadash-shell

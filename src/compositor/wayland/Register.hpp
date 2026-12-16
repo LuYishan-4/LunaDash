@@ -214,21 +214,15 @@ public:
   // pointer's whole travel from there, so snapping never drifts.
   PointF pointerOrigin;
   Rect pointerStartGeometry;
-  // A maximized or quick-tiled stacking window being moved goes back to its
-  // own size once the pointer has moved.
-  bool pointerRestore = false;
-  // Where releasing a dragged stacking window would quick-tile it (xdg edges;
-  // top alone maximizes), shown by an outline under the window.
-  std::uint32_t pointerQuickTile = 0;
-  std::unique_ptr<kwx::scene::RectNode> quickTileOutline;
+  // Under a dragged tile: where it will land (showOutline).
+  std::unique_ptr<kwx::scene::RectNode> dropOutline;
   // A tiled window being dragged follows the pointer itself, outside its slot.
   bool pointerFollowing = false;
-  // While arrange() lays windows out for a new window style.
-  bool styleSwitch = false;
   bool beginWindowPointer(std::uint32_t button);
   // A client asks to be moved (no edges) or resized with the pointer held.
   bool beginClientWindowPointer(ClientWindow *client, std::uint32_t edges);
-  // Pressing just outside a stacking window's edge resizes it from there.
+  // Pressing at a floating window's edge, or in the gap between tiles,
+  // resizes from there.
   bool beginBorderResize(std::uint32_t button);
   // The edges of the window whose resize border is at (x, y), 0 for none.
   std::uint32_t resizeEdgesAt(double x, double y, ClientWindow **client) const;
@@ -238,16 +232,9 @@ public:
                           std::uint32_t edges, bool clientGrab);
   // A translucent outline under `client` at `outline`; hidden when invalid.
   void showOutline(const Rect &outline, ClientWindow *client);
-  void showQuickTile(std::uint32_t edges, const Rect &outline,
-                     ClientWindow *client);
   bool updateWindowPointer();
   void finishWindowPointer(bool apply);
 
-  // Stacking windows' outlines (WindowBorders.cpp): premultiplied colours for
-  // the focused window and the others (applyVisualPreferences).
-  std::array<float, 4> borderFocused{};
-  std::array<float, 4> borderUnfocused{};
-  void updateWindowBorder(ClientWindow *client);
 
   std::chrono::steady_clock::time_point startedAt =
       std::chrono::steady_clock::now();

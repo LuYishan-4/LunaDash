@@ -21,10 +21,11 @@ inline constexpr PreferenceKey<int> blurRadius{"blurRadius", 18};
 inline constexpr PreferenceKey<int> windowOpacity{"windowOpacity", 90};
 inline constexpr PreferenceKey<bool> animations{"animations", true};
 inline constexpr PreferenceKey<int> animationDuration{"animationDuration", 220};
+// Between windows, and between the windows and the screen's edges.
 inline constexpr PreferenceKey<int> gap{"gap", 12};
+inline constexpr PreferenceKey<int> outerGap{"outerGap", 12};
 inline constexpr PreferenceKey<int> cursorSize{"cursorSize", 24};
 inline constexpr PreferenceKey<std::string_view> keyboardLayout{"keyboardLayout", "us"};
-inline constexpr PreferenceKey<std::string_view> windowStyle{"windowStyle", "tiling"};
 // Percent of the distance the device reports.
 inline constexpr PreferenceKey<int> mouseScrollSpeed{"mouseScrollSpeed", 100};
 inline constexpr PreferenceKey<int> touchpadScrollSpeed{"touchpadScrollSpeed", 100};

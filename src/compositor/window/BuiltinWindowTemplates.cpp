@@ -1,12 +1,8 @@
-#include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/layout/DwindleLayout.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 
 namespace LunaDash {
 namespace {
-std::unique_ptr<WindowLayout> createFreeformLayout() {
-  return std::make_unique<FreeformLayout>();
-}
 std::unique_ptr<WindowLayout> createDwindleLayout() {
   return std::make_unique<DwindleLayout>();
 }
@@ -35,23 +31,6 @@ Json defaultWindowMotion() {
           {"windowMaximize", spring(310)}};
 }
 
-Json commonActions() {
-  const auto window = windowLayoutIntegerParameter(1, 2147483647, 1);
-  const auto workspace = windowLayoutIntegerParameter(0, 2147483647);
-  const auto delta = windowLayoutIntegerParameter(-32768, 32768);
-  const auto size = windowLayoutIntegerParameter(1, 32768, 1);
-  auto direction = windowLayoutIntegerParameter(-1, 1, 1);
-  direction["enum"] = Json::array({-1, 1});
-  return {
-      {"focus-direction", windowLayoutAction("Directional focus", {{"workspace", workspace},
-          {"dx", windowLayoutIntegerParameter(-1, 1)}, {"dy", windowLayoutIntegerParameter(-1, 1)}}, false, true)},
-      {"swap", windowLayoutAction("Swap windows", {{"window", window}, {"target", window}})},
-      {"reorder", windowLayoutAction("Reorder window", {{"window", window}, {"direction", direction}})},
-      {"resize-width", windowLayoutAction("Resize width", {{"window", window}, {"width", size}})},
-      {"resize-height", windowLayoutAction("Resize height", {{"window", window}, {"height", size}})},
-      {"move-by", windowLayoutAction("Move window", {{"window", window}, {"dx", delta}, {"dy", delta}}, true)},
-      {"center", windowLayoutAction("Center window", {{"window", window}}, true)}};
-}
 Json tilingActions() {
   const auto window = windowLayoutIntegerParameter(1, 2147483647, 1);
   const auto workspace = windowLayoutIntegerParameter(0, 2147483647);
@@ -84,39 +63,6 @@ Json tilingActions() {
            {"dx", moved}, {"dy", moved}})}};
 }
 
-Json stackingActions() {
-  auto actions = commonActions();
-  const auto window = windowLayoutIntegerParameter(1, 2147483647, 1);
-  const auto position = windowLayoutIntegerParameter(-32768, 32768);
-  const auto size = windowLayoutIntegerParameter(1, 32768, 1);
-  actions["place"] = windowLayoutAction("Place window", {{"window", window},
-      {"x", position}, {"y", position}, {"width", size}, {"height", size}});
-  // xdg edges: top 1, bottom 2, left 4, right 8; 0 restores the window.
-  actions["tile"] = windowLayoutAction("Quick tile",
-      {{"window", window}, {"edges", windowLayoutIntegerParameter(0, 15)}});
-  return actions;
-}
-
-WindowTemplate stackingTemplate() {
-  static const Json schema{
-      {"defaultWidth", Json::object({{"type", "integer"},
-                                    {"default", 900},
-                                    {"minimum", 240},
-                                    {"maximum", 2400},
-                                    {"label", "Default window width"}})},
-      {"defaultHeight", Json::object({{"type", "integer"},
-                                     {"default", 600},
-                                     {"minimum", 160},
-                                     {"maximum", 1600},
-                                     {"label", "Default window height"}})}};
-  static const auto actions = stackingActions();
-  WindowTemplate value{"stacking", &createFreeformLayout, true, true, false,
-                       schema, windowTemplateDefaults(schema), actions,
-                       defaultWindowAnimation()};
-  value.layoutMode = "stacking";
-  value.motion = defaultWindowMotion();
-  return value;
-}
 // Tiling: windows split the screen between them (dwindle). A new window
 // splits the focused one along its longer side; a closed one's place goes back
 // to its neighbour. `gap` is between windows, `outerGap` around them.
@@ -133,8 +79,8 @@ WindowTemplate tilingTemplate() {
                                 {"maximum", 64},
                                 {"label", "Gaps at the screen edges"}})}};
   static const auto actions = tilingActions();
-  WindowTemplate value{"tiling", &createDwindleLayout, false, false, false,
-                       schema, windowTemplateDefaults(schema), actions,
+  WindowTemplate value{"tiling", &createDwindleLayout, schema,
+                       windowTemplateDefaults(schema), actions,
                        defaultWindowAnimation()};
   value.layoutMode = "tiling";
   value.sharesDesktopGap = true;
@@ -146,7 +92,6 @@ WindowTemplate tilingTemplate() {
 
 void registerBuiltinWindowTemplates() {
   registerWindowTemplate(tilingTemplate(), true);
-  registerWindowTemplate(stackingTemplate());
 }
 
 } // namespace LunaDash

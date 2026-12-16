@@ -10,23 +10,18 @@
 
 namespace LunaDash {
 
-std::string WaylandCompositor::selectedWindowTemplateKey() const {
-  return windowTemplateForKey(
-             preferenceValue(desktopPreferences(), Preference::windowStyle))
-      .key;
-}
-
 Json WaylandCompositor::currentWindowLayoutSettings() const {
   if (!windowTemplate_)
     return Json::object();
 
   auto values = windowTemplate_->layoutSettingsDefaults;
 
-  // Templates that share the desktop gap take the gap preference.
+  // Templates that share the desktop gaps take the gap preferences.
   if (windowTemplate_->sharesDesktopGap) {
     const auto preferences = desktopPreferences();
-    if (preferences.contains(Preference::gap.name))
-      values["gap"] = jsonInt(preferences, Preference::gap.name);
+    for (const auto *key : {Preference::gap.name, Preference::outerGap.name})
+      if (preferences.contains(key))
+        values[key] = jsonInt(preferences, key);
   }
 
   // Settings a former layout of this template stored are left out.

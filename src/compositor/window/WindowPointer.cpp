@@ -1,6 +1,5 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/layout/FreeformLayout.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowTemplate.hpp"
@@ -17,13 +16,6 @@ namespace {
 
 // xdg-shell edges.
 constexpr std::uint32_t edgeTop = 1, edgeBottom = 2, edgeLeft = 4, edgeRight = 8;
-
-// Stacking: windows overlap and the pointer moves and resizes them freely.
-bool freeform(const WindowTemplate *windowTemplate, const ClientWindow &client) {
-  return windowTemplate && windowTemplate->allowOverlap &&
-         windowTemplate->clientMoveResize && !client.state.floating;
-}
-
 
 std::uint32_t nearestEdges(const Rect &geometry, Point point) {
   std::uint32_t edges = 0;
@@ -59,57 +51,6 @@ Rect resizedGeometry(const Rect &start, std::uint32_t edges, Point moved,
   return Rect(left, top, right - left, bottom - top);
 }
 
-// `geometry` shifted so that an edge within `distance` of the area's edges or
-// of a neighbour's lands on it, like magnetic window borders.
-Rect snapped(Rect geometry, const Rect &area, const std::vector<Rect> &others,
-             int distance) {
-  int bestX = distance + 1, bestY = distance + 1, shiftX = 0, shiftY = 0;
-  const auto consider = [](int edge, int target, int &best, int &shift) {
-    if (std::abs(target - edge) < best) {
-      best = std::abs(target - edge);
-      shift = target - edge;
-    }
-  };
-  const int left = geometry.x(), right = geometry.x() + geometry.width();
-  const int top = geometry.y(), bottom = geometry.y() + geometry.height();
-  consider(left, area.x(), bestX, shiftX);
-  consider(right, area.x() + area.width(), bestX, shiftX);
-  consider(top, area.y(), bestY, shiftY);
-  consider(bottom, area.y() + area.height(), bestY, shiftY);
-  for (const auto &other : others) {
-    const int otherRight = other.x() + other.width();
-    const int otherBottom = other.y() + other.height();
-    if (top < otherBottom && bottom > other.y())
-      for (const int target : {other.x(), otherRight}) {
-        consider(left, target, bestX, shiftX);
-        consider(right, target, bestX, shiftX);
-      }
-    if (left < otherRight && right > other.x())
-      for (const int target : {other.y(), otherBottom}) {
-        consider(top, target, bestY, shiftY);
-        consider(bottom, target, bestY, shiftY);
-      }
-  }
-  geometry.translate(shiftX, shiftY);
-  return geometry;
-}
-
-// Where a window dragged with the pointer at `cursor` quick-tiles: the left or
-// right half (a quarter near a corner), or the top edge alone, which maximizes.
-std::uint32_t quickTileEdges(PointF cursor, Size output) {
-  const int edge = WindowTuning::quickTileEdge;
-  std::uint32_t edges = cursor.x() < edge                   ? edgeLeft
-                        : cursor.x() >= output.width() - edge ? edgeRight
-                                                              : 0;
-  if (!edges)
-    return cursor.y() < edge ? edgeTop : 0;
-  if (cursor.y() < output.height() / 4.0)
-    edges |= edgeTop;
-  else if (cursor.y() >= output.height() * 3 / 4.0)
-    edges |= edgeBottom;
-  return edges;
-}
-
 // The layout's slot for `client` on the current workspace.
 const WindowPlacement *slotOf(const WorkspaceLayoutSnapshot &snapshot,
                               const ClientWindow &client) {
@@ -130,25 +71,9 @@ void WaylandCompositor::Impl::startWindowPointer(ClientWindow *client,
   pointerClientGrab = clientGrab;
   pointerResizeEdges = edges;
   pointerResize = edges != 0;
-  pointerQuickTile = 0;
-  const bool stacking = freeform(q->windowTemplate_, *client);
-  const auto snapshot = q->windowLayout_->snapshot(client->state.workspace);
-  const auto *slot = slotOf(snapshot, *client);
-  const bool tiled = stacking && slot && jsonInt(slot->metadata, "tile") != 0;
-  // A maximized or tiled stacking window being moved keeps its place until the
-  // pointer moves, then goes back to its own size under it.
-  pointerRestore = stacking && !pointerResize && (client->state.maximized || tiled);
-  if (client->state.maximized && !pointerRestore) {
+  if (client->state.maximized) {
     q->setMaximized(client, false);
     q->arrange();
-  }
-  // Resizing a tiled window starts from the tile and leaves it.
-  if (tiled && pointerResize) {
-    const auto &geometry = client->layout.geometry;
-    performWindowLayoutAction(*q->windowLayout_, *q->windowTemplate_, "place",
-                              {{"window", client->id}, {"x", geometry.x()},
-                               {"y", geometry.y()}, {"width", geometry.width()},
-                               {"height", geometry.height()}});
   }
   pointerLast = PointF(input->x(), input->y());
   pointerOrigin = pointerLast;
@@ -283,38 +208,31 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
   return 0;
 }
 
-void WaylandCompositor::Impl::showQuickTile(uint32_t edges, const Rect &outline,
-                                            ClientWindow *client) {
-  pointerQuickTile = edges;
-  showOutline(edges ? outline : Rect(), client);
-}
-
 void WaylandCompositor::Impl::showOutline(const Rect &outline,
                                           ClientWindow *client) {
   if (!outline.isValid() || !client || !client->scene.tree || !server) {
-    if (quickTileOutline)
-      quickTileOutline->setEnabled(false);
+    if (dropOutline)
+      dropOutline->setEnabled(false);
     return;
   }
   auto &normal = server->layers().normal;
-  if (!quickTileOutline)
-    quickTileOutline = std::make_unique<kwx::scene::RectNode>(
+  if (!dropOutline)
+    dropOutline = std::make_unique<kwx::scene::RectNode>(
         normal, 1, 1, kwx::render::Color{0.3f, 0.3f, 0.3f, 0.3f});
-  quickTileOutline->setSize(outline.width(), outline.height());
-  quickTileOutline->setPosition(outline.x(), outline.y());
-  quickTileOutline->setEnabled(true);
+  dropOutline->setSize(outline.width(), outline.height());
+  dropOutline->setPosition(outline.x(), outline.y());
+  dropOutline->setEnabled(true);
   // Under the window being dragged, above the others.
   if (client->scene.tree->parent() == &normal)
-    quickTileOutline->placeBelow(*client->scene.tree);
+    dropOutline->placeBelow(*client->scene.tree);
 }
 
 bool WaylandCompositor::Impl::beginClientWindowPointer(ClientWindow *client,
                                                        uint32_t edges) {
   if (!client || !q->windowTemplate_ || pointerWindow || !client->surface())
     return false;
-  // A titlebar move works in both tiling and stacking: in tiling it chooses
-  // another slot to swap with; a stacking window follows the pointer. Resizing
-  // obeys the active template.
+  // A titlebar move picks where the window lands among the others (a
+  // floating window follows the pointer); resizing moves the splits.
   if (edges == 0) {
     if (!windowAllowsPointerInteraction(*q->windowTemplate_, *client))
       return false;
@@ -344,24 +262,6 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     return true;
   }
   auto *client = found->get();
-  const auto configureDragged = [this, client]() {
-    const auto snapshot = q->windowLayout_->snapshot(q->workspace_);
-    for (const auto &slot : snapshot.columns) {
-      bool ownsWindow = slot.window == static_cast<LayoutWindowId>(client->id);
-      if (!ownsWindow) {
-        for (const auto &member : jsonArray(slot.metadata, "members"))
-          if (jsonAsInteger(member) == client->id) {
-            ownsWindow = true;
-            break;
-          }
-      }
-      if (!ownsWindow)
-        continue;
-      q->configure(client, slot.geometry);
-      return true;
-    }
-    return false;
-  };
   const PointF current(input->x(), input->y());
   const Point delta = (current - pointerLast).toPoint();
   pointerLast = current;
@@ -417,67 +317,6 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     }
     showOutline(landing, client);
   };
-  if (freeform(q->windowTemplate_, *client)) {
-    const auto area = q->workArea();
-    if (pointerRestore) {
-      if (std::hypot(current.x() - pointerOrigin.x(),
-                     current.y() - pointerOrigin.y()) <
-          WindowTuning::restoreDragDistance)
-        return true;
-      // Back to its own size, the pointer as far across it as it was.
-      const Rect from = client->layout.geometry;
-      const auto *slot = slotOf(snapshot, *client);
-      Size size = slot ? slot->geometry.size() : from.size();
-      if (slot && jsonInt(slot->metadata, "tile")) {
-        size = Size(jsonInt(slot->metadata, "restoreWidth"),
-                    jsonInt(slot->metadata, "restoreHeight"));
-        performWindowLayoutAction(*q->windowLayout_, *q->windowTemplate_, "tile",
-                                  {{"window", client->id}, {"edges", 0}});
-      }
-      if (client->state.maximized)
-        q->setMaximized(client, false);
-      if (!size.isValid())
-        size = from.size();
-      const double across =
-          (current.x() - from.x()) / std::max(1, from.width());
-      const int left = static_cast<int>(std::lround(current.x() - across * size.width()));
-      const int top = std::clamp(from.y(), static_cast<int>(current.y()) - size.height() + 1,
-                                 static_cast<int>(current.y()));
-      pointerStartGeometry = Rect(left, top, size.width(), size.height());
-      pointerOrigin = current;
-      pointerRestore = false;
-      performWindowLayoutAction(
-          *q->windowLayout_, *q->windowTemplate_, "place",
-          {{"window", client->id}, {"x", left}, {"y", top},
-           {"width", size.width()}, {"height", size.height()}});
-      q->arrange();
-      return true;
-    }
-    Rect target;
-    if (pointerResize) {
-      target = resizedGeometry(pointerStartGeometry, pointerResizeEdges,
-                               (current - pointerOrigin).toPoint(), minimum, area);
-    } else {
-      std::vector<Rect> others;
-      for (const auto &slot : snapshot.columns)
-        if (slot.window != static_cast<LayoutWindowId>(client->id) &&
-            !slot.minimized && slot.geometry.isValid())
-          others.push_back(slot.geometry);
-      target = snapped(pointerStartGeometry.translated(
-                           (current - pointerOrigin).toPoint()),
-                       area, others, WindowTuning::snapDistance);
-      const auto edges = quickTileEdges(current, outputSize());
-      showQuickTile(edges, edges == edgeTop ? area : quickTileRect(area, edges),
-                    client);
-    }
-    performWindowLayoutAction(
-        *q->windowLayout_, *q->windowTemplate_, "place",
-        {{"window", client->id}, {"x", target.x()}, {"y", target.y()},
-         {"width", target.width()}, {"height", target.height()}});
-    if (!configureDragged())
-      q->arrange();
-    return true;
-  }
   if (pointerResize) {
     const Point moved = (current - pointerOrigin).toPoint();
     performWindowLayoutAction(
@@ -513,10 +352,8 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
 
 void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
   const int moving = pointerWindow, target = pointerTarget, edge = pointerEdge;
-  const auto quickTile = pointerQuickTile;
   pointerTarget = pointerEdge = 0;
-  pointerRestore = false;
-  showQuickTile(0, {}, nullptr);
+  showOutline({}, nullptr);
   for (const auto &client : q->clients_)
     if (client->id == moving) {
       client->layout.manualResize = false;
@@ -530,15 +367,6 @@ void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
     else
       performWindowLayoutAction(*q->windowLayout_, *q->windowTemplate_, "swap",
                                 {{"window", moving}, {"target", target}});
-  }
-  // Dropped at a screen edge: a stacking window fills that half or quarter,
-  // or the screen from the top edge, springing there.
-  if (apply && quickTile && !pointerResize) {
-    if (auto *client = q->clientById(moving); client && quickTile == edgeTop)
-      q->setMaximized(client, true);
-    else
-      performWindowLayoutAction(*q->windowLayout_, *q->windowTemplate_, "tile",
-                                {{"window", moving}, {"edges", quickTile}});
   }
   pointerResize = pointerClientGrab = pointerFollowing = false;
   pointerButton = pointerResizeEdges = 0;
