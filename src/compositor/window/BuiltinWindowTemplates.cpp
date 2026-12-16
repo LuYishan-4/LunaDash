@@ -1,5 +1,5 @@
 #include "compositor/layout/FreeformLayout.hpp"
-#include "compositor/layout/ScrollingLayout.hpp"
+#include "compositor/layout/DwindleLayout.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 
 namespace LunaDash {
@@ -7,8 +7,8 @@ namespace {
 std::unique_ptr<WindowLayout> createFreeformLayout() {
   return std::make_unique<FreeformLayout>();
 }
-std::unique_ptr<WindowLayout> createScrollingLayout() {
-  return std::make_unique<ScrollingLayout>();
+std::unique_ptr<WindowLayout> createDwindleLayout() {
+  return std::make_unique<DwindleLayout>();
 }
 
 
@@ -53,26 +53,35 @@ Json commonActions() {
       {"center", windowLayoutAction("Center window", {{"window", window}}, true)}};
 }
 Json tilingActions() {
-  auto actions = commonActions();
-  actions.erase("move-by");
   const auto window = windowLayoutIntegerParameter(1, 2147483647, 1);
-  actions["group-direction"] = windowLayoutAction("Group in direction",
-      {{"window", window}, {"workspace", windowLayoutIntegerParameter(0, 2147483647)},
-       {"dx", windowLayoutIntegerParameter(-1, 1)}, {"dy", windowLayoutIntegerParameter(-1, 1)}}, false, true);
-  actions["group-with"] = windowLayoutAction("Group with window", {{"window", window}, {"target", window}});
-  actions["expel"] = windowLayoutAction("Expel from group", {{"window", window}});
+  const auto workspace = windowLayoutIntegerParameter(0, 2147483647);
+  const auto step = windowLayoutIntegerParameter(-1, 1);
   const auto after = Json::object({{"type", "boolean"}, {"default", true}});
-  actions["insert-beside"] = windowLayoutAction("Insert beside window",
-      {{"window", window}, {"target", window}, {"after", after}});
-  actions["insert-column"] = windowLayoutAction("Insert as a column beside window",
-      {{"window", window}, {"target", window}, {"after", after}});
-  // xdg edges dragged by (dx, dy) since the window was this size.
+  // xdg edges: top 1, bottom 2, left 4, right 8.
+  const auto edges = windowLayoutIntegerParameter(1, 15, 1);
   const auto moved = windowLayoutIntegerParameter(-32768, 32768);
   const auto size = windowLayoutIntegerParameter(1, 32768, 1);
-  actions["resize-edges"] = windowLayoutAction("Resize from its edges",
-      {{"window", window}, {"edges", windowLayoutIntegerParameter(1, 15, 1)},
-       {"width", size}, {"height", size}, {"dx", moved}, {"dy", moved}});
-  return actions;
+  return {
+      {"focus-direction", windowLayoutAction("Directional focus",
+          {{"workspace", workspace}, {"dx", step}, {"dy", step}}, false, true)},
+      {"move-direction", windowLayoutAction("Move window",
+          {{"window", window}, {"workspace", workspace}, {"dx", step}, {"dy", step}},
+          false, true)},
+      {"swap", windowLayoutAction("Swap windows", {{"window", window}, {"target", window}})},
+      // Into the target's place, splitting it on one side.
+      {"split-into", windowLayoutAction("Split a window",
+          {{"window", window}, {"target", window}, {"edges", edges}})},
+      {"insert-beside", windowLayoutAction("Insert below or above a window",
+          {{"window", window}, {"target", window}, {"after", after}})},
+      {"insert-column", windowLayoutAction("Insert beside a window",
+          {{"window", window}, {"target", window}, {"after", after}})},
+      {"toggle-split", windowLayoutAction("Toggle the split direction", {{"window", window}})},
+      {"split-ratio", windowLayoutAction("Resize within the split",
+          {{"window", window}, {"percent", windowLayoutIntegerParameter(-90, 90)}})},
+      // xdg edges dragged by (dx, dy) since the window was this size.
+      {"resize-edges", windowLayoutAction("Resize from its edges",
+          {{"window", window}, {"edges", edges}, {"width", size}, {"height", size},
+           {"dx", moved}, {"dy", moved}})}};
 }
 
 Json stackingActions() {
@@ -108,29 +117,23 @@ WindowTemplate stackingTemplate() {
   value.motion = defaultWindowMotion();
   return value;
 }
-// Tiling: niri-like scrollable columns. New windows open as a column beside
-// the focused one, and a maximized column fills the screen while its
-// neighbours stay beside it, off screen.
+// Tiling: windows split the screen between them (dwindle). A new window
+// splits the focused one along its longer side; a closed one's place goes back
+// to its neighbour. `gap` is between windows, `outerGap` around them.
 WindowTemplate tilingTemplate() {
   static const Json schema{
       {"gap", Json::object({{"type", "integer"},
                            {"default", 12},
                            {"minimum", 0},
                            {"maximum", 64},
-                           {"label", "Window gaps"}})},
-      {"columnWidth", Json::object({{"type", "integer"},
-                                   {"default", 50},
-                                   {"minimum", 20},
-                                   {"maximum", 100},
-                                   {"label", "New column width (% of the screen)"}})},
-      {"centerFocusedColumn", Json::object({{"type", "string"},
-                                           {"default", "never"},
-                                           {"enum", Json{"never", "always"}},
-                                           {"label", "Center the focused column"},
-                                           {"description", "Never scrolls only as far as needed to show the focused column."},
-                                           {"control", "select"}})}};
+                           {"label", "Gaps between windows"}})},
+      {"outerGap", Json::object({{"type", "integer"},
+                                {"default", 12},
+                                {"minimum", 0},
+                                {"maximum", 64},
+                                {"label", "Gaps at the screen edges"}})}};
   static const auto actions = tilingActions();
-  WindowTemplate value{"tiling", &createScrollingLayout, false, false, false,
+  WindowTemplate value{"tiling", &createDwindleLayout, false, false, false,
                        schema, windowTemplateDefaults(schema), actions,
                        defaultWindowAnimation()};
   value.layoutMode = "tiling";

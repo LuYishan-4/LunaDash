@@ -110,7 +110,7 @@ ludash_shell_renderer_dep = declare_dependency(link_with: ludash_shell_renderer,
 
 ludash_tiling = static_library('ludash-tiling',
     'layout/FreeformLayout.cpp',
-    'layout/ScrollingLayout.cpp',
+    'layout/DwindleLayout.cpp',
     'window/BuiltinWindowTemplates.cpp',
     'window/WindowTemplate.cpp',
     include_directories: src_include,

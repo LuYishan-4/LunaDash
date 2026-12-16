@@ -32,9 +32,6 @@ inline constexpr double restoreDragDistance = 6.0;
 // Switching between tiling and stacking, windows travel to their new places
 // on this softer spring (about half a second), so the move can be followed.
 inline constexpr SceneSpring styleSwitchSpring{110.0, 1.0, 0.5, 10.0};
-// Widen/narrow column shortcuts.
-inline constexpr int columnResizeStep = 80;
-inline constexpr int columnMinimumWidth = 120;
 
 // The workspace overview: workspaces shrink to this scale, stacked with this gap
 // (in screen pixels before scaling), zooming on this spring (in units of the zoom).

@@ -4,7 +4,6 @@
 #include "core/text/Text.hpp"
 
 #include <charconv>
-#include <climits>
 #include <cstdint>
 
 namespace LunaDash {
@@ -24,23 +23,6 @@ std::optional<int> textWindowId(const std::string &text) {
   if (!id || *id <= 0)
     return std::nullopt;
   return id;
-}
-
-bool groupWindowIds(const std::string &text, int *window, int *target) {
-  const auto object = parseJsonObject(text);
-  if (!object.is_object())
-    return false;
-  const auto left = jsonValue(object, "window");
-  const auto right = jsonValue(object, "target");
-  if (!left.is_number() || !right.is_number())
-    return false;
-  const std::int64_t a = jsonAsInteger(left);
-  const std::int64_t b = jsonAsInteger(right);
-  if (a <= 0 || b <= 0 || a > INT_MAX || b > INT_MAX || a == b)
-    return false;
-  *window = static_cast<int>(a);
-  *target = static_cast<int>(b);
-  return true;
 }
 
 } // namespace LunaDash

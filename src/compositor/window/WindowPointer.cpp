@@ -235,16 +235,18 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
     if (!candidate->state.mapped || candidate->state.minimized ||
         !geometry.isValid())
       continue;
-    if (geometry.adjusted(border, border, -border, -border).contains(point))
-      return 0;
-    if (!geometry.adjusted(-border, -border, border, border).contains(point))
-      continue;
     int inner = 0, outer = border;
     if (!windowAllowsClientMoveResize(*q->windowTemplate_, *candidate)) {
+      // Tiles: each takes the gap up to its middle, so the whole gap between
+      // two windows drags the split between them.
       const int gap = q->layoutGap();
       inner = std::max(0, (border - gap + 1) / 2);
-      outer = std::min(border, gap + inner);
+      outer = std::max(std::min(border, gap + inner), gap / 2 + 1);
     }
+    if (geometry.adjusted(border, border, -border, -border).contains(point))
+      return 0;
+    if (!geometry.adjusted(-outer, -outer, outer, outer).contains(point))
+      continue;
     const Rect inside = geometry.adjusted(inner, inner, -inner, -inner);
     std::uint32_t edges = 0;
     if (!candidate->state.maximized && !inside.contains(point) &&
@@ -284,7 +286,12 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
 void WaylandCompositor::Impl::showQuickTile(uint32_t edges, const Rect &outline,
                                             ClientWindow *client) {
   pointerQuickTile = edges;
-  if (!edges || !client || !client->scene.tree || !server) {
+  showOutline(edges ? outline : Rect(), client);
+}
+
+void WaylandCompositor::Impl::showOutline(const Rect &outline,
+                                          ClientWindow *client) {
+  if (!outline.isValid() || !client || !client->scene.tree || !server) {
     if (quickTileOutline)
       quickTileOutline->setEnabled(false);
     return;
@@ -376,26 +383,39 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     return true;
   }
   const auto snapshot = q->windowLayout_->snapshot(q->workspace_);
-  const auto updateSwapTarget = [this, &snapshot, &current] {
+  // The window under the pointer and where on it the dragged one lands: its
+  // middle third swaps the two, nearer a side splits it there (pointerEdge,
+  // xdg edges). The landing place is outlined under the dragged window.
+  const auto updateDropTarget = [this, &snapshot, &current, client] {
     pointerTarget = 0;
     pointerEdge = 0;
+    Rect landing;
     for (int index = snapshot.columns.size() - 1; index >= 0; --index) {
       const auto &slot = snapshot.columns[index];
+      const Rect g = slot.geometry;
       if (slot.window == static_cast<LayoutWindowId>(pointerWindow) ||
-          slot.minimized || !slot.geometry.contains(current.toPoint()))
+          slot.minimized || !g.isValid() || !g.contains(current.toPoint()))
         continue;
       pointerTarget = static_cast<int>(slot.window);
-      // Direct titlebar dragging means exchange. Modifier-assisted dragging
-      // keeps the older top/bottom insertion gesture for grouped tiling.
-      if (!pointerClientGrab) {
-        const int edge = std::min(24, slot.geometry.height() / 4);
-        pointerEdge =
-            current.y() < slot.geometry.top() + edge       ? -1
-            : current.y() > slot.geometry.bottom() - edge ? 1
-                                                           : 0;
+      const double across = (current.x() - g.x()) / g.width() - 0.5;
+      const double down = (current.y() - g.y()) / g.height() - 0.5;
+      const int gap = q->layoutGap();
+      const int halfWidth = std::max(1, (g.width() - gap) / 2);
+      const int halfHeight = std::max(1, (g.height() - gap) / 2);
+      if (std::abs(across) < 1.0 / 6 && std::abs(down) < 1.0 / 6) {
+        landing = g;
+      } else if (std::abs(across) >= std::abs(down)) {
+        pointerEdge = across < 0 ? edgeLeft : edgeRight;
+        landing = Rect(across < 0 ? g.x() : g.right() + 1 - halfWidth, g.y(),
+                       halfWidth, g.height());
+      } else {
+        pointerEdge = down < 0 ? edgeTop : edgeBottom;
+        landing = Rect(g.x(), down < 0 ? g.y() : g.bottom() + 1 - halfHeight,
+                       g.width(), halfHeight);
       }
       break;
     }
+    showOutline(landing, client);
   };
   if (freeform(q->windowTemplate_, *client)) {
     const auto area = q->workArea();
@@ -487,13 +507,12 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     auto &node = *client->scene.tree;
     node.setPosition(node.x() + delta.x(), node.y() + delta.y());
   }
-  updateSwapTarget();
+  updateDropTarget();
   return true;
 }
 
 void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
   const int moving = pointerWindow, target = pointerTarget, edge = pointerEdge;
-  const bool directMove = pointerClientGrab;
   const auto quickTile = pointerQuickTile;
   pointerTarget = pointerEdge = 0;
   pointerRestore = false;
@@ -504,10 +523,10 @@ void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
       setClientResizing(client.get(), false);
     }
   if (apply && !pointerResize && target && q->windowTemplate_) {
-    if (edge && !directMove)
+    if (edge)
       performWindowLayoutAction(
-          *q->windowLayout_, *q->windowTemplate_, "insert-beside",
-          {{"window", moving}, {"target", target}, {"after", edge > 0}});
+          *q->windowLayout_, *q->windowTemplate_, "split-into",
+          {{"window", moving}, {"target", target}, {"edges", edge}});
     else
       performWindowLayoutAction(*q->windowLayout_, *q->windowTemplate_, "swap",
                                 {{"window", moving}, {"target", target}});

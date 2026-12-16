@@ -201,6 +201,8 @@ public:
 
   // Moving and resizing windows with the pointer (WindowPointer.cpp).
   int pointerWindow = 0;
+  // The tile a dragged window is over, and the xdg edge it splits it on (0
+  // swaps the two).
   int pointerTarget = 0;
   int pointerEdge = 0;
   bool pointerResize = false;
@@ -234,6 +236,8 @@ public:
   std::uint32_t resizableEdges(const ClientWindow &client) const;
   void startWindowPointer(ClientWindow *client, std::uint32_t button,
                           std::uint32_t edges, bool clientGrab);
+  // A translucent outline under `client` at `outline`; hidden when invalid.
+  void showOutline(const Rect &outline, ClientWindow *client);
   void showQuickTile(std::uint32_t edges, const Rect &outline,
                      ClientWindow *client);
   bool updateWindowPointer();

@@ -694,7 +694,7 @@ bool WaylandCompositor::overviewAxis(double delta, bool horizontal,
     synchronizeWindowFocus();
   }
   if (horizontal)
-    runAction(step > 0 ? "focus-column-right" : "focus-column-left");
+    runAction(step > 0 ? "focus-window-right" : "focus-window-left");
   else
     selectWorkspace(std::clamp(workspace_ + step, 0, std::max(0, workspaceCount() - 1)));
   return true;

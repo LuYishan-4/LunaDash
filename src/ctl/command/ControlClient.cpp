@@ -186,7 +186,7 @@ int ControlClient::run(int argc, char **argv) {
            "get-version|get-workspaces|get-clients|get-layout|get-outputs|"
            "get-inputs|get-keybindings|get-appearance|get-wallpaper|"
            "get-session|get-renderer|"
-           "debug|workspace|focus|group-window|expel-window|minimize|close|"
+           "debug|workspace|focus|minimize|close|"
            "action|bind|unbind|reset-keybindings|shortcut-capture|"
            "capture|screenshot|display-"
            "configure|display-confirm|"
@@ -199,7 +199,6 @@ int ControlClient::run(int argc, char **argv) {
                       "window-layout-settings|window-layout-action|quit [value]\n"
            "  debug [help|json|TOPIC|watch|log|bundle]  diagnostics, see "
            "`lunadashctl debug help`\n"
-           "  group-window value: {\"window\":ID,\"target\":ID}\n"
            "  launch-with-x11 -- program [argument ...]\n";
     return 2;
   }

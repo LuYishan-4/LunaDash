@@ -302,11 +302,12 @@ private:
   Rect floatingGeometry(const ClientWindow &client, const Rect &area) const;
   // Places windows anew when stacking takes over (arrange()).
   void placeSwitchedToStacking();
+  // Between windows, and between the windows and the screen's edges.
   int layoutGap() const;
+  int outerGap() const;
   Rect workArea() const;
   Json currentWindowLayoutSettings() const;
-  // The window template in use: tiling in its fill or scrolling mode, or
-  // stacking.
+  // The window template in use: tiling (splits) or stacking.
   std::string selectedWindowTemplateKey() const;
   bool updateWindowLayoutSettings(const Json &changes, std::string *error);
   bool performLayoutAction(const std::string &action, const Json &payload);
