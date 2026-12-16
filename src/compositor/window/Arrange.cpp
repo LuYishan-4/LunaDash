@@ -449,6 +449,11 @@ void WaylandCompositor::arrange() {
       !focused_->state.minimized && focused_->state.workspace == workspace_)
     raiseWithDialogs(focused_);
 
+  // Animations step on frames, and a move that starts where the window is
+  // damages nothing: ask for the first frame, the motion asks for the rest.
+  if (windowAnimations_ && windowAnimations_->activeCount() > 0)
+    d->scheduleFrames();
+
   d->styleSwitch = false;
   d->updateWindowEffects();
   publishWorkspaces();
