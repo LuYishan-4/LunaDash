@@ -9,6 +9,8 @@ namespace LunaDash::WindowTuning {
 inline constexpr int workspaceSlideGap = 48;
 
 inline constexpr Size defaultFloatingSize{720, 500};
+// Floating windows that would open on the same spot step this far apart.
+inline constexpr int cascadeStep = 32;
 
 inline constexpr int minimizeDropMinimum = 48;
 inline constexpr int minimizeDropDivisor = 6;

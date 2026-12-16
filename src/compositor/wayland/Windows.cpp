@@ -205,8 +205,7 @@ void WaylandCompositor::Impl::addX11Window(XWaylandSurface &window) {
   client->x11 = &window;
   client->state.workspace = q->workspace_;
   client->processId = window.pid();
-  client->state.floating =
-      window.overrideRedirect() || window.parent() || window.modal();
+  client->state.floating = clientWantsFloating(*client);
   client->utility = window.overrideRedirect();
   client->layout.preferredFloatingSize =
       Size(std::max(1, window.width()), std::max(1, window.height()));

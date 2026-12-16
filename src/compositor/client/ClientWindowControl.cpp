@@ -55,6 +55,28 @@ void configureXdg(ClientWindow &client, const Size &size) {
   sendConfigure(client, next);
 }
 
+// X11 window types that are not application main windows.
+constexpr std::uint32_t kFloatingX11Types =
+    kwx::xproto::Dialog | kwx::xproto::Utility | kwx::xproto::Toolbar |
+    kwx::xproto::Splash | kwx::xproto::Menu | kwx::xproto::DropdownMenu |
+    kwx::xproto::PopupMenu | kwx::xproto::Tooltip | kwx::xproto::Notification |
+    kwx::xproto::Combo | kwx::xproto::Dnd;
+
+bool fixedSize(int minWidth, int minHeight, int maxWidth, int maxHeight) {
+  return minWidth > 0 && minHeight > 0 && minWidth == maxWidth &&
+         minHeight == maxHeight;
+}
+
+// Before its first map a window takes what it asks for; once shown, it only
+// starts floating (it is not pulled back into the tiles by a new hint).
+void updateFloating(ClientWindow &client) {
+  const bool floating = clientWantsFloating(client);
+  if (!client.layout.initialStateSet)
+    client.state.floating = floating;
+  else if (floating)
+    client.state.floating = true;
+}
+
 void readX11Metadata(ClientWindow &client) {
   const auto &window = *client.x11;
   client.title = sanitizedUtf8(window.title());
@@ -62,11 +84,7 @@ void readX11Metadata(ClientWindow &client) {
                                                          : window.appClass());
   client.processId = window.pid();
   client.utility = window.overrideRedirect();
-  const bool transient = window.parent() || window.modal();
-  if (!client.layout.initialStateSet)
-    client.state.floating = client.utility || transient;
-  else if (transient)
-    client.state.floating = true;
+  updateFloating(client);
 }
 
 void readXdgMetadata(ClientWindow &client) {
@@ -74,11 +92,7 @@ void readXdgMetadata(ClientWindow &client) {
   client.title = sanitizedUtf8(toplevel.title());
   client.appId = sanitizedUtf8(toplevel.appId());
   client.utility = isUtilityWindow(client.appId);
-  const bool dialog = toplevel.parent() || toplevel.layerParent();
-  if (!client.layout.initialStateSet)
-    client.state.floating = dialog;
-  else if (dialog)
-    client.state.floating = true;
+  updateFloating(client);
 }
 
 } // namespace
@@ -113,6 +127,30 @@ bool clientIsTransientOf(const ClientWindow *client,
     }
   }
   return false;
+}
+
+bool clientWantsFloating(const ClientWindow &client) {
+  if (client.x11) {
+    const auto &window = *client.x11;
+    const auto &hints = window.sizeHints();
+    return window.overrideRedirect() || window.parent() || window.modal() ||
+           (window.windowTypes() & kFloatingX11Types) ||
+           fixedSize(hints.minWidth, hints.minHeight, hints.maxWidth,
+                     hints.maxHeight);
+  }
+  if (client.toplevel) {
+    const auto &toplevel = *client.toplevel;
+    const auto minimum = toplevel.minSize();
+    const auto maximum = toplevel.maxSize();
+    return toplevel.parent() || toplevel.layerParent() ||
+           fixedSize(minimum.width, minimum.height, maximum.width,
+                     maximum.height);
+  }
+  return false;
+}
+
+bool clientIsSplash(const ClientWindow &client) {
+  return client.x11 && (client.x11->windowTypes() & kwx::xproto::Splash);
 }
 
 bool clientIsLayerDialog(const ClientWindow *client) {

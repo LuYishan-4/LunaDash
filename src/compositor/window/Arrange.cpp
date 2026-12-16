@@ -108,16 +108,29 @@ Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
                              : WindowTuning::defaultFloatingSize;
   const Size bounded(std::min(preferred.width(), area.width()),
                      std::min(preferred.height(), area.height()));
-  // A dialog opens centred over the window it belongs to.
+  // A dialog opens centred over the window it belongs to; a splash screen,
+  // or a window with nothing to belong to, centred on the screen.
   Rect over = area;
-  for (const auto &candidate : clients_)
-    if (clientIsTransientOf(&client, candidate.get(), 1) &&
-        candidate->layout.geometry.isValid())
-      over = candidate->layout.geometry;
-  const Rect centered(over.x() + (over.width() - bounded.width()) / 2,
-                      over.y() + (over.height() - bounded.height()) / 2,
-                      bounded.width(), bounded.height());
-  auto geometry = client.layout.manualGeometry.isValid()
+  if (!clientIsSplash(client))
+    for (const auto &candidate : clients_)
+      if (clientIsTransientOf(&client, candidate.get(), 1) &&
+          candidate->layout.geometry.isValid())
+        over = candidate->layout.geometry;
+  Rect centered(over.x() + (over.width() - bounded.width()) / 2,
+                over.y() + (over.height() - bounded.height()) / 2,
+                bounded.width(), bounded.height());
+  // Others already there: step down and right, so each stays in sight.
+  const auto taken = [&](const Rect &place) {
+    return std::ranges::any_of(clients_, [&](const auto &other) {
+      return other.get() != &client && other->state.mapped &&
+             other->state.floating && !other->state.minimized &&
+             other->state.workspace == client.state.workspace &&
+             other->layout.geometry.topLeft() == place.topLeft();
+    });
+  };
+  for (int step = 0; step < 8 && taken(centered); ++step)
+    centered.translate(WindowTuning::cascadeStep, WindowTuning::cascadeStep);
+  auto geometry = client.layout.manualGeometry.isValid() && !clientIsSplash(client)
                       ? client.layout.manualGeometry
                       : centered;
   geometry.setSize(geometry.size().boundedTo(area.size()));

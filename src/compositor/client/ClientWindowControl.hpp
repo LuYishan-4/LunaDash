@@ -15,6 +15,12 @@ bool clientIsTransientOf(const ClientWindow *client,
 // A dialog of a shown layer surface (a portal dialog a shell panel opened):
 // it goes above that layer and has the keyboard.
 bool clientIsLayerDialog(const ClientWindow *client);
+// Windows that are not tiled but float at their own size: dialogs and other
+// windows with a parent, X11 dialogs, menus, splash screens and the like, and
+// windows of a fixed size (their minimum and maximum sizes are the same).
+bool clientWantsFloating(const ClientWindow &client);
+// A splash screen (X11): centred on the screen, whatever its position.
+bool clientIsSplash(const ClientWindow &client);
 void setClientActivated(ClientWindow *client, bool active);
 void closeClient(ClientWindow *client);
 void setClientMinimizedHint(ClientWindow *client, bool minimized);
