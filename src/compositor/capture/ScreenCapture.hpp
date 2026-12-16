@@ -30,7 +30,7 @@ public:
   bool busy() const;
 
 
-  //debug return
+  // What the capture is doing, as the capture commands and status report it.
   constexpr std::string_view phase() const noexcept {
     if (phase_ & PhaseFailed)
       return "failed";

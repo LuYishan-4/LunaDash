@@ -152,7 +152,7 @@ bool WaylandCompositor::startControlServer() {
           const auto response =
               document.is_object() ? control(document) : *invalidCommand();
           // A command may have changed what subscribers follow.
-          if (!method.starts_with("get-") && method != "debug")
+          if (!method.starts_with("get-"))
             scheduleEvents();
           return jsonCompact(response);
         },

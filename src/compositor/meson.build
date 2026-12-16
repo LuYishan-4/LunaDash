@@ -248,7 +248,6 @@ if session == 'wayland'
         'session/ShellHold.cpp',
         'session/ShellLocation.cpp',
         'session/ShellRequests.cpp',
-        'wayland/DebugSnapshot.cpp',
         'wayland/Layers.cpp',
         'wayland/Runtime.cpp',
         'wayland/WaylandCompositor.cpp',

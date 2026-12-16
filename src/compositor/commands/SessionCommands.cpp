@@ -11,9 +11,6 @@ void CompositorCommands::registerSessionCommands(CommandRegistry &registry) {
   using C = WaylandCompositor;
   using R = CommandRequest;
 
-  registry.add("debug", [](C &c, const R &) -> CommandResult {
-    return c.debugSnapshot();
-  });
   registry.add("session-action", [](C &c, const R &r) -> CommandResult {
     std::string error;
     if (!isValidSessionAction(r.value) || !c.sessionActions_->execute(r.value, &error))

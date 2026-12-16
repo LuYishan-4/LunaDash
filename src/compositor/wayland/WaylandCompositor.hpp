@@ -339,7 +339,6 @@ private:
   // IPC requests (compositor/commands/CommandTable.cpp).
   Json control(const Json &request);
   // Diagnostics beyond state(): input focus, cursor, layers, helpers, frame timing.
-  Json debugSnapshot() const;
 
   // Window focus and state (compositor/window/WindowFocus.cpp).
   void focus(ClientWindow *client);

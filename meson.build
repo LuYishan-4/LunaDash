@@ -112,7 +112,6 @@ executable(
     'lunadashctl',
     'src/ctl/Main.cpp',
     'src/ctl/command/ControlClient.cpp',
-    'src/ctl/command/DebugCommand.cpp',
     include_directories: src_include,
     dependencies: nlohmann_json_dep,
     install: true,

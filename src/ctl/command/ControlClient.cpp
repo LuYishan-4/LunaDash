@@ -1,7 +1,5 @@
 #include "ctl/command/ControlClient.hpp"
 
-#include "ctl/command/DebugCommand.hpp"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -186,7 +184,7 @@ int ControlClient::run(int argc, char **argv) {
            "get-version|get-workspaces|get-clients|get-layout|get-outputs|"
            "get-inputs|get-keybindings|get-appearance|get-wallpaper|"
            "get-session|get-renderer|"
-           "debug|workspace|focus|minimize|close|"
+           "workspace|focus|minimize|close|"
            "action|bind|unbind|reset-keybindings|shortcut-capture|"
            "capture|screenshot|display-"
            "configure|display-confirm|"
@@ -197,15 +195,11 @@ int ControlClient::run(int argc, char **argv) {
            "open-settings|desktop-size|"
            "reset-preferences|default-apps|launch-default|"
                       "window-layout-settings|window-layout-action|quit [value]\n"
-           "  debug [help|json|TOPIC|watch|log|bundle]  diagnostics, see "
-           "`lunadashctl debug help`\n"
            "  launch-with-x11 -- program [argument ...]\n";
     return 2;
   }
 
   const std::string method(argv[1]);
-  if (method == "debug")
-    return DebugCommand(*this).run(argc - 2, argv + 2);
   std::string value = argc > 2 ? argv[2] : "";
   if (method == "launch-with-x11" && value == "--") {
     if (argc < 4 || argv[3][0] == '\0') {
