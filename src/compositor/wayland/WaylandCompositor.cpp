@@ -9,6 +9,7 @@
 #include "compositor/ipc/ControlServer.hpp"
 #include "compositor/session/SessionActions.hpp"
 #include "compositor/session/SessionEnvironment.hpp"
+#include "compositor/session/LoginKeyring.hpp"
 #include "compositor/session/SessionServices.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/session/ShellLocation.hpp"
@@ -186,6 +187,7 @@ WaylandCompositor::~WaylandCompositor() {
   lifecycle_.shuttingDown = true;
   cancelWallpaperPalette();
   videoWallpaper_->stop();
+  loginKeyring_.reset();
   sessionServices_.reset();
   screenCapture_.reset();
   dropStandbyShell();

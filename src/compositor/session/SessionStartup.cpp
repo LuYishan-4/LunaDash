@@ -1,5 +1,6 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
+#include "compositor/session/LoginKeyring.hpp"
 #include "compositor/session/SessionServices.hpp"
 #include "compositor/session/SessionTuning.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -130,6 +131,12 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
         // Applications may ask the portals at once; the shell hears from them
         // when they are up.
         startSession();
+        // The keyring's prompt reaches this display once activation knows it:
+        // ask for its password now, not when an application first needs it.
+        if (ok) {
+          loginKeyring_ = std::make_unique<LoginKeyring>();
+          loginKeyring_->unlock();
+        }
         if (!ok) {
           startAutostart();
           return;

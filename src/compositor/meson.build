@@ -52,9 +52,10 @@ ludash_session_environment_dep = declare_dependency(link_with: ludash_session_en
     include_directories: src_include, dependencies: nlohmann_json_dep)
 
 ludash_session_services = static_library('ludash-session-services',
+    'session/LoginKeyring.cpp',
     'session/SessionServices.cpp',
     include_directories: src_include,
-    dependencies: ludash_process_runner_dep,
+    dependencies: [ludash_process_runner_dep, ludash_log_dep, gio_dep],
 )
 ludash_session_services_dep = declare_dependency(link_with: ludash_session_services,
     include_directories: src_include, dependencies: ludash_process_runner_dep)

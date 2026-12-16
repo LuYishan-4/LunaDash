@@ -38,6 +38,7 @@ class WindowSwitcher;
 class ScreenCapture;
 class SessionActions;
 class SessionServices;
+class LoginKeyring;
 class KeyBindings;
 class VideoWallpaperPlayer;
 struct ClientWindow;
@@ -194,6 +195,7 @@ private:
   std::unique_ptr<ScreenCapture> screenCapture_;
   std::unique_ptr<SessionActions> sessionActions_;
   std::unique_ptr<SessionServices> sessionServices_;
+  std::unique_ptr<LoginKeyring> loginKeyring_;
   std::unique_ptr<KeyBindings> keyBindings_;
   std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
   std::unique_ptr<ControlServer> controlServer_;
