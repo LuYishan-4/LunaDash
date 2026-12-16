@@ -155,6 +155,9 @@ void WaylandCompositor::configure(ClientWindow *client,
   // Only the window under the pointer follows it directly; everything else,
   // the windows it pushes aside included, moves on the shared spring.
   const bool dragged = d->pointerWindow == client->id;
+  const auto kind = std::exchange(client->layout.stateTransition, false)
+                        ? SceneAnimation::Relayout::Maximize
+                        : SceneAnimation::Relayout::Layout;
   if (dragged && d->pointerFollowing) {
     // The pointer places it until it is dropped (finishWindowPointer).
   } else if (windowAnimations_)
@@ -163,7 +166,7 @@ void WaylandCompositor::configure(ClientWindow *client,
         animationRectangle(rectangle), &d->layers().animation,
         client->state.mapped && client->scene.tree->enabled() &&
             !client->layout.manualResize && !dragged,
-        d->styleSwitch ? &WindowTuning::styleSwitchSpring : nullptr);
+        d->styleSwitch ? &WindowTuning::styleSwitchSpring : nullptr, kind);
   else
     client->scene.tree->setPosition(static_cast<float>(rectangle.x()),
                                     static_cast<float>(rectangle.y()));

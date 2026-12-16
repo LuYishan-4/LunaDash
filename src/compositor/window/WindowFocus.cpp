@@ -169,6 +169,8 @@ void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
       windowLayout_->setMaximized(client->id, false);
     windowLayout_->setMaximized(client->id, maximized);
   }
+  if (client->state.maximized != maximized)
+    client->layout.stateTransition = true;
   client->state.maximized = maximized;
   setClientMaximizedHint(client, maximized);
   if (d)
@@ -192,6 +194,7 @@ void WaylandCompositor::setFullscreen(ClientWindow *client, bool fullscreen) {
   }
 
   client->state.fullscreen = fullscreen;
+  client->layout.stateTransition = true;
   setClientFullscreenHint(client, fullscreen);
   d->updateForeignToplevel(client);
 

@@ -77,6 +77,8 @@ struct ClientWindow {
     bool manualResize = false;
     bool hiddenByMaximize = false;
     bool initialStateSet = false;
+    // Maximized or fullscreen changed: its next move is that transition.
+    bool stateTransition = false;
   } layout;
 
   // An xdg toplevel made its initial commit, so it can be configured.

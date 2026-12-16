@@ -20,6 +20,9 @@ constexpr double maximumStepSeconds = 0.1;
 // share of the motion; an opening window is revealed later.
 constexpr double relayoutRevealStart = 0.4;
 constexpr double openRevealStart = 0.6;
+// Maximize and fullscreen: the old frame grows or shrinks most of the way, so
+// the live window's final size never shows before the motion nears its end.
+constexpr double maximizeRevealStart = 0.7;
 // A closing window sinks by this much while it shrinks.
 constexpr int closeDrop = 14;
 
@@ -197,6 +200,8 @@ struct SceneAnimation::LiveState {
   double currentOpacity = 1.0;
   // How far the live window has replaced its preview; never decreases.
   double reveal = 0.0;
+  // The share of a relayout's motion before the preview starts to fade.
+  double revealStart = relayoutRevealStart;
   // The preview is the opening window's snapshot (scaled), not a relayout
   // preview (cropped).
   bool opening = false;
@@ -256,6 +261,7 @@ void SceneAnimation::configure(const SceneAnimationOptions &options) {
   openScale_ = std::clamp(options.openScale, 0.5, 1.0);
   windowOpen_ = sanitized(options.windowOpen);
   windowMovement_ = sanitized(options.windowMovement);
+  windowMaximize_ = sanitized(options.windowMaximize);
 }
 
 int SceneAnimation::activeCount() const {
@@ -296,7 +302,7 @@ void SceneAnimation::applyLive(LiveState *state, std::uint64_t nowNs) {
   if (state->preview) {
     // The client is configured once at its final size. Its previous frame
     // moves through the animated rectangle while the live window fades in.
-    const double begin = state->opening ? openRevealStart : relayoutRevealStart;
+    const double begin = state->opening ? openRevealStart : state->revealStart;
     const double reveal =
         state->motion.settled()
             ? 1.0
@@ -411,10 +417,15 @@ void SceneAnimation::relayout(kwx::scene::Tree *tree,
                               const SceneAnimationRectangle &previous,
                               const SceneAnimationRectangle &geometry,
                               kwx::scene::Tree *overlay, bool animate,
-                              const SceneSpring *spring) {
+                              const SceneSpring *spring, Relayout kind) {
   if (!tree)
     return;
-  const SceneSpring movement = spring ? sanitized(*spring) : windowMovement_;
+  const bool maximize = kind == Relayout::Maximize;
+  const SceneSpring movement = spring ? sanitized(*spring)
+                               : maximize ? windowMaximize_
+                                          : windowMovement_;
+  const double revealStart =
+      maximize ? maximizeRevealStart : relayoutRevealStart;
   if (!animate || duration_ <= 0 || !previous.valid()) {
     cancel(tree);
     tree->setPosition(static_cast<float>(geometry.left),
@@ -443,8 +454,10 @@ void SceneAnimation::relayout(kwx::scene::Tree *tree,
         old->fadeDuration = 0;
       }
     }
-    if (!old->opening)
+    if (!old->opening) {
       old->motion.spring = movement;
+      old->revealStart = revealStart;
+    }
     old->motion.retarget(geometry);
     applyLive(old, monotonicNow());
     return;
@@ -459,6 +472,7 @@ void SceneAnimation::relayout(kwx::scene::Tree *tree,
   auto *state = new LiveState;
   state->tree = tree;
   state->motion.start(movement, from, geometry);
+  state->revealStart = revealStart;
   state->preview = preview;
   if (preview)
     preview->live = state;

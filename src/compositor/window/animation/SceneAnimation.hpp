@@ -59,6 +59,9 @@ struct SceneAnimationOptions {
   SceneSpring windowOpen;
   // Every displacement of a window: layout moves and resizes, workspace slides.
   SceneSpring windowMovement;
+  // A window becoming maximized or fullscreen, or leaving it: slower, so the
+  // change reads as one continuous motion.
+  SceneSpring windowMaximize{310.0};
 };
 
 // KrakenWX scene implementation for the generic window-animation template.
@@ -107,11 +110,16 @@ public:
   // Moves the destination of a running animation (a layer surface that was laid out again).
   void retarget(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   int duration() const { return duration_; }
-  // `spring` replaces the window-movement spring for this motion.
+  // What a relayout is: a layout change, or a window being maximized or made
+  // fullscreen (the windowMaximize spring, and the old frame carries the
+  // motion longer before the live window fades in).
+  enum class Relayout { Layout, Maximize };
+  // `spring` replaces the spring for this motion.
   void relayout(kwx::scene::Tree *tree, const SceneAnimationRectangle &previous,
                 const SceneAnimationRectangle &geometry,
                 kwx::scene::Tree *overlay, bool animate = true,
-                const SceneSpring *spring = nullptr);
+                const SceneSpring *spring = nullptr,
+                Relayout kind = Relayout::Layout);
   void focus(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   void cancel(kwx::scene::Tree *tree);
   void clear();
@@ -171,6 +179,7 @@ private:
   double openScale_ = 0.92;
   SceneSpring windowOpen_;
   SceneSpring windowMovement_;
+  SceneSpring windowMaximize_;
 };
 
 } // namespace LunaDash

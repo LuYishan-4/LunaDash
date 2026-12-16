@@ -22,7 +22,8 @@ Json defaultWindowAnimation() {
 
 // Critically damped springs: no overshoot, and interrupted motions continue
 // with their velocity. windowMovement is every displacement: layout moves and
-// resizes and workspace switches share it.
+// resizes and workspace switches share it. windowMaximize, softer, takes a
+// window to or from maximized and fullscreen (about 0.4 s instead of 0.25 s).
 Json defaultWindowMotion() {
   const auto spring = [](double stiffness) {
     return Json{{"stiffness", stiffness}, {"dampingRatio", 1.0}};
@@ -30,7 +31,8 @@ Json defaultWindowMotion() {
   return {{"openScale", 0.92},
           {"closeDuration", 150},
           {"windowOpen", spring(800)},
-          {"windowMovement", spring(800)}};
+          {"windowMovement", spring(800)},
+          {"windowMaximize", spring(310)}};
 }
 
 Json commonActions() {

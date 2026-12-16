@@ -50,6 +50,8 @@ SceneAnimationOptions sceneAnimationOptions(const nlohmann::json &preferences,
   // workspace switches move alike.
   options.windowMovement =
       springFrom(motion, "windowMovement", options.windowMovement, stiffnessScale);
+  options.windowMaximize =
+      springFrom(motion, "windowMaximize", options.windowMaximize, stiffnessScale);
   return options;
 }
 
