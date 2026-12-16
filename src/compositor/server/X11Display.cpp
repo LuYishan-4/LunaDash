@@ -4,7 +4,7 @@
 #include "core/process/ExecutableLookup.hpp"
 #include "core/process/ProcessRunner.hpp"
 
-#include "krakenwx/gfx/CursorTheme.hpp"
+#include <krakenwx/gfx/CursorTheme.hpp>
 
 #include <algorithm>
 #include <cerrno>

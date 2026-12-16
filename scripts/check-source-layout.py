@@ -9,6 +9,8 @@ CPP_NAME = re.compile(r"[A-Z][A-Za-z0-9]*\Z")
 DIRECTORY = re.compile(r"[a-z][a-z0-9]*\Z")
 LEGACY = re.compile(r"\b(?:[A-Za-z]\w*Backend|Backend)\w*\b")
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"\n]+)[>"]', re.M)
+# KrakenWX is an external library: its headers are included with <>.
+QUOTED_KRAKENWX = re.compile(r'^\s*#\s*include\s*"(krakenwx/[^"\n]+)"', re.M)
 GL_IMPLEMENTATION = re.compile(
     r'#\s*include\s*[<"](?:GL/|GLES\w*/|QOpenGL\w*)|'
     r'\bgl[A-Z]\w*\s*\(|\bgl_?\s*(?:\.|->)\s*[A-Z]\w*\s*\('
@@ -78,6 +80,8 @@ def violations(root: Path) -> list[str]:
             errors.append(f"renderer-architecture: rendering belongs to KrakenWX: {label}")
         if re.search(r'\bint\s+main\s*\(', text) and str(relative) not in MAINS:
             errors.append(f"source-layout: entrypoint must use domain-local Main.cpp: {label}")
+        for included in QUOTED_KRAKENWX.findall(text):
+            errors.append(f"forbidden-includes: include KrakenWX with <>: {label}: {included}")
         for included in INCLUDE.findall(text):
             target = Path(included)
             if ".." in target.parts:

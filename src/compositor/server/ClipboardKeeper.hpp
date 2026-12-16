@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compositor/server/DisplayServer.hpp"
-#include "krakenwx/wayland/seat/Seat.hpp"
+#include <krakenwx/wayland/seat/Seat.hpp>
 
 #include <map>
 #include <memory>

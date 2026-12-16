@@ -1,7 +1,7 @@
 #pragma once
 
-#include "krakenwx/wayland/input/Input.hpp"
-#include "krakenwx/wayland/seat/Seat.hpp"
+#include <krakenwx/wayland/input/Input.hpp>
+#include <krakenwx/wayland/seat/Seat.hpp>
 
 #include <nlohmann/json.hpp>
 

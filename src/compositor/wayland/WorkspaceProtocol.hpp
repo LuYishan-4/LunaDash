@@ -1,6 +1,6 @@
 #pragma once
 
-#include "krakenwx/core/Signal.hpp"
+#include <krakenwx/core/Signal.hpp>
 
 #include <functional>
 #include <memory>

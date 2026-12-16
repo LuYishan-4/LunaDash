@@ -2,8 +2,8 @@
 
 #include "core/json/JsonAccess.hpp"
 
-#include "krakenwx/wayland/output/Output.hpp"
-#include "krakenwx/wayland/server/Surface.hpp"
+#include <krakenwx/wayland/output/Output.hpp>
+#include <krakenwx/wayland/server/Surface.hpp>
 
 namespace LunaDash {
 

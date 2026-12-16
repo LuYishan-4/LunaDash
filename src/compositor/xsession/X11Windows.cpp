@@ -1,6 +1,6 @@
 #include "compositor/xsession/X11Windows.hpp"
 
-#include "krakenwx/xproto/Properties.hpp"
+#include <krakenwx/xproto/Properties.hpp>
 
 #include <algorithm>
 

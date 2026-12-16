@@ -3,15 +3,15 @@
 #include "compositor/server/CursorShake.hpp"
 #include "compositor/server/InputDevices.hpp"
 
-#include "krakenwx/wayland/output/Cursor.hpp"
-#include "krakenwx/wayland/seat/CursorShape.hpp"
-#include "krakenwx/wayland/seat/DataDevice.hpp"
-#include "krakenwx/wayland/seat/PointerProtocols.hpp"
-#include "krakenwx/wayland/seat/Seat.hpp"
-#include "krakenwx/wayland/seat/SelectionProtocols.hpp"
-#include "krakenwx/wayland/seat/TextInput.hpp"
-#include "krakenwx/wayland/server/SurfaceTree.hpp"
-#include "krakenwx/wayland/server/protocols/Idle.hpp"
+#include <krakenwx/wayland/output/Cursor.hpp>
+#include <krakenwx/wayland/seat/CursorShape.hpp>
+#include <krakenwx/wayland/seat/DataDevice.hpp>
+#include <krakenwx/wayland/seat/PointerProtocols.hpp>
+#include <krakenwx/wayland/seat/Seat.hpp>
+#include <krakenwx/wayland/seat/SelectionProtocols.hpp>
+#include <krakenwx/wayland/seat/TextInput.hpp>
+#include <krakenwx/wayland/server/SurfaceTree.hpp>
+#include <krakenwx/wayland/server/protocols/Idle.hpp>
 
 #include <functional>
 #include <map>

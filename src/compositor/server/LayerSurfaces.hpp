@@ -2,8 +2,8 @@
 
 #include "compositor/server/DisplayServer.hpp"
 
-#include "krakenwx/wayland/server/ShellSurfaceTree.hpp"
-#include "krakenwx/wayland/server/protocols/LayerShell.hpp"
+#include <krakenwx/wayland/server/ShellSurfaceTree.hpp>
+#include <krakenwx/wayland/server/protocols/LayerShell.hpp>
 
 #include <map>
 #include <memory>

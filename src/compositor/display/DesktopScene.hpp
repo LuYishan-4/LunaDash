@@ -1,8 +1,8 @@
 #pragma once
 
-#include "krakenwx/render/Types.hpp"
-#include "krakenwx/scene/Graphics.hpp"
-#include "krakenwx/scene/Node.hpp"
+#include <krakenwx/render/Types.hpp>
+#include <krakenwx/scene/Graphics.hpp>
+#include <krakenwx/scene/Node.hpp>
 
 #include <memory>
 #include <optional>

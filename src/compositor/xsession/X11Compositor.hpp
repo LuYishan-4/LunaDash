@@ -4,15 +4,15 @@
 #include "compositor/display/MainLoop.hpp"
 #include "core/geometry/Geometry.hpp"
 
-#include "krakenwx/anim/Animator.hpp"
-#include "krakenwx/core/UniqueFd.hpp"
-#include "krakenwx/gfx/Swapchain.hpp"
-#include "krakenwx/scene/Graphics.hpp"
-#include "krakenwx/scene/Scene.hpp"
-#include "krakenwx/x11/connection/Connection.hpp"
-#include "krakenwx/x11/input/Input.hpp"
-#include "krakenwx/x11/output/Output.hpp"
-#include "krakenwx/x11/wm/WindowManager.hpp"
+#include <krakenwx/anim/Animator.hpp>
+#include <krakenwx/core/UniqueFd.hpp>
+#include <krakenwx/gfx/Swapchain.hpp>
+#include <krakenwx/scene/Graphics.hpp>
+#include <krakenwx/scene/Scene.hpp>
+#include <krakenwx/x11/connection/Connection.hpp>
+#include <krakenwx/x11/input/Input.hpp>
+#include <krakenwx/x11/output/Output.hpp>
+#include <krakenwx/x11/wm/WindowManager.hpp>
 
 #include <memory>
 #include <string>

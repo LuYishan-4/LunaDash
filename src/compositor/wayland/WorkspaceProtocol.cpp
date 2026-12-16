@@ -1,6 +1,6 @@
 #include "compositor/wayland/WorkspaceProtocol.hpp"
 
-#include "krakenwx/wayland/server/protocols/Workspace.hpp"
+#include <krakenwx/wayland/server/protocols/Workspace.hpp>
 
 #include <algorithm>
 #include <string>

@@ -1,6 +1,6 @@
 #include "compositor/server/CursorShake.hpp"
 
-#include "krakenwx/anim/Spring.hpp"
+#include <krakenwx/anim/Spring.hpp>
 
 #include <algorithm>
 #include <cmath>

@@ -2,7 +2,7 @@
 
 #include "compositor/server/DisplayServer.hpp"
 
-#include "krakenwx/wayland/server/protocols/ImageCapture.hpp"
+#include <krakenwx/wayland/server/protocols/ImageCapture.hpp>
 
 #include <memory>
 #include <vector>

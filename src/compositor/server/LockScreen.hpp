@@ -3,8 +3,8 @@
 #include "compositor/server/DisplayServer.hpp"
 #include "compositor/server/InputSeat.hpp"
 
-#include "krakenwx/wayland/server/SurfaceTree.hpp"
-#include "krakenwx/wayland/server/protocols/SessionLock.hpp"
+#include <krakenwx/wayland/server/SurfaceTree.hpp>
+#include <krakenwx/wayland/server/protocols/SessionLock.hpp>
 
 #include <memory>
 #include <vector>

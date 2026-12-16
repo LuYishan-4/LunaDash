@@ -2,7 +2,7 @@
 
 #include "config/desktop/PreferenceKeys.hpp"
 
-#include "krakenwx/x11/input/Input.hpp"
+#include <krakenwx/x11/input/Input.hpp>
 
 #include <nlohmann/json.hpp>
 

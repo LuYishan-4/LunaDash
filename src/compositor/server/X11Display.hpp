@@ -2,7 +2,7 @@
 
 #include "compositor/server/DisplayServer.hpp"
 
-#include "krakenwx/wayland/xwayland/XWayland.hpp"
+#include <krakenwx/wayland/xwayland/XWayland.hpp>
 
 #include <map>
 #include <memory>

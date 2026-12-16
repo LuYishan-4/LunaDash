@@ -5,11 +5,11 @@
 #include "core/filesystem/FileIo.hpp"
 #include "core/log/Log.hpp"
 
-#include "krakenwx/wayland/platform/drm/Drm.hpp"
-#include "krakenwx/wayland/platform/headless/Headless.hpp"
-#include "krakenwx/wayland/platform/wayland/WaylandPlatform.hpp"
-#include "krakenwx/wayland/platform/x11/X11Platform.hpp"
-#include "krakenwx/wayland/session/Session.hpp"
+#include <krakenwx/wayland/platform/drm/Drm.hpp>
+#include <krakenwx/wayland/platform/headless/Headless.hpp>
+#include <krakenwx/wayland/platform/wayland/WaylandPlatform.hpp>
+#include <krakenwx/wayland/platform/x11/X11Platform.hpp>
+#include <krakenwx/wayland/session/Session.hpp>
 
 #include <algorithm>
 #include <cmath>
