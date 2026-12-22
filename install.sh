@@ -85,9 +85,9 @@ The source is kept in ~/.cache/lunadash/source and `lunadash` is linked into
 Run from a LunaDash checkout, install.sh installs that checkout instead.
 
 --dry-run   print the plan without downloads, package installs or config writes.
---update    only rebuild and reinstall LunaDash (and the shell when it is
-            installed), without the installer's questions. The system itself is
-            never upgraded.
+--update    only rebuild and reinstall LunaDash (and the shell when sessions
+            start it or it is installed), without the installer's questions.
+            The system itself is never upgraded.
 --compositor-only
             install only the compositor (what install-compositor.sh does).
 --language  installer language; by default it follows LANG (Chinese or English).
@@ -305,7 +305,7 @@ build_desktop() {
         say 'Step 2/4 · LunaDash compositor' '步驟 2/4 · LunaDash 合成器'
     fi
     if $dry_run; then
-        printf '+ make-source.sh: fetch KrakenWX main\n'
+        printf '+ make-source.sh: fetch KrakenWX and nkwx-zone main\n'
         printf '+ makepkg --syncdeps --force; sudo pacman -U (the lunadash package)\n'
         if $with_shell; then run bash "$source_dir/scripts/install-shell-arch.sh" --dry-run; fi
         return
@@ -585,9 +585,14 @@ main() {
 
     preflight
     if $update_mode; then
-        # The shell is rebuilt along when it is installed.
-        with_shell=false
-        pacman -Qq lunadash-shell >/dev/null 2>&1 && with_shell=true
+        # The shell is rebuilt along when it is installed or when sessions start it (the
+        # --shell given, else config.toml's; the LunaDash shell unless set otherwise).
+        # --compositor-only leaves it out.
+        if $with_shell && ! pacman -Qq lunadash-shell >/dev/null 2>&1; then
+            local session_shell
+            session_shell=${shell_choice:-$(lunadash-compositor --session-shell 2>/dev/null || echo lunadash)}
+            [[ $session_shell == lunadash ]] || with_shell=false
+        fi
         build_desktop
         write_shell_choice
         finish_message
