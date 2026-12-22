@@ -103,7 +103,9 @@ bool WaylandCompositor::Impl::beginWindowPointer(uint32_t button) {
   if (resize) {
     const Rect &geometry = client->layout.geometry;
     const Point point = PointF(input->x(), input->y()).toPoint();
-    edges = nearestEdges(geometry, point) & resizableEdges(*client);
+    edges = nearestEdges(geometry, point);
+    if (!sizesTileAlone(*client, edges))
+      edges &= resizableEdges(*client);
     // A tile's upper and lower edges only move between rows.
     if (!edges)
       edges = point.x() < geometry.center().x() ? edgeLeft : edgeRight;
@@ -121,6 +123,12 @@ bool WaylandCompositor::Impl::beginBorderResize(uint32_t button) {
     return false;
   startWindowPointer(client, button, edges, false);
   return true;
+}
+
+bool WaylandCompositor::Impl::sizesTileAlone(const ClientWindow &client,
+                                             std::uint32_t edges) const {
+  return !client.state.floating && !resizeFillsGaps &&
+         (edges & (edgeLeft | edgeRight)) && (edges & (edgeTop | edgeBottom));
 }
 
 uint32_t
@@ -187,7 +195,8 @@ uint32_t WaylandCompositor::Impl::resizeEdgesAt(double x, double y,
         edges |= edgeTop;
       else if (point.y() > inside.bottom() - (beyondX ? corner : 0))
         edges |= edgeBottom;
-      edges &= resizableEdges(*candidate);
+      if (!sizesTileAlone(*candidate, edges))
+        edges &= resizableEdges(*candidate);
     }
     if (edges) {
       // A menu over the edge keeps the pointer.
@@ -317,6 +326,15 @@ bool WaylandCompositor::Impl::updateWindowPointer() {
     }
     showOutline(landing, client);
   };
+  if (pointerResize && sizesTileAlone(*client, pointerResizeEdges)) {
+    client->layout.tileSize =
+        resizedGeometry(pointerStartGeometry, pointerResizeEdges,
+                        (current - pointerOrigin).toPoint(), minimum, q->workArea())
+            .size();
+    client->layout.tileSizeEdges = pointerResizeEdges;
+    q->arrange();
+    return true;
+  }
   if (pointerResize) {
     const Point moved = (current - pointerOrigin).toPoint();
     performWindowLayoutAction(
@@ -360,6 +378,9 @@ void WaylandCompositor::Impl::finishWindowPointer(bool apply) {
       setClientResizing(client.get(), false);
     }
   if (apply && !pointerResize && target && q->windowTemplate_) {
+    // Moved to another place, it takes that place's size.
+    if (auto *client = q->clientById(moving))
+      client->layout.tileSize = {};
     if (edge)
       performWindowLayoutAction(
           *q->windowLayout_, *q->windowTemplate_, "split-into",

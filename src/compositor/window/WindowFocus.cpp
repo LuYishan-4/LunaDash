@@ -50,13 +50,24 @@ void WaylandCompositor::updateX11Icon(ClientWindow *client) {
 void WaylandCompositor::raiseWithDialogs(ClientWindow *client) {
   if (!client || !client->scene.tree)
     return;
+  // The whole family comes up, as in KDE: its main window, then what belongs
+  // to that in nkwx-zone's order; then the window itself and its own dialogs
+  // over their siblings.
+  const auto raise = [this](std::uint64_t top) {
+    for (const auto id : zones_.stack(top)) {
+      auto *window = clientById(static_cast<int>(id));
+      if (window && window->scene.tree && window->scene.tree->enabled())
+        window->scene.tree->raiseToTop();
+    }
+  };
+  const auto self = static_cast<std::uint64_t>(client->id);
+  auto main = self;
+  while (const auto parent = zones_.parent(main))
+    main = parent;
   client->scene.tree->raiseToTop();
-  for (const auto id : zones_.stack(static_cast<std::uint64_t>(client->id))) {
-    auto *window = clientById(static_cast<int>(id));
-    if (window && window != client && window->state.floating &&
-        window->scene.tree && window->scene.tree->enabled())
-      window->scene.tree->raiseToTop();
-  }
+  if (main != self)
+    raise(main);
+  raise(self);
 }
 
 void WaylandCompositor::focus(ClientWindow *client) {
@@ -102,6 +113,8 @@ void WaylandCompositor::focus(ClientWindow *client) {
   if (changed) {
     d->updateForeignToplevel(previous);
     d->updateForeignToplevel(client);
+    // The focus frame moves to it.
+    d->updateWindowEffects();
   }
   // A shell overlay taking the keyboard keeps it, but for its own dialogs.
   if (!d->shellOverlayHasKeyboard() || clientIsLayerDialog(client))
@@ -154,6 +167,43 @@ void WaylandCompositor::setMaximized(ClientWindow *client, bool maximized) {
   setClientMaximizedHint(client, maximized);
   if (d)
     d->updateForeignToplevel(client);
+}
+
+void WaylandCompositor::setFloating(ClientWindow *client, bool floating) {
+  if (!d || !client || client->utility || client->state.fullscreen ||
+      client->state.floating == floating ||
+      (!floating && clientWantsFloating(*client)))
+    return;
+  if (client->state.maximized)
+    setMaximized(client, false);
+  const bool dragged = d->pointerWindow == client->id;
+  // Dragged, it floats where it is, at the size it has, and goes on following
+  // the pointer; put back, it follows the pointer until dropped into its tile.
+  // Otherwise it springs to its own size in the middle, or into its tile.
+  client->layout.manualGeometry = {};
+  client->layout.tileSize = {};
+  if (dragged) {
+    if (floating) {
+      const auto shown = animationRectangle(client->layout.geometry);
+      const auto drawn = windowAnimations_
+                             ? windowAnimations_->animation().visualGeometry(
+                                   client->scene.tree.get(), shown)
+                             : shown;
+      client->layout.manualGeometry =
+          Rect(drawn.left, drawn.top, drawn.width, drawn.height);
+    }
+    d->pointerFollowing = !floating;
+    d->pointerTarget = d->pointerEdge = 0;
+    d->showOutline({}, nullptr);
+  }
+  client->state.floating = floating;
+  arrange();
+  // It keeps the keyboard, floating above the tiles or back among them.
+  focus(client);
+  if (dragged) {
+    d->pointerOrigin = d->pointerLast = PointF(d->input->x(), d->input->y());
+    d->pointerStartGeometry = client->layout.geometry;
+  }
 }
 
 void WaylandCompositor::setFullscreen(ClientWindow *client, bool fullscreen) {

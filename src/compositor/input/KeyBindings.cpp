@@ -24,6 +24,7 @@ nlohmann::json defaults() {
       {"Meta+equal", "resize-split +10%"},
       {"Meta+minus", "resize-split -10%"},
       {"Meta+F", "maximize-window"},
+      {"Meta+C", "toggle-floating"},
       {"Meta+Shift+F", "fullscreen-window"},
       {"F12", "fullscreen-window"},
       {"Meta+Q", "close-window"},

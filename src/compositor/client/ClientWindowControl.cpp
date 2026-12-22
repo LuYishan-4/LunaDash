@@ -223,12 +223,12 @@ void applyClientContentScale(ClientWindow &client) {
   // A resize animation stretches whatever the client last drew to the
   // animated size; it reaches 1:1 as the client's new size arrives.
   if (!client.effects.animatedSize.isEmpty()) {
-    const Size committed = clientCommittedSize(client);
-    if (!committed.isEmpty()) {
+    const Size shown = clientShownSize(client);
+    if (!shown.isEmpty()) {
       scaleX = static_cast<double>(client.effects.animatedSize.width()) /
-               committed.width();
+               shown.width();
       scaleY = static_cast<double>(client.effects.animatedSize.height()) /
-               committed.height();
+               shown.height();
     }
   }
   if (scaleX == client.effects.scaleX && scaleY == client.effects.scaleY)
@@ -286,6 +286,18 @@ Size clientMinimumSize(const ClientWindow &client) {
 
 Size clientCommittedSize(const ClientWindow &client) {
   return clientWindowGeometry(client).size();
+}
+
+Size clientShownSize(const ClientWindow &client) {
+  const Size committed = clientCommittedSize(client);
+  // Resizing: cut to the animated size, so a larger picture is cropped (and
+  // a smaller one stretched) but never squashed.
+  if (!client.effects.animatedSize.isEmpty())
+    return committed.boundedTo(client.effects.animatedSize);
+  const Rect &place = client.layout.geometry;
+  if (client.state.floating || !place.isValid())
+    return committed;
+  return committed.boundedTo(place.size());
 }
 
 bool readClientProtocolMetadata(ClientWindow *client) {

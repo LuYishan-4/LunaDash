@@ -71,8 +71,12 @@ struct ClientWindow {
     Rect geometry;
     Rect manualGeometry;        // moved or resized by hand while floating
     Size preferredFloatingSize; // the size it takes when it floats
-    Size lastSize;              // the size last sent to the client
-    bool pending = false;       // a new tile, configured once it is placed
+    // A tile's own size, from dragging a corner, held at its place's corner
+    // opposite the xdg edges dragged (Preference::resizeFillsGaps off).
+    Size tileSize;
+    std::uint32_t tileSizeEdges = 0;
+    Size lastSize;        // the size last sent to the client
+    bool pending = false; // a new tile, configured once it is placed
     bool manualResize = false;
     bool hiddenByMaximize = false;
     bool initialStateSet = false;
@@ -98,6 +102,7 @@ struct ClientWindow {
     int radius = -1;
     bool glass = false;
     int glassGeneration = 0;
+    std::optional<kwx::render::Color> frame;
   } effects;
 
   // Its handle for taskbars and window capture while it is mapped, with

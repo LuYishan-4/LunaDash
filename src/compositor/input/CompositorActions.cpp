@@ -185,6 +185,9 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
   add("fullscreen-window", none, ActionNeedsFocus, [](C &c, auto &) {
     c.setFullscreen(c.focused_, !c.focused_->state.fullscreen);
   });
+  add("toggle-floating", none, ActionNeedsFocus | ActionNoRelayout, [](C &c, auto &) {
+    c.setFloating(c.focused_, !c.focused_->state.floating);
+  });
   add("close-window", none, ActionNeedsFocus, [](C &c, auto &) { closeClient(c.focused_); });
   add("minimize-window", none, ActionNeedsFocus, [](C &c, auto &) {
     c.focused_->state.minimized = true;
@@ -264,10 +267,20 @@ bool WaylandCompositor::runAction(std::string_view text, std::string *error) {
   }
   if ((action->flags & ActionNeedsFocus) && !focused_)
     return true;
+  const int workspace = workspace_;
+  const auto layoutFocus = windowLayout_->snapshot(workspace_).focusedWindow;
   action->run(*this, call->arguments);
   if (!(action->flags & ActionNoRelayout)) {
     arrange();
-    synchronizeWindowFocus();
+    // Only when the action moved the focus or the workspace, or the focused
+    // window went away: a floating window keeps the keyboard (and its place
+    // above the tiles) through any other action.
+    const bool gone = !focused_ || !focused_->state.mapped ||
+                      focused_->state.minimized ||
+                      focused_->state.workspace != workspace_;
+    if (gone || workspace != workspace_ ||
+        windowLayout_->snapshot(workspace_).focusedWindow != layoutFocus)
+      synchronizeWindowFocus();
   }
   return true;
 }

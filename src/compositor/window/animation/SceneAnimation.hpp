@@ -82,24 +82,32 @@ public:
   using ResizeHook =
       std::function<void(kwx::scene::Tree *, const SceneAnimationRectangle *)>;
   void setResizeHook(ResizeHook hook) { resizeHook_ = std::move(hook); }
+  // What moves a window: a layout change, or a window being maximized or made
+  // fullscreen (the windowMaximize spring), which also pushes the others away.
+  enum class Relayout { Layout, Maximize };
   // A new window: grows from openScale while it fades in, or moves in by
   // enterOffset when no snapshot of it can be taken.
   void open(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   // Fades in while moving from geometry offset by (dx, dy) to geometry; with
-  // `fade` false it only moves (workspace slides).
+  // `fade` false it only moves (workspace slides, windows coming back from
+  // beside a maximized one).
   void open(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry, int dx,
-            int dy, bool fade = true);
+            int dy, bool fade = true, Relayout kind = Relayout::Layout);
   void close(kwx::scene::Tree *source, kwx::scene::Tree *parent);
+  // Fades a snapshot out where it is, at its size: a surface over the whole
+  // screen, which shrinking would make the screen itself seem to jerk.
+  void fadeOut(kwx::scene::Tree *source, kwx::scene::Tree *parent);
   // Fades a snapshot out while it slides by (dx, dy) instead of shrinking;
   // with `fade` false it stays opaque.
   void close(kwx::scene::Tree *source, kwx::scene::Tree *parent, int dx, int dy,
              bool fade = true);
-  // A workspace switch: moves the window itself from geometry by (dx, dy) and
-  // hides it (disables its node) once it settles. Unlike close() it takes no
-  // snapshot, so clients using explicit synchronization slide too. Returns false
-  // when nothing animates; the caller then hides the window itself.
+  // A workspace switch, or a window pushed off by a maximized one: moves the
+  // window itself from geometry by (dx, dy) and hides it (disables its node)
+  // once it settles. Unlike close() it takes no snapshot, so clients using
+  // explicit synchronization slide too. Returns false when nothing animates;
+  // the caller then hides the window itself.
   bool slideOut(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry,
-                int dx, int dy);
+                int dx, int dy, Relayout kind = Relayout::Layout);
   // True while slideOut() is moving `tree` away.
   bool slidingOut(kwx::scene::Tree *tree) const;
   // True while an animation sets the opacity of `tree`'s buffers (a fade, or a
@@ -110,14 +118,10 @@ public:
   // Moves the destination of a running animation (a layer surface that was laid out again).
   void retarget(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   int duration() const { return duration_; }
-  // What a relayout is: a layout change, or a window being maximized or made
-  // fullscreen (the windowMaximize spring, and the old frame carries the
-  // motion longer before the live window fades in).
-  enum class Relayout { Layout, Maximize };
-  // `spring` replaces the spring for this motion.
+  // The live window moves and is stretched to each step's size; `spring`
+  // replaces the spring for this motion.
   void relayout(kwx::scene::Tree *tree, const SceneAnimationRectangle &previous,
-                const SceneAnimationRectangle &geometry,
-                kwx::scene::Tree *overlay, bool animate = true,
+                const SceneAnimationRectangle &geometry, bool animate = true,
                 const SceneSpring *spring = nullptr,
                 Relayout kind = Relayout::Layout);
   void focus(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);

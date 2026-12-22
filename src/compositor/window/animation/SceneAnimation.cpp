@@ -16,13 +16,8 @@ using Clock = std::chrono::steady_clock;
 
 
 constexpr double maximumStepSeconds = 0.1;
-// The crossfade from a relayout preview to the live window starts after this
-// share of the motion; an opening window is revealed later.
-constexpr double relayoutRevealStart = 0.4;
+// An opening window fades in under its snapshot after this share of the motion.
 constexpr double openRevealStart = 0.6;
-// Maximize and fullscreen: the old frame grows or shrinks most of the way, so
-// the live window's final size never shows before the motion nears its end.
-constexpr double maximizeRevealStart = 0.7;
 // A closing window sinks by this much while it shrinks.
 constexpr int closeDrop = 14;
 
@@ -198,12 +193,9 @@ struct SceneAnimation::LiveState {
   SceneAnimationRectangle current;
   double initialOpacity = 1.0;
   double currentOpacity = 1.0;
-  // How far the live window has replaced its preview; never decreases.
+  // How far the live window has replaced its opening snapshot; never decreases.
   double reveal = 0.0;
-  // The share of a relayout's motion before the preview starts to fade.
-  double revealStart = relayoutRevealStart;
-  // The preview is the opening window's snapshot (scaled), not a relayout
-  // preview (cropped).
+  // Opening: the preview is its snapshot, scaled up into place.
   bool opening = false;
   // slideOut(): the window leaves `home` and its node is disabled once settled.
   bool hiding = false;
@@ -212,7 +204,7 @@ struct SceneAnimation::LiveState {
 };
 
 // A frozen copy of a window in `holder`, which is placed at the animated
-// rectangle and scaled or cropped to it.
+// rectangle and scaled to it.
 struct SceneAnimation::SnapshotState {
   LiveState *live = nullptr;
   std::unique_ptr<kwx::scene::Tree> holder;
@@ -224,11 +216,10 @@ struct SceneAnimation::SnapshotState {
   SceneAnimationRectangle current;
   int parentOriginX = 0;
   int parentOriginY = 0;
-  // Cropped to the animated rectangle instead of scaled into it, so text in
-  // a resizing window keeps its proportions.
-  bool crop = false;
   // A closing snapshot sliding on a spring (workspace changes, layers).
   bool moving = false;
+  // A closing snapshot that only fades (fadeOut()).
+  bool inPlace = false;
   bool fade = true;
   Motion motion;
 };
@@ -300,20 +291,17 @@ void SceneAnimation::applyLive(LiveState *state, std::uint64_t nowNs) {
   const double faded =
       easeOutCubic(timeProgress(state->started, nowNs, state->fadeDuration));
   if (state->preview) {
-    // The client is configured once at its final size. Its previous frame
-    // moves through the animated rectangle while the live window fades in.
-    const double begin = state->opening ? openRevealStart : state->revealStart;
+    // The snapshot grows into place while the live window fades in beneath
+    // it; the snapshot stays opaque meanwhile, or the desktop would show
+    // through the window halfway.
     const double reveal =
         state->motion.settled()
             ? 1.0
-            : std::clamp((state->motion.progress() - begin) / (1.0 - begin),
+            : std::clamp((state->motion.progress() - openRevealStart) /
+                             (1.0 - openRevealStart),
                          0.0, 1.0);
     state->reveal = std::max(state->reveal, reveal);
-    // An opening window's snapshot, above it, stays opaque while the live
-    // window fades in beneath it: fading both would show the desktop through
-    // the window halfway.
-    const double previewOpacity = state->opening ? faded : 1.0 - state->reveal;
-    applySnapshot(state->preview, state->current, previewOpacity);
+    applySnapshot(state->preview, state->current, faded);
     state->currentOpacity = state->reveal;
     state->tree->setPosition(static_cast<float>(state->motion.target.left),
                              static_cast<float>(state->motion.target.top));
@@ -322,7 +310,8 @@ void SceneAnimation::applyLive(LiveState *state, std::uint64_t nowNs) {
         state->initialOpacity + (1.0 - state->initialOpacity) * faded;
     state->tree->setPosition(static_cast<float>(state->current.left),
                              static_cast<float>(state->current.top));
-    // No previous frame to show: the live buffers follow the size instead.
+    // The live window follows the size: what it last drew is stretched to the
+    // animated rectangle, so a resize shows its content all the way.
     if (resizeHook_ && !state->hiding)
       resizeHook_(state->tree, &state->current);
   }
@@ -385,7 +374,7 @@ bool SceneAnimation::openWithSnapshot(kwx::scene::Tree *tree,
 
 void SceneAnimation::open(kwx::scene::Tree *tree,
                           const SceneAnimationRectangle &geometry, int dx,
-                          int dy, bool fade) {
+                          int dy, bool fade, Relayout kind) {
   if (!tree)
     return;
   cancel(tree);
@@ -393,7 +382,9 @@ void SceneAnimation::open(kwx::scene::Tree *tree,
     return;
   auto *state = new LiveState;
   state->tree = tree;
-  state->motion.start(fade ? windowOpen_ : windowMovement_,
+  state->motion.start(fade                        ? windowOpen_
+                      : kind == Relayout::Maximize ? windowMaximize_
+                                                   : windowMovement_,
                       geometry.translated(dx, dy), geometry);
   state->initialOpacity = fade ? 0.0 : 1.0;
   state->fadeDuration = fade ? duration_ : 0;
@@ -417,7 +408,7 @@ void SceneAnimation::focus(kwx::scene::Tree *tree,
 void SceneAnimation::relayout(kwx::scene::Tree *tree,
                               const SceneAnimationRectangle &previous,
                               const SceneAnimationRectangle &geometry,
-                              kwx::scene::Tree *overlay, bool animate,
+                              bool animate,
                               const SceneSpring *spring, Relayout kind) {
   if (!tree)
     return;
@@ -425,8 +416,6 @@ void SceneAnimation::relayout(kwx::scene::Tree *tree,
   const SceneSpring movement = spring ? sanitized(*spring)
                                : maximize ? windowMaximize_
                                           : windowMovement_;
-  const double revealStart =
-      maximize ? maximizeRevealStart : relayoutRevealStart;
   if (!animate || duration_ <= 0 || !previous.valid()) {
     cancel(tree);
     tree->setPosition(static_cast<float>(geometry.left),
@@ -439,44 +428,19 @@ void SceneAnimation::relayout(kwx::scene::Tree *tree,
   const auto from = visualGeometry(tree, previous);
   if ((old && old->motion.target == geometry) || (!old && from == geometry))
     return;
-  const bool resize = !from.sameSize(geometry);
-
   if (old) {
     // Interrupted: continue from the current position with the current
     // velocity instead of starting over.
-    if (resize && !old->preview) {
-      tree->setOpacity(1.0f);
-      if (auto *preview = createSnapshot(tree, overlay, old->current)) {
-        preview->crop = true;
-        preview->live = old;
-        old->preview = preview;
-        old->reveal = 0.0;
-        old->initialOpacity = 1.0;
-        old->fadeDuration = 0;
-      }
-    }
-    if (!old->opening) {
+    if (!old->opening)
       old->motion.spring = movement;
-      old->revealStart = revealStart;
-    }
     old->motion.retarget(geometry);
     applyLive(old, monotonicNow());
     return;
   }
 
-  SnapshotState *preview = nullptr;
-  if (resize) {
-    preview = createSnapshot(tree, overlay, from);
-    if (preview)
-      preview->crop = true;
-  }
   auto *state = new LiveState;
   state->tree = tree;
   state->motion.start(movement, from, geometry);
-  state->revealStart = revealStart;
-  state->preview = preview;
-  if (preview)
-    preview->live = state;
   startLive(state);
 }
 
@@ -530,12 +494,6 @@ void SceneAnimation::applySnapshot(SnapshotState *state,
   holder.setPosition(static_cast<float>(geometry.left - state->parentOriginX),
                      static_cast<float>(geometry.top - state->parentOriginY));
   holder.setOpacity(static_cast<float>(std::clamp(opacity, 0.0, 1.0)));
-  if (state->crop) {
-    // Show the previous frame at its own size, cut to the animated rectangle.
-    holder.setClip(kwx::render::Box{0, 0, static_cast<float>(geometry.width),
-                                    static_cast<float>(geometry.height)});
-    return;
-  }
   const double scaleX =
       static_cast<double>(geometry.width) / std::max(1, state->original.width);
   const double scaleY = static_cast<double>(geometry.height) /
@@ -576,9 +534,16 @@ void SceneAnimation::close(kwx::scene::Tree *source, kwx::scene::Tree *parent,
                          snapshot->original.translated(dx, dy));
 }
 
+void SceneAnimation::fadeOut(kwx::scene::Tree *source, kwx::scene::Tree *parent) {
+  if (!source || duration_ <= 0)
+    return;
+  if (auto *snapshot = createSnapshot(source, parent, {}))
+    snapshot->inPlace = true;
+}
+
 bool SceneAnimation::slideOut(kwx::scene::Tree *tree,
                               const SceneAnimationRectangle &geometry, int dx,
-                              int dy) {
+                              int dy, Relayout kind) {
   if (!tree || duration_ <= 0 || (!dx && !dy))
     return false;
   const auto from = visualGeometry(tree, geometry);
@@ -587,7 +552,8 @@ bool SceneAnimation::slideOut(kwx::scene::Tree *tree,
   state->tree = tree;
   state->hiding = true;
   state->home = geometry;
-  state->motion.start(windowMovement_, from, from.translated(dx, dy));
+  state->motion.start(kind == Relayout::Maximize ? windowMaximize_ : windowMovement_,
+                      from, from.translated(dx, dy));
   startLive(state);
   return true;
 }
@@ -672,6 +638,10 @@ void SceneAnimation::advance(std::uint64_t presentNs) {
         timeProgress(state->started, presentNs, closeDuration_);
     if (progress >= 1.0) {
       destroySnapshot(state);
+      continue;
+    }
+    if (state->inPlace) {
+      applySnapshot(state, state->original, 1.0 - easeOutCubic(progress));
       continue;
     }
     const double eased = progress * progress * progress;

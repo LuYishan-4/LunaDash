@@ -64,8 +64,10 @@ void WaylandCompositor::Impl::updateWindowEffects(ClientWindow *client) {
   auto &applied = client->effects;
   const bool plain =
       !client->state.mapped || client->state.fullscreen || client->utility;
-  // Clipped to the window geometry, which hides client-side shadows.
-  const Rect window = clientWindowGeometry(*client);
+  // Clipped to the window geometry, which hides client-side shadows, and a
+  // tile to its place.
+  Rect window = clientWindowGeometry(*client);
+  window.setSize(clientShownSize(*client));
   const std::optional<kwx::render::Box> clip =
       plain || window.isEmpty()
           ? std::nullopt
@@ -86,12 +88,27 @@ void WaylandCompositor::Impl::updateWindowEffects(ClientWindow *client) {
     applied.radius = radius;
   }
   const bool glassy = !plain && glass.has_value();
-  if (glassy != applied.glass || applied.glassGeneration != glassGeneration) {
+  // The focused window's frame, inside its edge and round its corners.
+  const auto frame = !plain && client == q->focused_ ? focusFrame : std::nullopt;
+  const auto sameColor = [](const auto &a, const auto &b) {
+    return a.has_value() == b.has_value() &&
+           (!a || (a->r == b->r && a->g == b->g && a->b == b->b && a->a == b->a));
+  };
+  if (glassy != applied.glass || applied.glassGeneration != glassGeneration ||
+      !sameColor(frame, applied.frame)) {
     kwx::scene::Effects effects = content->effects();
     effects.backdrop = glassy ? glass : std::nullopt;
+    effects.border.reset();
+    if (frame) {
+      kwx::scene::Border border;
+      border.width = 2;
+      border.color = *frame;
+      effects.border = border;
+    }
     content->setEffects(std::move(effects));
     applied.glass = glassy;
     applied.glassGeneration = glassGeneration;
+    applied.frame = frame;
   }
   // The animation owns the window tree's opacity; the steady opacity goes
   // on what the window draws.

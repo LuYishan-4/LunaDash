@@ -360,6 +360,8 @@ private:
   void setZoneScreen(const Rect &screen, const Rect &usable);
   void setMaximized(ClientWindow *client, bool maximized);
   void setFullscreen(ClientWindow *client, bool fullscreen);
+  // Takes a window out of the tiles or puts it back (a dialog stays floating).
+  void setFloating(ClientWindow *client, bool floating);
   void minimizeClient(ClientWindow *client);
   void focusNext(int direction);
   void synchronizeWindowFocus();

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,15 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
   if (d->backgroundEffects)
     d->backgroundEffects->setBlurAvailable(blur);
   d->configureGlass(blur, preferenceValue(preferences, Preference::blurRadius));
+  d->resizeFillsGaps = preferenceValue(preferences, Preference::resizeFillsGaps);
+  d->focusFrame.reset();
+  if (preferenceValue(preferences, Preference::focusFrame)) {
+    float rgba[4] = {0.61f, 0.80f, 0.98f, 1.0f};
+    const std::string own(preferenceValue(preferences, Preference::focusFrameColor));
+    if (!parseHexColor(own, rgba))
+      parseHexColor(jsonString(preferences, "accent"), rgba);
+    d->focusFrame = kwx::render::Color{rgba[0], rgba[1], rgba[2], rgba[3]};
+  }
 }
 
 bool WaylandCompositor::selectWindowTemplate() {
@@ -139,7 +149,7 @@ void WaylandCompositor::configure(ClientWindow *client,
   } else if (windowAnimations_)
     windowAnimations_->relayout(
         client->scene.tree.get(), animationRectangle(previous),
-        animationRectangle(rectangle), &d->layers().animation,
+        animationRectangle(rectangle),
         client->state.mapped && client->scene.tree->enabled() &&
             !client->layout.manualResize && !dragged,
         nullptr, kind);
@@ -259,6 +269,15 @@ void WaylandCompositor::arrange() {
 
 
   std::vector<ClientWindow *> revealed;
+  // A maximized window pushes the others off the screen, each by the nearer
+  // side; these come back that way.
+  std::unordered_set<ClientWindow *> returning;
+  const auto pushDistance = [&](const ClientWindow &window) {
+    const Rect place = window.layout.geometry;
+    return place.center().x() >= area.center().x()
+               ? output.width() - place.x()
+               : -(place.x() + place.width());
+  };
   std::unordered_map<int, WorkspaceLayoutSnapshot> snapshots;
   for (const auto &client : clients_) {
     auto snapshotIt = snapshots.find(client->state.workspace);
@@ -286,20 +305,23 @@ void WaylandCompositor::arrange() {
     //fullscreen
     const bool inMaximizedFamily =
         belongsToWindow(*client, clientById(static_cast<int>(maximized)), clients_);
+    const bool wasHiddenByMaximize = client->layout.hiddenByMaximize;
     client->layout.hiddenByMaximize = windowHiddenByMaximize(
         *windowTemplate_, maximized, inMaximizedFamily, *client);
     const bool inFullscreenFamily =
         belongsToWindow(*client, fullscreenClient, clients_);
+    // A fullscreen window that stepped aside for another stays in sight, full
+    // size, under the active window (as in KDE).
     const bool besideFocus = belongsToWindow(*client, steppedAside, clients_);
 
     const bool unmanagedX11 = (client->x11 != nullptr) && client->utility;
     const bool visible =
         client->state.mapped && !client->state.minimized &&
-        client->state.workspace == workspace_ && !besideFocus &&
+        client->state.workspace == workspace_ &&
         (unmanagedX11 ||
          (!client->utility &&
           (fullscreenClient ? inFullscreenFamily
-                            : !client->layout.hiddenByMaximize)));
+                            : besideFocus || !client->layout.hiddenByMaximize)));
     if (client->scene.tree) {
       // Dialogs of a shell panel go above it, in the top layer of all.
       auto &layers = d->layers();
@@ -325,6 +347,10 @@ void WaylandCompositor::arrange() {
           keepSliding = windowAnimations_->slideOut(
               client->scene.tree.get(), animationRectangle(client->layout.geometry),
               0, -slideDistance);
+        else if (client->layout.hiddenByMaximize)
+          keepSliding = windowAnimations_->slideOut(
+              client->scene.tree.get(), animationRectangle(client->layout.geometry),
+              pushDistance(*client), 0, SceneAnimation::Relayout::Maximize);
         else if (client->state.minimized)
           // Minimizing drops the window toward the dock.
           windowAnimations_->close(
@@ -335,8 +361,11 @@ void WaylandCompositor::arrange() {
         else
           windowAnimations_->close(client->scene.tree.get(), &layers.animation);
       }
-      if (visible && !wasVisible && client->layout.geometry.isValid())
+      if (visible && !wasVisible && client->layout.geometry.isValid()) {
         revealed.push_back(client.get());
+        if (wasHiddenByMaximize && !client->layout.hiddenByMaximize)
+          returning.insert(client.get());
+      }
       if (!visible && windowAnimations_ && !keepSliding)
         windowAnimations_->cancel(client->scene.tree.get());
       client->scene.tree->setEnabled(visible || keepSliding);
@@ -344,7 +373,7 @@ void WaylandCompositor::arrange() {
 
     if (!visible)
       continue;
-    if (fullscreenClient && client.get() == fullscreenClient) {
+    if (client.get() == fullscreenClient || client.get() == steppedAside) {
       configure(client.get(), fullscreenArea);
       continue;
     }
@@ -371,12 +400,30 @@ void WaylandCompositor::arrange() {
         (!client->layout.pending &&
          (fullscreenClient || client->state.workspace != workspace_)))
       continue;
-    configure(client, placement.geometry);
+    Rect place = placement.geometry;
+    // Sized by a corner: held at the corner of its place it was not dragged
+    // from (xdg edges: 1 top, 4 left), over the others or leaving room.
+    if (client->layout.tileSize.isValid() && !placement.maximized &&
+        !d->resizeFillsGaps) {
+      const Size size = client->layout.tileSize.boundedTo(area.size());
+      const auto edges = client->layout.tileSizeEdges;
+      place = Rect(edges & 4u ? place.right() + 1 - size.width() : place.x(),
+                   edges & 1u ? place.bottom() + 1 - size.height() : place.y(),
+                   size.width(), size.height());
+      place.moveLeft(std::clamp(place.x(), area.left(), area.right() - place.width() + 1));
+      place.moveTop(std::clamp(place.y(), area.top(), area.bottom() - place.height() + 1));
+    }
+    configure(client, place);
   }
 
   if (windowAnimations_ && !inOverview)
     for (auto *client : revealed) {
-      if (slide)
+      if (returning.contains(client))
+        windowAnimations_->open(client->scene.tree.get(),
+                                animationRectangle(client->layout.geometry),
+                                pushDistance(*client), 0, false,
+                                SceneAnimation::Relayout::Maximize);
+      else if (slide)
         windowAnimations_->open(client->scene.tree.get(),
                                 animationRectangle(client->layout.geometry), 0,
                                 slideDistance, false);

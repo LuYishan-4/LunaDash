@@ -34,6 +34,10 @@ void configureClientSurface(ClientWindow *client, const Rect &rectangle);
 void applyClientContentScale(ClientWindow &client);
 
 Size clientCommittedSize(const ClientWindow &client);
+// What of it shows: a tile larger than its place (its minimum size, say) is cut
+// to the place rather than drawn over its neighbours; while it resizes, to the
+// animated size.
+Size clientShownSize(const ClientWindow &client);
 // Places the window's surfaces so its geometry starts at its tree, scaled
 // by its content scale.
 void placeClientContent(ClientWindow &client);

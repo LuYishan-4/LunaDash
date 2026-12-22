@@ -19,11 +19,17 @@ inline constexpr PreferenceKey<int> eyeCareTemperature{"eyeCareTemperature", 450
 inline constexpr PreferenceKey<bool> blur{"blur", true};
 inline constexpr PreferenceKey<int> blurRadius{"blurRadius", 18};
 inline constexpr PreferenceKey<int> windowOpacity{"windowOpacity", 90};
+// A frame around the focused window, in the accent or a colour of its own ("#rrggbb").
+inline constexpr PreferenceKey<bool> focusFrame{"focusFrame", true};
+inline constexpr PreferenceKey<std::string_view> focusFrameColor{"focusFrameColor", ""};
 inline constexpr PreferenceKey<bool> animations{"animations", true};
 inline constexpr PreferenceKey<int> animationDuration{"animationDuration", 220};
 // Between windows, and between the windows and the screen's edges.
 inline constexpr PreferenceKey<int> gap{"gap", 12};
 inline constexpr PreferenceKey<int> outerGap{"outerGap", 12};
+// Dragging a tile's corner: the neighbours make room (split resize), or the
+// window alone takes the size and the others stay.
+inline constexpr PreferenceKey<bool> resizeFillsGaps{"resizeFillsGaps", false};
 inline constexpr PreferenceKey<int> cursorSize{"cursorSize", 24};
 inline constexpr PreferenceKey<std::string_view> keyboardLayout{"keyboardLayout", "us"};
 // Percent of the distance the device reports.

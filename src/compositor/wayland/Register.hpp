@@ -167,6 +167,9 @@ public:
   int glassGeneration = 0;
   void configureGlass(bool enabled, int radius);
   float steadyWindowOpacity = 0.90f;
+  bool resizeFillsGaps = false;
+  // The focused window's frame (Preference::focusFrame), none when off.
+  std::optional<kwx::render::Color> focusFrame;
   // While a screenshot region is picked: the screen as it was when the
   // capture began, over all but the overlay layer (where the selector is).
   std::unique_ptr<kwx::scene::Tree> captureFreeze;
@@ -234,6 +237,9 @@ public:
   std::uint32_t resizeEdgesAt(double x, double y, ClientWindow **client) const;
   // The xdg edges the pointer can resize `client` from.
   std::uint32_t resizableEdges(const ClientWindow &client) const;
+  // Dragging these edges sizes the tile alone (a corner, unless the others
+  // fill the room: Preference::resizeFillsGaps).
+  bool sizesTileAlone(const ClientWindow &client, std::uint32_t edges) const;
   void startWindowPointer(ClientWindow *client, std::uint32_t button,
                           std::uint32_t edges, bool clientGrab);
   // A translucent outline under `client` at `outline`; hidden when invalid.

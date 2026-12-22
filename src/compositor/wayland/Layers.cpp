@@ -77,7 +77,11 @@ void WaylandCompositor::Impl::watchLayerSurfaces() {
     auto &tree = layer.tree.tree();
     if (!held && animatesLayer(layer) && tree.parent()) {
       const auto [dx, dy] = layerSlide(layer.surface);
-      q->windowAnimations_->close(&tree, tree.parent(), dx, dy);
+      // Not on an edge (a shell overlay over the whole screen): it fades.
+      if (dx || dy)
+        q->windowAnimations_->close(&tree, tree.parent(), dx, dy);
+      else
+        q->windowAnimations_->animation().fadeOut(&tree, tree.parent());
     }
     if (q->windowAnimations_)
       q->windowAnimations_->cancel(&tree);
