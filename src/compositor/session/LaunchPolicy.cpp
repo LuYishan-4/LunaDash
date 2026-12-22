@@ -159,8 +159,8 @@ LaunchCapabilities resolveLaunchCapabilities(
   LaunchCapabilities capabilities;
 
   const std::array bundledPaths{
-      std::filesystem::path(LUDASH_LAUNCH_CAPABILITIES_INSTALL_FILE),
-      std::filesystem::path(LUDASH_LAUNCH_CAPABILITIES_SOURCE_FILE)};
+      std::filesystem::path(LUNADASH_LAUNCH_CAPABILITIES_INSTALL_FILE),
+      std::filesystem::path(LUNADASH_LAUNCH_CAPABILITIES_SOURCE_FILE)};
   for (const auto &path : bundledPaths) {
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error))

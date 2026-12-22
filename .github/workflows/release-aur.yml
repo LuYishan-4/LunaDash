@@ -18,7 +18,7 @@ concurrency:
     cancel-in-progress: false
 jobs:
     aur:
-        name: Update slintlu, lunadash-shell and ludash
+        name: Update lunadash
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         container: archlinux:base-devel

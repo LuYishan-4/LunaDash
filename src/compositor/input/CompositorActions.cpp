@@ -17,19 +17,13 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace LunaDash {
 namespace {
 
 using C = WaylandCompositor;
 using Arguments = std::vector<std::string>;
-
-Json areaJson(const Rect &area) {
-  return Json::object({{"x", area.x()},
-                       {"y", area.y()},
-                       {"width", area.width()},
-                       {"height", area.height()}});
-}
 
 std::optional<int> number(std::string_view text) {
   int value = 0;
@@ -40,28 +34,18 @@ std::optional<int> number(std::string_view text) {
 }
 
 
-struct WidthChange {
-  bool relative = false;
-  bool percent = false;
-  int value = 0;
-};
-//Meta+equal
-std::optional<WidthChange> widthChange(std::string_view text) {
-  WidthChange change;
-  if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
-    change.relative = true;
-    if (text.front() == '+')
-      text.remove_prefix(1);
-  }
-  if (!text.empty() && text.back() == '%') {
-    change.percent = true;
-    text.remove_suffix(1);
-  }
-  const auto value = number(text);
-  if (!value || (!change.relative && *value <= 0))
+// A relative share for resize-split: "+10%" or "-10%".
+std::optional<int> percentChange(std::string_view text) {
+  if (text.size() < 3 || (text.front() != '+' && text.front() != '-') ||
+      text.back() != '%')
     return std::nullopt;
-  change.value = *value;
-  return change;
+  const bool grow = text.front() == '+';
+  text.remove_prefix(1);
+  text.remove_suffix(1);
+  const auto value = number(text);
+  if (!value || *value <= 0 || *value > 90)
+    return std::nullopt;
+  return grow ? *value : -*value;
 }
 
 } // namespace
@@ -149,13 +133,13 @@ bool checkActionCall(const ActionRegistry &registry, const ActionCall &call,
 }
 
 void CompositorActions::registerBuiltins(ActionRegistry &registry) {
-  const auto add = [&registry](const char *name, ActionArgument argument,
+  const auto add = [&registry](const std::string &name, ActionArgument argument,
                                unsigned flags, auto run,
                                std::function<bool(std::string_view)> accepts = {}) {
     registry.add(name, CompositorAction{argument, flags, run, std::move(accepts)});
   };
   const auto none = ActionArgument::None;
-  constexpr unsigned column = ActionNeedsFocus | ActionLeavesMaximized;
+  constexpr unsigned tiled = ActionNeedsFocus | ActionLeavesMaximized;
   // A control-channel request (the same lunadashctl sends).
   const auto request = [](const char *method, const char *value = "") {
     return [method, value](C &c, const Arguments &) {
@@ -167,74 +151,47 @@ void CompositorActions::registerBuiltins(ActionRegistry &registry) {
     return [request](C &c, const Arguments &) { c.sendShellRequest(request); };
   };
 
-  // Focus.
-  add("focus-column-left", none, ActionNone, [](C &c, auto &) { focusDirection(c, -1, 0); });
-  add("focus-column-right", none, ActionNone, [](C &c, auto &) { focusDirection(c, 1, 0); });
-  add("focus-window-up", none, ActionNone, [](C &c, auto &) { focusDirection(c, 0, -1); });
-  add("focus-window-down", none, ActionNone, [](C &c, auto &) { focusDirection(c, 0, 1); });
-
-  // Columns.
-  add("move-column-left", none, column, [](C &c, auto &) {
-    c.performLayoutAction("reorder", {{"window", c.focused_->id}, {"direction", -1}});
-  });
-  add("move-column-right", none, column, [](C &c, auto &) {
-    c.performLayoutAction("reorder", {{"window", c.focused_->id}, {"direction", 1}});
-  });
-  for (const auto &[name, dx] : {std::pair{"consume-or-expel-window-left", -1},
-                                 std::pair{"consume-or-expel-window-right", 1}})
-    add(name, none, column, [dx](C &c, auto &) {
-      c.performLayoutAction("group-direction", {{"window", c.focused_->id},
-                                                {"workspace", c.workspace_},
-                                                {"dx", dx},
-                                                {"dy", 0}});
+  // Focus and move, in the direction of a neighbour.
+  for (const auto &[name, dx, dy] :
+       {std::tuple{"left", -1, 0}, std::tuple{"right", 1, 0},
+        std::tuple{"up", 0, -1}, std::tuple{"down", 0, 1}}) {
+    add(std::string("focus-window-") + name, none, ActionNone,
+        [dx, dy](C &c, auto &) { focusDirection(c, dx, dy); });
+    add(std::string("move-window-") + name, none, tiled, [dx, dy](C &c, auto &) {
+      c.performLayoutAction("move-direction", {{"window", c.focused_->id},
+                                               {"workspace", c.workspace_},
+                                               {"dx", dx},
+                                               {"dy", dy}});
     });
-  add("expel-window-from-column", none, column, [](C &c, auto &) {
-    c.performLayoutAction("expel", {{"window", c.focused_->id}});
-  });
-  add("center-column", none, column, [](C &c, auto &) {
-    c.performLayoutAction("center", {{"window", c.focused_->id},
-                                     {"area", areaJson(c.workArea())}});
+  }
+
+  // Splits.
+  add("toggle-split", none, tiled, [](C &c, auto &) {
+    c.performLayoutAction("toggle-split", {{"window", c.focused_->id}});
   });
   add(
-      "set-column-width", ActionArgument::Word, column,
+      "resize-split", ActionArgument::Word, tiled,
       [](C &c, const Arguments &arguments) {
-        const auto change = widthChange(arguments.front());
-        // A column and the gap after it share the screen.
-        const int gap = c.layoutGap();
-        const int area = c.workArea().width() - gap;
-        const int amount = change->percent
-                               ? static_cast<int>(std::lround(area * change->value / 100.0))
-                               : change->value;
-        const int width = change->relative
-                              ? c.focused_->layout.geometry.width() + amount
-                              : amount - (change->percent ? gap : 0);
-        c.performLayoutAction(
-            "resize-width",
-            {{"window", c.focused_->id},
-             {"width", std::clamp(width, WindowTuning::columnMinimumWidth, area - gap)}});
+        c.performLayoutAction("split-ratio",
+                              {{"window", c.focused_->id},
+                               {"percent", *percentChange(arguments.front())}});
       },
-      [](std::string_view word) { return widthChange(word).has_value(); });
+      [](std::string_view word) { return percentChange(word).has_value(); });
 
   // Windows.
-  add("maximize-column", none, ActionNeedsFocus, [](C &c, auto &) {
+  add("maximize-window", none, ActionNeedsFocus, [](C &c, auto &) {
     c.setMaximized(c.focused_, !c.focused_->state.maximized);
   });
   add("fullscreen-window", none, ActionNeedsFocus, [](C &c, auto &) {
     c.setFullscreen(c.focused_, !c.focused_->state.fullscreen);
   });
+  add("toggle-floating", none, ActionNeedsFocus | ActionNoRelayout, [](C &c, auto &) {
+    c.setFloating(c.focused_, !c.focused_->state.floating);
+  });
   add("close-window", none, ActionNeedsFocus, [](C &c, auto &) { closeClient(c.focused_); });
   add("minimize-window", none, ActionNeedsFocus, [](C &c, auto &) {
     c.focused_->state.minimized = true;
     c.windowLayout_->setMinimized(c.focused_->id, true);
-  });
-  // Tiling and stacking take turns; the windows move to their new places.
-  add("toggle-window-style", none, ActionNone, [](C &, auto &) {
-    const bool stacking =
-        preferenceValue(desktopPreferences(), Preference::windowStyle) == "stacking";
-    std::string error;
-    if (!updateDesktopPreferences(
-            {{Preference::windowStyle.name, stacking ? "tiling" : "stacking"}}, &error))
-      logWarning("Could not switch the window style: %s", error.c_str());
   });
   // Workspaces. Beyond the last one is the empty workspace after it.
   add("focus-workspace", ActionArgument::Number, ActionNone,
@@ -310,10 +267,20 @@ bool WaylandCompositor::runAction(std::string_view text, std::string *error) {
   }
   if ((action->flags & ActionNeedsFocus) && !focused_)
     return true;
+  const int workspace = workspace_;
+  const auto layoutFocus = windowLayout_->snapshot(workspace_).focusedWindow;
   action->run(*this, call->arguments);
   if (!(action->flags & ActionNoRelayout)) {
     arrange();
-    synchronizeWindowFocus();
+    // Only when the action moved the focus or the workspace, or the focused
+    // window went away: a floating window keeps the keyboard (and its place
+    // above the tiles) through any other action.
+    const bool gone = !focused_ || !focused_->state.mapped ||
+                      focused_->state.minimized ||
+                      focused_->state.workspace != workspace_;
+    if (gone || workspace != workspace_ ||
+        windowLayout_->snapshot(workspace_).focusedWindow != layoutFocus)
+      synchronizeWindowFocus();
   }
   return true;
 }

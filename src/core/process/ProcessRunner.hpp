@@ -2,15 +2,23 @@
 
 #include "core/process/ProcessEnvironment.hpp"
 
-#include <wayland-server-core.h>
+#include <krakenwx/core/EventLoop.hpp>
+
+#include <memory>
 
 #include <chrono>
 #include <functional>
+#include <spawn.h>
 #include <string>
 #include <sys/types.h>
 #include <vector>
 
 namespace LunaDash {
+
+// posix_spawn attributes for a program the session starts, with `flags`:
+// the compositor ignores SIGPIPE, its children get the default back.
+// Returns an errno value; on success the caller destroys `attributes`.
+int initChildSpawnAttributes(posix_spawnattr_t &attributes, short flags = 0);
 
 struct ProcessResult {
   bool success = false;
@@ -25,7 +33,7 @@ public:
   using Completion = std::function<void(bool, const std::string &)>;
   using DetailedCompletion = std::function<void(const ProcessResult &)>;
 
-  explicit ProcessRunner(wl_event_loop *eventLoop, bool collectOutput = true,
+  explicit ProcessRunner(kwx::EventLoop &eventLoop, bool collectOutput = true,
                          bool forwardOutput = false);
   ~ProcessRunner();
 
@@ -55,9 +63,7 @@ public:
   void cancel() noexcept;
 
 private:
-  static int handleOutput(int fd, uint32_t mask, void *data);
-  static int handleExit(int fd, uint32_t mask, void *data);
-  static int handleTimer(void *data);
+  void onTimer();
   // Collects the child if it has exited; true once the run is finished.
   bool reap();
   void drainOutput(uint32_t mask);
@@ -69,15 +75,15 @@ private:
                           DetailedCompletion completion, int timeoutMilliseconds,
                           const ProcessEnvironment *environment, int input = -1);
 
-  wl_event_loop *eventLoop_ = nullptr;
+  kwx::EventLoop &eventLoop_;
   std::string program_;
   const bool collectOutput_ = true;
   const bool forwardOutput_ = false;
-  wl_event_source *outputSource_ = nullptr;
+  std::unique_ptr<kwx::EventLoop::Source> outputSource_;
   // The child's exit wakes the loop through its pidfd. The timer enforces a
   // deadline, and polls for the exit only where there is no pidfd.
-  wl_event_source *exitSource_ = nullptr;
-  wl_event_source *timerSource_ = nullptr;
+  std::unique_ptr<kwx::EventLoop::Source> exitSource_;
+  std::unique_ptr<kwx::EventLoop::Timer> timerSource_;
   int pidFd_ = -1;
   int outputFd_ = -1;
   pid_t childPid_ = -1;

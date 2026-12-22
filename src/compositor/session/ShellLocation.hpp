@@ -10,11 +10,8 @@ namespace LunaDash {
 std::string locateSessionShell();
 
 // The SlintLu revision installed with LunaDash (libexec/lunadash/slintlu, or the build
-// tree's copy) first: it is the one the pinned shell was tested with. Then PATH and the
+// tree's copy) first: it is the one built with this LunaDash. Then PATH and the
 // places `cargo install` uses.
 std::string findSlintLu();
-
-// The clipboard helper that publishes screenshots, from PATH or the source tree.
-std::string findClipboardHelper();
 
 } // namespace LunaDash

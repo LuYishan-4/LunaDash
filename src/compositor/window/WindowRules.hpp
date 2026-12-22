@@ -16,8 +16,6 @@ bool windowAllowsPointerInteraction(const WindowTemplate &windowTemplate,
                                     const ClientWindow &client);
 bool windowAllowsClientMoveResize(const WindowTemplate &windowTemplate,
                                   const ClientWindow &client);
-bool windowActivationTogglesMaximize(const WindowTemplate &windowTemplate,
-                                     const ClientWindow &client);
 bool windowHiddenByMaximize(const WindowTemplate &windowTemplate,
                             LayoutWindowId maximized, bool inMaximizedFamily,
                             const ClientWindow &client);

@@ -7,8 +7,8 @@ namespace LunaDash {
 
 // file:// URL for an absolute local path, percent-encoding reserved bytes.
 std::string fileUrl(std::string_view path);
-// file:// URI for a local path as GLib spells it (g_filename_to_uri), or an
-// empty string when the path cannot be represented.
+// file:// URI for an absolute local path, keeping the path's sub-delimiters
+// readable; an empty string for a relative path.
 std::string localFileUri(const std::string &path);
 // Local path for a file:// URL, or an empty string for other schemes.
 std::string localPathFromFileUrl(std::string_view url);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 
 namespace LunaDash {
 namespace {
@@ -84,6 +85,65 @@ std::vector<std::string> splitWhitespace(std::string_view text) {
       parts.emplace_back(text.substr(start, index - start));
   }
   return parts;
+}
+
+std::optional<std::vector<std::string>> splitShellWords(std::string_view text,
+                                                        std::string *error) {
+  const auto fail = [error](const char *message) {
+    if (error)
+      *error = message;
+    return std::nullopt;
+  };
+  std::vector<std::string> words;
+  std::string word;
+  bool inWord = false;
+  for (std::size_t index = 0; index < text.size(); ++index) {
+    const char character = text[index];
+    if (space(character)) {
+      if (inWord)
+        words.push_back(std::exchange(word, {}));
+      inWord = false;
+    } else if (character == '#' && !inWord) {
+      while (index < text.size() && text[index] != '\n')
+        ++index;
+    } else if (character == '\\') {
+      if (++index < text.size() && text[index] != '\n') {
+        inWord = true;
+        word.push_back(text[index]);
+      }
+    } else if (character == '\'') {
+      inWord = true;
+      const auto end = text.find('\'', index + 1);
+      if (end == std::string_view::npos)
+        return fail("The command line has an unterminated single quote.");
+      word.append(text.substr(index + 1, end - index - 1));
+      index = end;
+    } else if (character == '"') {
+      inWord = true;
+      for (++index;; ++index) {
+        if (index >= text.size())
+          return fail("The command line has an unterminated double quote.");
+        if (text[index] == '"')
+          break;
+        if (text[index] == '\\' && index + 1 < text.size() &&
+            std::string_view("$`\"\\\n").find(text[index + 1]) !=
+                std::string_view::npos) {
+          if (text[++index] != '\n')
+            word.push_back(text[index]);
+        } else {
+          word.push_back(text[index]);
+        }
+      }
+    } else {
+      inWord = true;
+      word.push_back(character);
+    }
+  }
+  if (inWord)
+    words.push_back(std::move(word));
+  if (words.empty())
+    return fail("The command line is empty.");
+  return words;
 }
 
 std::string joinText(const std::vector<std::string> &parts,

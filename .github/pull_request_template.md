@@ -14,7 +14,7 @@ Titles such as "Dev", "Update" or "Fix bugs" are not accepted.
 
 #### What does this PR change? Check every type the diff contains, across all commits. (If the boxes or the title tags don't match the actual commits, you will be asked to correct them before review continues.)
 
-- [ ] Source: `src/` (C++, C, Slint, shaders), `protocols/`, `CMakeLists.txt`, `cmake/`
+- [ ] Source: `src/` (C++), `meson.build`, `meson.options`, `subprojects/`
 - [ ] Script: `scripts/`, `install.sh`
 - [ ] Other: `docs/`, `README.md`, `AGENTS.md`, `data/`, `packaging/`, `nix/`, `flake.nix`, `flake.lock`, `.github/` or tool configuration. Files:
 
@@ -25,7 +25,7 @@ Titles such as "Dev", "Update" or "Fix bugs" are not accepted.
 #### How did you test it? (CI only builds. List the commands you actually ran with their results, and the platforms or hardware covered. Report failed or skipped checks. For visible UI changes, attach before/after screenshots from a real session.)
 
 
-#### Is there anything you want to mention? (unverified behavior, new dependencies, configuration changes, updated `shell-revision` or `slintlu-revision` pins, whether users must log in again or restart, security or wlroots/Wayland lifetime concerns, etc.)
+#### Is there anything you want to mention? (unverified behavior, new dependencies, configuration changes, whether users must log in again or restart, security or KrakenWX/Wayland lifetime concerns, etc.)
 
 
 #### Did you use AI in any way, shape or form in the making of this PR? Check one. If yes, name the tools, what they generated or changed, and how you checked it. (Undisclosed or inaccurate AI use must be corrected, and deliberate misreporting can get the PR closed. See "AI assistance disclosure" in CONTRIBUTING.md.)

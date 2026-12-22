@@ -1,39 +1,36 @@
-# Local source release: run scripts/make-source.sh first, then makepkg -Cfs.
-pkgname=ludash
+# The compositor alone, from this checkout: run scripts/make-source.sh first, then makepkg -Cfs.
+# The shell and SlintLu are packages of their own (LunaDash-Shell's packaging/arch).
+pkgname=lunadash
+conflicts=('ludash')
 pkgver=1.0.2a
 pkgrel=1
-pkgdesc='C++ Wayland tiling desktop with OpenGL and optional Vulkan rendering'
+pkgdesc='LunaDash: C++ Wayland tiling compositor with OpenGL and optional Vulkan rendering'
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-only')
-depends=('ffmpeg' 'wayland' 'pam' 'wlroots0.20' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'glib2' 'gdk-pixbuf2' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
-makedepends=('cmake' 'ninja' 'pkgconf' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus' 'rust')
-optdepends=('kitty: Optional default terminal'
+depends=('ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland' 'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome' 'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4' 'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python' 'libpng' 'libjpeg-turbo' 'libwebp' 'giflib' 'curl' 'shared-mime-info' 'xdg-utils' 'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager' 'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata' 'udisks2' 'power-profiles-daemon')
+makedepends=('meson' 'ninja' 'pkgconf' 'python' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus')
+optdepends=('lunadash-shell: The LunaDash desktop shell (panel, launcher, settings)'
+            'kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
-            'cmake: One-click plugin installation (with ninja and base-devel)'
-            'ninja: One-click plugin installation (with cmake and base-devel)'
             'polkit-gnome: Password dialogs for a shell without its own'
-            'fish: Optional interactive shell'
-            'noto-fonts-cjk: CJK interface fonts'
-            'mesa: Mesa OpenGL drivers')
+            'noto-fonts-cjk: CJK interface fonts')
 optdepends+=('mpvpaper: Video wallpapers (AUR)')
 optdepends+=('ananicy-cpp: Keeps the desktop responsive under CPU load (rules installed)')
 optdepends+=('vulkan-icd-loader: Vulkan loader for Vulkan rendering'
              'vulkan-driver: GPU-specific Vulkan driver')
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
-source=("ludash-${pkgver}.tar.gz" "ludash-shell.tar.gz" "ludash-slintlu.tar.gz")
-sha256sums=('SKIP' 'SKIP' 'SKIP') # Locally generated sources, not downloaded releases.
+# The source carries KrakenWX and nkwx-zone under subprojects/.
+source=("lunadash-${pkgver}.tar.gz")
+sha256sums=('SKIP') # Locally generated source, not a downloaded release.
 
 build() {
-  cmake -S "ludash-${pkgver}" -B build -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DLUDASH_SHELL_SOURCE_DIR="$srcdir/LunaDash-Shell" \
-    -DLUDASH_SLINTLU_SOURCE_DIR="$srcdir/SlintLu"
-
-  cmake --build build
+  # The shell and SlintLu come from the lunadash-shell and slintlu packages.
+  arch-meson "lunadash-${pkgver}" build -Dshell=system -Dslintlu=false
+  meson compile -C build
 }
 
 package() {
-  DESTDIR="$pkgdir" cmake --install build
-  install -Dm644 "ludash-${pkgver}/README.md" "$pkgdir/usr/share/doc/ludash/README.md"
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 "lunadash-${pkgver}/README.md" "$pkgdir/usr/share/doc/lunadash/README.md"
 }

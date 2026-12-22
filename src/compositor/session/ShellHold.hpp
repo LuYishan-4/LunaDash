@@ -3,13 +3,12 @@
 #include "compositor/window/animation/SceneAnimation.hpp"
 #include "core/geometry/Geometry.hpp"
 
+#include <krakenwx/scene/Node.hpp>
+
 #include <cstdint>
-#include <utility>
+#include <memory>
 #include <vector>
 
-struct wlr_scene_buffer;
-struct wlr_scene_node;
-struct wlr_scene_tree;
 
 namespace LunaDash {
 
@@ -19,13 +18,12 @@ class ShellHold final {
 public:
   // `area` stays free of windows meanwhile, as the shell's panels kept it.
   explicit ShellHold(const Rect &area) : area_(area) {}
-  ~ShellHold();
   ShellHold(const ShellHold &) = delete;
   ShellHold &operator=(const ShellHold &) = delete;
 
-  // Copies what `surface`, in `layer`, shows now.
-  void keep(wlr_scene_tree *layer, wlr_scene_tree *surface);
-  bool empty() const { return trees_.empty(); }
+  // Copies what `surface` shows now, just above it.
+  void keep(kwx::scene::Tree &surface);
+  bool empty() const { return copies_.empty(); }
   const Rect &area() const { return area_; }
 
   void finish() { finished_ = true; }
@@ -34,12 +32,8 @@ public:
   bool advance(std::uint64_t nowNs);
 
 private:
-  void copy(wlr_scene_tree *tree, wlr_scene_node *node, int x, int y);
-
   Rect area_;
-  std::vector<wlr_scene_tree *> trees_;
-  // Each with the opacity it had.
-  std::vector<std::pair<wlr_scene_buffer *, float>> buffers_;
+  std::vector<std::unique_ptr<kwx::scene::Snapshot>> copies_;
   bool finished_ = false;
   std::uint64_t lastNs_ = 0;
   double opacity_ = 1.0;

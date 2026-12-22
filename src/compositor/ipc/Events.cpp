@@ -4,6 +4,7 @@
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
+#include "config/desktop/DesktopPreferences.hpp"
 #include "core/json/JsonAccess.hpp"
 
 #include <algorithm>
@@ -111,7 +112,7 @@ Json WaylandCompositor::eventSnapshot(std::string_view event) const {
     return windows;
   }
   if (event == "appearance")
-    return describePreferences();
+    return desktopPreferences();
   if (event == "wallpaper")
     return describeWallpaper();
   if (event == "keybindings")

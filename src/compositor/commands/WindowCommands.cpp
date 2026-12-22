@@ -71,25 +71,6 @@ void CompositorCommands::registerWindowCommands(CommandRegistry &registry) {
     c.arrange();
     return {};
   });
-  registry.add("group-window", [](C &c, const R &r) -> CommandResult {
-    int window = 0;
-    int target = 0;
-    if (!groupWindowIds(r.value, &window, &target))
-      return commandError("Expected bounded JSON window and target IDs.");
-    if (!c.performLayoutAction("group-with", {{"window", window}, {"target", target}}))
-      return commandError("Windows cannot be grouped.");
-    c.arrange();
-    return {};
-  });
-  registry.add("expel-window", [](C &c, const R &r) -> CommandResult {
-    const auto window = textWindowId(r.value);
-    if (!window || !c.performLayoutAction("expel", {{"window", *window}}))
-      return commandError("Window layout does not support expelling this window.");
-    c.arrange();
-    c.synchronizeWindowFocus();
-    return {};
-  });
-
   // The workspace overview: "toggle", "open" or "close".
   registry.add("overview", [](C &c, const R &r) -> CommandResult {
     if (r.value != "toggle" && r.value != "open" && r.value != "close")

@@ -2,12 +2,12 @@
 
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
+#include "core/filesystem/XdgDirectories.hpp"
+#include "core/image/ImageFile.hpp"
 #include "core/process/ExecutableLookup.hpp"
-#include "core/process/LoopTask.hpp"
 #include "core/process/ProcessRunner.hpp"
-
-#include <gdk-pixbuf/gdk-pixbuf.h>
-#include <glib.h>
+#include "core/text/Sha256.hpp"
+#include <krakenwx/core/LoopTask.hpp>
 
 #include <algorithm>
 #include <array>
@@ -20,8 +20,7 @@
 
 namespace LunaDash {
 namespace {
-// Decoding goes through glycin's sandboxed loaders, hundreds of milliseconds:
-// a thread does it, and the event loop applies the colours.
+// A thread decodes the image, and the event loop applies the colours.
 struct PaletteTask {
   std::filesystem::path image;
   std::filesystem::path original;
@@ -31,11 +30,11 @@ struct PaletteTask {
   bool decoded = false;
   std::string accent;
   std::string secondaryAccent;
-  std::unique_ptr<LoopTask> task;
+  std::unique_ptr<kwx::LoopTask> task;
 };
 
 struct MediaState {
-  wl_event_loop *eventLoop = nullptr;
+  kwx::EventLoop *eventLoop = nullptr;
   std::unique_ptr<ProcessRunner> optimizationRunner;
   std::unique_ptr<ProcessRunner> extractionRunner;
   std::unique_ptr<PaletteTask> palette;
@@ -63,14 +62,8 @@ std::filesystem::path cacheStem(const std::filesystem::path &path) {
       path.string() + (error ? std::string{} : std::to_string(size)) +
       (error ? std::string{}
              : std::to_string(modified.time_since_epoch().count()));
-  GChecksum *checksum = g_checksum_new(G_CHECKSUM_SHA256);
-  g_checksum_update(checksum, reinterpret_cast<const guchar *>(identity.data()),
-                    identity.size());
-  const auto *digest = g_checksum_get_string(checksum);
-  const auto result = std::filesystem::path(g_get_user_cache_dir()) /
-                      "lunadash" / "wallpapers" / digest;
-  g_checksum_free(checksum);
-  return result;
+  return userCacheDirectory() / "lunadash" / "wallpapers" /
+         sha256Hex(identity);
 }
 
 std::filesystem::path ensureCacheDirectory(const std::filesystem::path &file,
@@ -129,40 +122,25 @@ std::string hslHex(double hue, double saturation, double lightness) {
 
 // On the task's thread: no preference or settings access.
 void decodePalette(PaletteTask &task) {
-  GdkPixbuf *loaded = gdk_pixbuf_new_from_file_at_scale(task.image.c_str(), 96,
-                                                        96, TRUE, nullptr);
-  if (!loaded)
+  const auto image = readImage(task.image, 96);
+  if (!image)
     return;
-  GdkPixbuf *oriented = gdk_pixbuf_apply_embedded_orientation(loaded);
-  g_object_unref(loaded);
-  GdkPixbuf *image = oriented;
 
   std::array<double, 24> weights{};
   std::array<double, 24> saturation{};
-  const int imageWidth = gdk_pixbuf_get_width(image);
-  const int imageHeight = gdk_pixbuf_get_height(image);
-  const int channels = gdk_pixbuf_get_n_channels(image);
-  const int rowStride = gdk_pixbuf_get_rowstride(image);
-  const bool hasAlpha = gdk_pixbuf_get_has_alpha(image);
-  const guchar *pixels = gdk_pixbuf_read_pixels(image);
-  for (int y = 0; y < imageHeight; ++y) {
-    const auto *row = pixels + y * rowStride;
-    for (int x = 0; x < imageWidth; ++x) {
-      const auto *pixel = row + x * channels;
-      const double alpha = hasAlpha ? pixel[3] / 255.0 : 1.0;
-      if (alpha < 0.5)
-        continue;
-      const auto hsl =
-          rgbToHsl(pixel[0] / 255.0, pixel[1] / 255.0, pixel[2] / 255.0);
-      if (hsl[2] < 0.08 || hsl[2] > 0.93)
-        continue;
-      const auto index = std::clamp(static_cast<int>(hsl[0] * 24.0), 0, 23);
-      const double weight = 0.05 + hsl[1];
-      weights[index] += weight;
-      saturation[index] += hsl[1] * weight;
-    }
+  for (std::size_t at = 0; at < image->rgba.size(); at += 4) {
+    const auto *pixel = &image->rgba[at];
+    if (pixel[3] < 128)
+      continue;
+    const auto hsl =
+        rgbToHsl(pixel[0] / 255.0, pixel[1] / 255.0, pixel[2] / 255.0);
+    if (hsl[2] < 0.08 || hsl[2] > 0.93)
+      continue;
+    const auto index = std::clamp(static_cast<int>(hsl[0] * 24.0), 0, 23);
+    const double weight = 0.05 + hsl[1];
+    weights[index] += weight;
+    saturation[index] += hsl[1] * weight;
   }
-  g_object_unref(image);
   task.decoded = true;
 
   const auto largest = std::max_element(weights.begin(), weights.end());
@@ -217,8 +195,8 @@ void extractPalette(const std::filesystem::path &imagePath,
   palette->original = original;
   palette->failure = std::move(failure);
   palette->generation = state.generation;
-  palette->task = std::make_unique<LoopTask>(
-      state.eventLoop, [raw = palette.get()] { decodePalette(*raw); },
+  palette->task = std::make_unique<kwx::LoopTask>(
+      *state.eventLoop, [raw = palette.get()] { decodePalette(*raw); },
       finishPalette);
   if (!palette->task->started()) {
     state.error = "Could not start reading the wallpaper colours.";
@@ -398,16 +376,12 @@ nlohmann::json wallpaperMediaStatus() {
           {"ffmpegAvailable", !findExecutable("ffmpeg").empty()}};
 }
 
-void refreshWallpaperPalette(wl_event_loop *eventLoop,
+void refreshWallpaperPalette(kwx::EventLoop &eventLoop,
                              const std::filesystem::path &path, bool video) {
   auto &state = mediaState();
-  if (!eventLoop) {
-    state.error = "Wallpaper processing requires the compositor event loop.";
-    return;
-  }
-  if (state.eventLoop && state.eventLoop != eventLoop)
+  if (state.eventLoop && state.eventLoop != &eventLoop)
     cancelWallpaperPalette();
-  state.eventLoop = eventLoop;
+  state.eventLoop = &eventLoop;
   if (!state.optimizationRunner)
     state.optimizationRunner =
         std::make_unique<ProcessRunner>(eventLoop, false);

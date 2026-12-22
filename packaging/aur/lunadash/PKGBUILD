@@ -1,0 +1,60 @@
+# Maintainer: LuYishan <wuming381907 at gmail dot com>
+# Published from packaging/aur/lunadash in https://github.com/LuYishan-4/LunaDash by scripts/ci/update-aur.sh.
+pkgname=lunadash
+_commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
+# KrakenWX main as it was when this release was published.
+_krakenwx=7be617d10320ef032a2d6b04a2ca3a8b3771667b
+# nkwx-zone main as it was then.
+_nkwx_zone=b1cf170b0d728c55eef87740173796fdee1736f6
+# The release tag; before the first automated release, v1.0.0 plus the commits since it.
+pkgver=1.0.0.r548.gf7afb5d
+pkgrel=1
+pkgdesc='LunaDash: C++ Wayland tiling compositor with OpenGL and optional Vulkan rendering (development version)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/LuYishan-4/LunaDash'
+license=('GPL-3.0-only')
+conflicts=('ludash')
+depends=('ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
+         'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome'
+         'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4'
+         'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python'
+         'libpng' 'libjpeg-turbo' 'libwebp' 'giflib' 'curl' 'shared-mime-info' 'xdg-utils'
+         'brightnessctl' 'ddcutil' 'grim' 'slurp' 'wl-clipboard' 'wtype' 'networkmanager'
+         'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata'
+         'udisks2' 'power-profiles-daemon')
+makedepends=('meson' 'ninja' 'pkgconf' 'python' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus')
+optdepends=('lunadash-shell: The LunaDash desktop shell (panel, launcher, settings)'
+            'kitty: Optional default terminal'
+            'fcitx5: Input method, started with the session when installed'
+            'polkit-gnome: Password dialogs for a shell without its own'
+            'noto-fonts-cjk: CJK interface fonts'
+            'mpvpaper: Video wallpapers (AUR)'
+            'vulkan-icd-loader: Vulkan loader for Vulkan rendering'
+            'vulkan-driver: GPU-specific Vulkan driver'
+            'ananicy-cpp: Keeps the desktop responsive under CPU load (rules installed)')
+# Users may tune the scheduling rule; upgrades keep their edits.
+backup=('etc/ananicy.d/lunadash-session.rules')
+source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
+        "krakenwx-$_krakenwx.tar.gz::https://github.com/LunaDashWM/KrakenWX/archive/$_krakenwx.tar.gz"
+        "nkwx-zone-$_nkwx_zone.tar.gz::https://github.com/LunaDashWM/nkwx-zone/archive/$_nkwx_zone.tar.gz")
+sha256sums=('f898b17cfbdb06c50a9c8cae71aca0249dd5f2c941d16df68df2cf27cf5f3523'
+            'SKIP'
+            'SKIP')
+
+prepare() {
+  # KrakenWX and nkwx-zone go where Meson looks for the subprojects.
+  ln -sfn "$srcdir/KrakenWX-$_krakenwx" "LunaDash-$_commit/subprojects/krakenwx"
+  ln -sfn "$srcdir/nkwx-zone-$_nkwx_zone" "LunaDash-$_commit/subprojects/nkwx-zone"
+}
+
+build() {
+  # The shell and SlintLu come from the lunadash-shell and slintlu packages.
+  arch-meson "LunaDash-$_commit" build -Dshell=system -Dslintlu=false
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  cd "LunaDash-$_commit"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

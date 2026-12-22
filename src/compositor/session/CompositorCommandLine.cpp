@@ -1,6 +1,6 @@
 #include "compositor/session/CompositorCommandLine.hpp"
 
-#include "compositor/renderer/selection/RenderSelection.h"
+#include "compositor/display/DesktopScene.hpp"
 #include "config/BuildConfig.hpp"
 #include "config/session/SessionConfig.hpp"
 #include "core/text/Text.hpp"
@@ -57,6 +57,11 @@ std::optional<CompositorOptions> parseArguments(int argc, char **argv,
       if (!text)
         return std::nullopt;
       options.graphics = text;
+    } else if (argument.starts_with("--platform")) {
+      const auto *text = value("--platform");
+      if (!text)
+        return std::nullopt;
+      options.platform = text;
     } else if (argument.starts_with("--socket")) {
       const auto *text = value("--socket");
       if (!text)
@@ -88,8 +93,15 @@ std::optional<CompositorOptions> parseArguments(int argc, char **argv,
   }
 
   options.graphics = asciiLower(options.graphics);
-  if (!ludash_renderer_preference_valid(options.graphics.c_str())) {
-    error = "--graphics must be auto, opengl, gles, or vulkan.";
+  if (!validGraphicsApi(options.graphics)) {
+    error = "--graphics must be auto, opengl, gles, vulkan, or software.";
+    return std::nullopt;
+  }
+  options.platform = asciiLower(options.platform);
+  if (options.platform != "auto" && options.platform != "drm" &&
+      options.platform != "wayland" && options.platform != "x11" &&
+      options.platform != "headless") {
+    error = "--platform must be auto, drm, wayland, x11, or headless.";
     return std::nullopt;
   }
   return options;
@@ -103,7 +115,8 @@ void printHelp() {
       << "  --session-shell        Print the shell config.toml selects (lunadash, custom, none)\n"
       << "  --set-session <json>   Change [session] in config.toml, for example\n"
       << "                         '{\"shell\": \"custom\", \"shellCommand\": [\"waybar\"]}'\n"
-      << "  --graphics <api>       Renderer: auto, opengl, gles, or vulkan\n"
+      << "  --graphics <api>       Renderer: auto, opengl, gles, vulkan, or software\n"
+      << "  --platform <name>      Outputs and input: auto, drm, wayland, x11, or headless\n"
       << "  --socket <name>        Wayland socket name\n"
       << "  --profile              Log event-loop stalls longer than 25 ms\n"
       << "  --fullscreen           Prefer host output size in nested mode\n"

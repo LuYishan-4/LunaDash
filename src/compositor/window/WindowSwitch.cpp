@@ -1,15 +1,16 @@
-#include <gdk-pixbuf/gdk-pixbuf.h>
-
-#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/renderer/capture/ThumbnailReadback.h"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowSwitcher.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
+#include "core/image/ImageFile.hpp"
 #include <algorithm>
+#include <drm_fourcc.h>
+#include <krakenwx/gfx/Buffer.hpp>
+#include <krakenwx/scene/Graphics.hpp>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -81,16 +82,10 @@ void WaylandCompositor::activateTask(int window) {
   for (const auto &client : clients_) {
     if (client->id != window || !client->state.mapped || client->utility)
       continue;
-    const bool restore = client.get() == focused_ &&
-                         client->state.workspace == workspace_ &&
-                         client->state.maximized;
     selectWorkspace(client->state.workspace);
     client->state.minimized = false;
     setClientMinimizedHint(client.get(), false);
     windowLayout_->setMinimized(window, false);
-    if (windowTemplate_ &&
-        windowActivationTogglesMaximize(*windowTemplate_, *client))
-      setMaximized(client.get(), !restore);
     windowLayout_->focus(window);
     arrange();
     focus(client.get());
@@ -207,24 +202,35 @@ void WaylandCompositor::captureWorkspaceThumbnail(int serial,
   int height = 0;
   std::vector<std::uint8_t> pixels;
   bool captured = false;
-  if (found != clients_.end() && clientSurface(**found)) {
-    auto *surface = clientSurface(**found);
-    auto *texture = wlr_surface_get_texture(surface);
-    const auto sourceWidth = std::max(1, surface->current.width);
-    const auto sourceHeight = std::max(1, surface->current.height);
+  auto *content =
+      found != clients_.end() ? (*found)->scene.content() : nullptr;
+  if (content && d->server) {
+    const auto bounds = content->contentBounds();
+    const double sourceWidth = std::max(1.0f, bounds.width);
+    const double sourceHeight = std::max(1.0f, bounds.height);
     const double scale =
         std::min({1.0, 480.0 / sourceWidth, 300.0 / sourceHeight});
     width = std::max(1, static_cast<int>(sourceWidth * scale));
     height = std::max(1, static_cast<int>(sourceHeight * scale));
-    pixels.resize(static_cast<std::size_t>(width) * height * 4);
-    wlr_fbox source{};
-    wlr_surface_get_buffer_source_box(surface, &source);
-    captured =
-        texture && ludash_thumbnail_read(
-                       d->renderer, d->allocator, texture, &source,
-                       wlr_output_transform_invert(
-                           surface->current.transform),
-                       width, height, pixels.data());
+    auto image =
+        kwx::gfx::MemoryBuffer::create(width, height, DRM_FORMAT_ABGR8888);
+    captured = image && d->server->graphics().capture(*content, *image);
+    if (captured) {
+      // Premultiplied RGBA rows to the straight RGBA a pixbuf takes.
+      pixels.resize(static_cast<std::size_t>(width) * height * 4);
+      for (int y = 0; y < height; ++y) {
+        const std::uint8_t *row = image->data() + y * image->stride();
+        std::uint8_t *out = pixels.data() + static_cast<std::size_t>(y) * width * 4;
+        for (int x = 0; x < width * 4; x += 4) {
+          const unsigned alpha = row[x + 3];
+          for (int c = 0; c < 3; ++c)
+            out[x + c] = alpha ? static_cast<std::uint8_t>(
+                                     std::min(255u, row[x + c] * 255u / alpha))
+                               : 0;
+          out[x + 3] = static_cast<std::uint8_t>(alpha);
+        }
+      }
+    }
   }
   if (!captured) {
     d->scheduleCallback(16, [this, serial, windows] {
@@ -243,18 +249,7 @@ void WaylandCompositor::captureWorkspaceThumbnail(int serial,
         std::move(pixels));
     write->result = std::async(std::launch::async, [image, path, width,
                                                     height] {
-      auto *pixbuf = gdk_pixbuf_new_from_data(
-          image->data(), GDK_COLORSPACE_RGB, TRUE, 8, width, height, width * 4,
-          nullptr, nullptr);
-      if (!pixbuf)
-        return false;
-      GError *error = nullptr;
-      const bool saved = gdk_pixbuf_save(pixbuf, path.c_str(),
-                                         "png", &error, nullptr);
-      g_object_unref(pixbuf);
-      if (error)
-        g_error_free(error);
-      return saved;
+      return writePng(path, width, height, image->data());
     });
   } catch (...) {
     d->scheduleCallback(16, [this, serial, remaining = write->remaining] {

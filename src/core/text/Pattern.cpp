@@ -1,40 +1,29 @@
 #include "core/text/Pattern.hpp"
 
-#include <glib.h>
+#include <optional>
+#include <regex>
 
 namespace LunaDash {
 namespace {
-GRegex *compile(const std::string &pattern) {
-  GError *error = nullptr;
-  GRegex *regex = g_regex_new(pattern.c_str(), static_cast<GRegexCompileFlags>(0),
-                              static_cast<GRegexMatchFlags>(0), &error);
-  if (error)
-    g_error_free(error);
-  return regex;
+std::optional<std::regex> compile(const std::string &pattern) {
+  try {
+    return std::regex(pattern, std::regex::ECMAScript);
+  } catch (const std::regex_error &) {
+    return std::nullopt;
+  }
 }
 } // namespace
 
 bool patternIsValid(const std::string &pattern) {
-  GRegex *regex = compile(pattern);
-  if (!regex)
-    return false;
-  g_regex_unref(regex);
-  return true;
+  return compile(pattern).has_value();
 }
 
 bool patternMatches(const std::string &pattern, const std::string &subject,
                     bool *valid) {
-  GRegex *regex = compile(pattern);
+  const auto regex = compile(pattern);
   if (valid)
-    *valid = regex != nullptr;
-  if (!regex)
-    return false;
-  const bool matched =
-      g_regex_match_full(regex, subject.c_str(),
-                         static_cast<gssize>(subject.size()), 0,
-                         static_cast<GRegexMatchFlags>(0), nullptr, nullptr);
-  g_regex_unref(regex);
-  return matched;
+    *valid = regex.has_value();
+  return regex && std::regex_search(subject, *regex);
 }
 
 } // namespace LunaDash

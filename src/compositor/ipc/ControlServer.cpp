@@ -70,35 +70,19 @@ void removeOwnedSocket(const std::string &path, unsigned long long device,
 
 struct ControlServer::Client {
   int fd = -1;
-  wl_event_source *socketSource = nullptr;
-  wl_event_source *timeoutSource = nullptr;
+  std::unique_ptr<kwx::EventLoop::Source> socketSource;
+  std::unique_ptr<kwx::EventLoop::Timer> timeoutSource;
   std::string request;
   std::string response;
   std::size_t responseOffset = 0;
-
-
   std::vector<std::string> events;
-  std::function<void(uint32_t mask)> ready;
-  std::function<void()> expired;
-
-  // Both may close, and so destroy, this client.
-  static int onReady(int, uint32_t mask, void *data) {
-    auto ready = static_cast<Client *>(data)->ready;
-    ready(mask);
-    return 0;
-  }
-  static int onExpired(void *data) {
-    auto expired = static_cast<Client *>(data)->expired;
-    expired();
-    return 0;
-  }
 };
 
-ControlServer::ControlServer(wl_event_loop *eventLoop, std::string socketPath,
+ControlServer::ControlServer(kwx::EventLoop &eventLoop, std::string socketPath,
                              RequestHandler handler, SubscribeHandler subscribe)
     : eventLoop_(eventLoop), socketPath_(std::move(socketPath)),
       handler_(std::move(handler)), subscribe_(std::move(subscribe)) {
-  if (!eventLoop_ || !handler_ || socketPath_.empty())
+  if (!handler_ || socketPath_.empty())
     throw std::invalid_argument(
         "ControlServer requires an event loop, path, and handler");
 
@@ -148,8 +132,11 @@ ControlServer::ControlServer(wl_event_loop *eventLoop, std::string socketPath,
                             "prepare LunaDash control socket");
   }
 
-  listenerSource_ = wl_event_loop_add_fd(
-      eventLoop_, listenerFd_, WL_EVENT_READABLE, acceptConnections, this);
+  listenerSource_ = eventLoop_.watch(
+      listenerFd_, kwx::EventLoop::Readable, [this](std::uint32_t mask) {
+        if ((mask & (kwx::EventLoop::Error | kwx::EventLoop::Hangup)) == 0)
+          acceptPendingConnections();
+      });
   if (!listenerSource_) {
     const int error = errno;
     ::close(listenerFd_);
@@ -164,30 +151,21 @@ ControlServer::ControlServer(wl_event_loop *eventLoop, std::string socketPath,
 ControlServer::~ControlServer() {
   while (!clients_.empty())
     closeClient(clients_.begin()->second.get());
-  if (listenerSource_)
-    wl_event_source_remove(listenerSource_);
+  listenerSource_.reset();
   if (listenerFd_ >= 0)
     ::close(listenerFd_);
 
   removeOwnedSocket(socketPath_, socketDevice_, socketInode_);
 }
 
-int ControlServer::acceptConnections(int, uint32_t mask, void *data) {
-  auto *server = static_cast<ControlServer *>(data);
-  if (!server || (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP)) != 0)
-    return 0;
-  server->acceptPendingConnections();
-  return 0;
-}
-
 void ControlServer::serveClient(Client *client, uint32_t mask) {
-  if ((mask & WL_EVENT_ERROR) != 0 ||
-      ((mask & WL_EVENT_HANGUP) != 0 && (mask & WL_EVENT_READABLE) == 0)) {
+  if ((mask & kwx::EventLoop::Error) != 0 ||
+      ((mask & kwx::EventLoop::Hangup) != 0 && (mask & kwx::EventLoop::Readable) == 0)) {
     closeClient(client);
     return;
   }
 
-  if ((mask & WL_EVENT_READABLE) != 0 &&
+  if ((mask & kwx::EventLoop::Readable) != 0 &&
       (client->response.empty() || !client->events.empty())) {
     char bytes[4096];
     for (;;) {
@@ -214,14 +192,14 @@ void ControlServer::serveClient(Client *client, uint32_t mask) {
           if (subscription && subscription->events.empty()) {
             client->response = std::move(subscription->reply);
             client->response.push_back('\n');
-            wl_event_source_fd_update(client->socketSource, WL_EVENT_WRITABLE);
+            client->socketSource->setEvents(kwx::EventLoop::Writable);
             break;
           }
           if (subscription) {
             client->events = std::move(subscription->events);
             client->request.clear();
             // Subscribers live as long as they like.
-            wl_event_source_timer_update(client->timeoutSource, 0);
+            client->timeoutSource->disarm();
             client->response = std::move(subscription->reply);
             client->response.push_back('\n');
             if (!flushClient(client))
@@ -239,7 +217,7 @@ void ControlServer::serveClient(Client *client, uint32_t mask) {
             client->response = "{\"error\":\"Control handler failed\"}";
           }
           client->response.push_back('\n');
-          wl_event_source_fd_update(client->socketSource, WL_EVENT_WRITABLE);
+          client->socketSource->setEvents(kwx::EventLoop::Writable);
           break;
         }
         if (static_cast<std::size_t>(count) < sizeof(bytes))
@@ -260,21 +238,21 @@ void ControlServer::serveClient(Client *client, uint32_t mask) {
   }
 
   if (!client->events.empty()) {
-    if ((mask & WL_EVENT_HANGUP) != 0) {
+    if ((mask & kwx::EventLoop::Hangup) != 0) {
       closeClient(client);
       return;
     }
-    if ((mask & WL_EVENT_WRITABLE) != 0)
+    if ((mask & kwx::EventLoop::Writable) != 0)
       flushClient(client);
     return;
   }
 
-  if ((mask & WL_EVENT_HANGUP) != 0 && client->response.empty()) {
+  if ((mask & kwx::EventLoop::Hangup) != 0 && client->response.empty()) {
     closeClient(client);
     return;
   }
 
-  if ((mask & WL_EVENT_WRITABLE) != 0 && !client->response.empty()) {
+  if ((mask & kwx::EventLoop::Writable) != 0 && !client->response.empty()) {
     while (client->responseOffset < client->response.size()) {
       const ssize_t count = ::send(
           client->fd, client->response.data() + client->responseOffset,
@@ -309,23 +287,18 @@ void ControlServer::acceptPendingConnections() {
     auto client = std::make_unique<Client>();
     auto *connection = client.get();
     client->fd = fd;
-    client->ready = [this, connection](uint32_t mask) {
-      serveClient(connection, mask);
-    };
-    client->expired = [this, connection] { closeClient(connection); };
-    client->socketSource = wl_event_loop_add_fd(
-        eventLoop_, fd, WL_EVENT_READABLE, Client::onReady, connection);
+    // Both may close, and so destroy, the client.
+    client->socketSource = eventLoop_.watch(
+        fd, kwx::EventLoop::Readable,
+        [this, connection](std::uint32_t mask) { serveClient(connection, mask); });
     client->timeoutSource =
-        wl_event_loop_add_timer(eventLoop_, Client::onExpired, connection);
+        eventLoop_.timer([this, connection] { closeClient(connection); });
     if (!client->socketSource || !client->timeoutSource) {
-      if (client->socketSource)
-        wl_event_source_remove(client->socketSource);
-      if (client->timeoutSource)
-        wl_event_source_remove(client->timeoutSource);
+      client->socketSource.reset();
       ::close(fd);
       continue;
     }
-    wl_event_source_timer_update(client->timeoutSource,3000);
+    client->timeoutSource->armAfter(std::chrono::seconds(3));
     clients_.emplace(fd, std::move(client));
   }
 }
@@ -343,8 +316,8 @@ bool ControlServer::flushClient(Client *client) {
       continue;
     if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
       // The rest goes out when the socket can take it.
-      wl_event_source_fd_update(client->socketSource,
-                                WL_EVENT_READABLE | WL_EVENT_WRITABLE);
+      client->socketSource->setEvents(kwx::EventLoop::Readable |
+                                      kwx::EventLoop::Writable);
       return true;
     }
     closeClient(client);
@@ -352,7 +325,7 @@ bool ControlServer::flushClient(Client *client) {
   }
   client->response.clear();
   client->responseOffset = 0;
-  wl_event_source_fd_update(client->socketSource, WL_EVENT_READABLE);
+  client->socketSource->setEvents(kwx::EventLoop::Readable);
   return true;
 }
 
@@ -386,10 +359,8 @@ void ControlServer::closeClient(Client *client) {
   const int fd = client->fd;
   const auto found = clients_.find(fd);
   if (found == clients_.end()) {
-    if (client->socketSource)
-      wl_event_source_remove(client->socketSource);
-    if (client->timeoutSource)
-      wl_event_source_remove(client->timeoutSource);
+    client->socketSource.reset();
+    client->timeoutSource.reset();
     if (fd >= 0)
       ::close(fd);
     client->fd = -1;
@@ -397,10 +368,8 @@ void ControlServer::closeClient(Client *client) {
   }
   auto owned = std::move(found->second);
   clients_.erase(found);
-  if (owned->socketSource)
-    wl_event_source_remove(owned->socketSource);
-  if (owned->timeoutSource)
-    wl_event_source_remove(owned->timeoutSource);
+  owned->socketSource.reset();
+  owned->timeoutSource.reset();
   if (owned->fd >= 0)
     ::close(owned->fd);
   owned->fd = -1;

@@ -1,0 +1,8 @@
+# SlintLu, the runtime of the LunaDash shell, as its main branch is now; built with cargo only
+# with -Dslintlu=true. Its Meson build is the overlay in packagefiles/slintlu.
+[wrap-git]
+url = https://github.com/LunaDashWM/SlintLu.git
+revision = main
+depth = 1
+directory = slintlu
+patch_directory = slintlu

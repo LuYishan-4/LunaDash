@@ -136,7 +136,7 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
   environment["ELECTRON_OZONE_PLATFORM_HINT"] = "wayland";
   environment["XMODIFIERS"] = "@im=fcitx";
   environment["QT_IM_MODULE"] = "fcitx";
-  // wlroots handles text-input-v3/input-method-v2. Toolkit input modules stay
+  // The compositor relays text-input-v3/input-method-v2. Toolkit input modules stay
   // on the client side, so Qt and GTK clients can use their native Fcitx paths.
   environment["QT_IM_MODULES"] = "fcitx;wayland";
   environment["GTK_IM_MODULE"] = "fcitx";
@@ -146,18 +146,16 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
 
   auto assetDirectory = locateData("lunadash/data/assets");
   if (assetDirectory.empty())
-    assetDirectory = LUDASH_ASSET_SOURCE_DIR;
+    assetDirectory = LUNADASH_ASSET_SOURCE_DIR;
   environment["LUNADASH_ASSET_DIR"] = assetDirectory.string();
 
-  auto wallpaperDirectory = locateData("ludash/wallpapers");
+  auto wallpaperDirectory = locateData("lunadash/wallpapers");
   if (wallpaperDirectory.empty())
     wallpaperDirectory = assetDirectory.parent_path() / "wallpapers";
   environment["LUNADASH_WALLPAPER_DIR"] = wallpaperDirectory.string();
 
   environment["LUNADASH_BIN_DIR"] = binaryDirectory;
   environment["LUNADASH_CONTROL"] = controlPath;
-  environment["LUDASH_BIN_DIR"] = binaryDirectory;
-  environment["LUDASH_CONTROL"] = controlPath;
   return environment;
 }
 

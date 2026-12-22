@@ -33,18 +33,13 @@ bool windowAllowsPointerInteraction(const WindowTemplate &,
 bool windowAllowsClientMoveResize(const WindowTemplate &windowTemplate,
                                   const ClientWindow &client) {
   return windowAllowsPointerInteraction(windowTemplate, client) &&
-         (client.state.floating || windowTemplate.clientMoveResize);
+         client.state.floating;
 }
 
-bool windowActivationTogglesMaximize(const WindowTemplate &windowTemplate,
-                                     const ClientWindow &client) {
-  return windowTemplate.activationTogglesMaximize && !client.state.floating;
-}
-
-bool windowHiddenByMaximize(const WindowTemplate &windowTemplate,
+bool windowHiddenByMaximize(const WindowTemplate &,
                             LayoutWindowId maximized, bool inMaximizedFamily,
                             const ClientWindow &client) {
-  return !windowTemplate.allowOverlap && maximized && !inMaximizedFamily &&
+  return maximized && !inMaximizedFamily &&
          !client.state.floating;
 }
 

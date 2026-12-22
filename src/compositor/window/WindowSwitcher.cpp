@@ -7,14 +7,14 @@
 #include <unistd.h>
 
 namespace LunaDash {
-WindowSwitcher::WindowSwitcher(wl_event_loop *eventLoop) {
+WindowSwitcher::WindowSwitcher(kwx::EventLoop *eventLoop) {
   if (eventLoop)
-    feedbackTimer_ = wl_event_loop_add_timer(eventLoop, handleFeedbackTimer,
-                                             this);
+    feedbackTimer_ = eventLoop->timer([this] {
+      feedbackPending_ = false;
+      writeSnapshot();
+    });
 }
 WindowSwitcher::~WindowSwitcher() {
-  if (feedbackTimer_)
-    wl_event_source_remove(feedbackTimer_);
   if (!channelPath_.empty())
     ::unlink(channelPath_.c_str());
 }
@@ -24,14 +24,6 @@ void WindowSwitcher::setChannelPath(const std::string &path) {
 }
 bool WindowSwitcher::active() const { return active_; }
 WindowSwitcher::Scope WindowSwitcher::scope() const { return scope_; }
-int WindowSwitcher::handleFeedbackTimer(void *data) {
-  auto *self = static_cast<WindowSwitcher *>(data);
-  if (!self)
-    return 0;
-  self->feedbackPending_ = false;
-  self->writeSnapshot();
-  return 0;
-}
 bool WindowSwitcher::begin(const Json &windows, int focused,
                            int direction, Scope scope) {
   if (active_ && scope_ != scope)
@@ -151,10 +143,7 @@ void WindowSwitcher::publish() {
   }
   if (!feedbackPending_) {
     feedbackPending_ = true;
-    if (wl_event_source_timer_update(feedbackTimer_, 16) < 0) {
-      feedbackPending_ = false;
-      writeSnapshot();
-    }
+    feedbackTimer_->armAfter(std::chrono::milliseconds(16));
   }
 }
 void WindowSwitcher::writeSnapshot() {

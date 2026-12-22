@@ -12,8 +12,7 @@ namespace LunaDash {
 
 using Json = nlohmann::json;
 
-// Lenient typed reads for JSON documents received from files, IPC and
-// plugins. A missing member or a value of another type yields the fallback,
+// Lenient typed reads for JSON documents received from files and IPC. A missing member or a value of another type yields the fallback,
 // so callers never throw on malformed input. Integer reads accept integral
 // floating-point values (for example 12.0) and reject fractional ones.
 const Json *jsonMember(const Json &object, std::string_view key);

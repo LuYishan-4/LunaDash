@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#if LUDASH_HAS_XKBREGISTRY
+#if LUNADASH_HAS_XKBREGISTRY
 #include <xkbcommon/xkbregistry.h>
 #endif
 
@@ -15,7 +15,7 @@ namespace LunaDash {
 namespace {
 
 std::string validatedLayout(std::string_view requested) {
-#if LUDASH_HAS_XKBREGISTRY
+#if LUNADASH_HAS_XKBREGISTRY
   rxkb_context *context = rxkb_context_new(RXKB_CONTEXT_NO_FLAGS);
   if (!context)
     return "us";

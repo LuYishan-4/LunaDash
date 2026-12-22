@@ -1,7 +1,5 @@
 #include "ctl/command/ControlClient.hpp"
 
-#include "ctl/command/DebugCommand.hpp"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -40,12 +38,10 @@ std::filesystem::path runtimeDirectory() {
 std::string defaultControlPath() {
   std::error_code error;
   const auto runtime = runtimeDirectory();
-  for (const auto *name : {"lunadash-0-control", "ludash-0-control"}) {
-    const auto candidate = runtime / name;
-    if (std::filesystem::exists(candidate, error))
-      return candidate.string();
-    error.clear();
-  }
+  if (const auto candidate = runtime / "lunadash-0-control";
+      std::filesystem::exists(candidate, error))
+    return candidate.string();
+  error.clear();
 
   // A nested session or a custom --socket exposes one differently named
   // control socket. Several of them are ambiguous, so an explicit variable is
@@ -153,9 +149,8 @@ int connectControlSocket(const std::string &path,
 } // namespace
 
 std::string ControlClient::socketPath() {
-  for (const char *name : {"LUNADASH_CONTROL", "LUDASH_CONTROL"})
-    if (const char *control = std::getenv(name); control && *control)
-      return control;
+  if (const char *control = std::getenv("LUNADASH_CONTROL"); control && *control)
+    return control;
   return defaultControlPath();
 }
 
@@ -186,8 +181,8 @@ int ControlClient::run(int argc, char **argv) {
         << "Usage: lunadashctl "
            "get-version|get-workspaces|get-clients|get-layout|get-outputs|"
            "get-inputs|get-keybindings|get-appearance|get-wallpaper|"
-           "get-session|get-renderer|get-extensions|get-settings|"
-           "debug|workspace|focus|group-window|expel-window|minimize|close|"
+           "get-session|get-renderer|"
+           "workspace|focus|minimize|close|"
            "action|bind|unbind|reset-keybindings|shortcut-capture|"
            "capture|screenshot|display-"
            "configure|display-confirm|"
@@ -197,18 +192,12 @@ int ControlClient::run(int argc, char **argv) {
            "launch-command|launch-with-x11|"
            "open-settings|desktop-size|"
            "reset-preferences|default-apps|launch-default|"
-           "extension-save|extension-error|settings-update|"
-           "window-layout-settings|window-layout-action|quit [value]\n"
-           "  debug [help|json|TOPIC|watch|log|bundle]  diagnostics, see "
-           "`lunadashctl debug help`\n"
-           "  group-window value: {\"window\":ID,\"target\":ID}\n"
+                      "window-layout-settings|window-layout-action|quit [value]\n"
            "  launch-with-x11 -- program [argument ...]\n";
     return 2;
   }
 
   const std::string method(argv[1]);
-  if (method == "debug")
-    return DebugCommand(*this).run(argc - 2, argv + 2);
   std::string value = argc > 2 ? argv[2] : "";
   if (method == "launch-with-x11" && value == "--") {
     if (argc < 4 || argv[3][0] == '\0') {

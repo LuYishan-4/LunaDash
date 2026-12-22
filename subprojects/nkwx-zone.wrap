@@ -1,0 +1,9 @@
+# nkwx-zone, the placement of dialogs, tool palettes and menus, as its main branch is now.
+[wrap-git]
+url = https://github.com/LunaDashWM/nkwx-zone.git
+revision = main
+depth = 1
+directory = nkwx-zone
+
+[provide]
+dependency_names = nkwx-zone

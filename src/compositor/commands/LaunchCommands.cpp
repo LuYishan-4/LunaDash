@@ -1,12 +1,11 @@
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/commands/CompositorCommands.hpp"
+#include "compositor/wayland/Register.hpp"
 #include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/LaunchPolicy.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/xwayland/XWaylandSupport.hpp"
+#include "core/text/Text.hpp"
 #include "core/text/Url.hpp"
-
-#include <glib.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -88,23 +87,11 @@ void CompositorCommands::registerLaunchCommands(CommandRegistry &registry) {
   });
   // A shell-quoted command line run under XWayland.
   registry.add("launch-x11", [](C &c, const R &r) -> CommandResult {
-    gchar **parsed = nullptr;
-    gint count = 0;
-    GError *parseError = nullptr;
-    if (!g_shell_parse_argv(r.value.c_str(), &count, &parsed, &parseError)) {
-      const std::string message = parseError ? std::string(parseError->message)
-                                             : std::string("Invalid command line.");
-      if (parseError)
-        g_error_free(parseError);
-      return commandError(message);
-    }
-    std::vector<std::string> command;
-    command.reserve(static_cast<std::size_t>(count));
-    for (gint index = 0; index < count; ++index)
-      command.emplace_back(parsed[index]);
-    g_strfreev(parsed);
     std::string error;
-    if (!c.xwayland_ || !c.xwayland_->launch(command, &error))
+    const auto command = splitShellWords(r.value, &error);
+    if (!command)
+      return commandError(error);
+    if (!c.d || !c.d->x11 || !c.d->x11->launch(*command, &error))
       return commandError(error.empty() ? "XWayland is unavailable." : error);
     for (const auto &client : c.clients_)
       c.updateClientMetadata(client.get());

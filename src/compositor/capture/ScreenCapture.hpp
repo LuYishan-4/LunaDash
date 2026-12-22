@@ -16,7 +16,7 @@ public:
   using Completion =
       std::function<void(const std::string &path, const std::string &error)>;
 
-  explicit ScreenCapture(wl_event_loop *eventLoop);
+  explicit ScreenCapture(kwx::EventLoop &eventLoop);
   ~ScreenCapture();
 
   ScreenCapture(const ScreenCapture &) = delete;
@@ -30,7 +30,7 @@ public:
   bool busy() const;
 
 
-  //debug return
+  // What the capture is doing, as the capture commands and status report it.
   constexpr std::string_view phase() const noexcept {
     if (phase_ & PhaseFailed)
       return "failed";

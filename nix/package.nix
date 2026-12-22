@@ -1,14 +1,17 @@
-{ lib, stdenv, runCommand, cmake, ninja, pkg-config, python3, makeWrapper
+{ lib, stdenv, runCommand, meson, ninja, pkg-config, python3, makeWrapper
 , rustPlatform
 , nlohmann_json, tomlplusplus
-, wayland, wayland-protocols, wayland-scanner, wlroots_0_20
-, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, libxcb-wm, systemd, dbus, pam
-, coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
+, wayland, wayland-protocols, wayland-scanner
+, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, libinput, pixman, libdrm, libxcb, systemd, dbus, pam
+, coreutils, bash, gnused, curl, xwayland, xdg-utils, wl-clipboard, grim, slurp
 , brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
-, xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource
+, xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource, krakenwxSource
+, nkwxZoneSource
+, shaderc, libdisplay-info, libxcvt, seatd, libgbm
+, libpng, libjpeg_turbo, libwebp, giflib
 }:
 let
-  # SlintLu, the shell runtime, at the revision in packaging/slintlu-revision. EGL and Vulkan
+  # SlintLu, the shell runtime, at the revision in subprojects/slintlu.wrap. EGL and Vulkan
   # are loaded at runtime, so their loaders go on the library path.
   slintlu = rustPlatform.buildRustPackage {
     pname = "slintlu";
@@ -35,25 +38,35 @@ stdenv.mkDerivation {
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../CMakeLists.txt ../cmake ../src ../data
-      ../protocols ../scripts ../LICENSE
+      ../meson.build ../meson.options ../subprojects ../src ../data
+      ../scripts ../LICENSE
     ];
   };
 
-  nativeBuildInputs = [ cmake ninja pkg-config python3 makeWrapper wayland-scanner ];
+  nativeBuildInputs = [ meson ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
   buildInputs = [
     fontconfig freetype
-    vulkan-headers vulkan-loader wayland wayland-protocols wlroots_0_20 libxkbcommon libGL glib libinput
-    # wlroots' xwayland.h includes xcb_ewmh.h (Qt used to bring it in).
-    pixman libdrm libxcb libxcb-wm systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
+    vulkan-headers vulkan-loader wayland wayland-protocols libxkbcommon libGL libinput
+    pixman libdrm libxcb systemd nlohmann_json tomlplusplus libglvnd
+    libpng libjpeg_turbo libwebp giflib
+    # KrakenWX
+    shaderc libdisplay-info libxcvt seatd libgbm
   ];
-  cmakeFlags = [
-    "-DCMAKE_INSTALL_SYSCONFDIR=etc"
-    "-DCMAKE_INSTALL_LIBEXECDIR=libexec"
-    "-DLUDASH_SHELL_SOURCE_DIR=${shellSource}"
+  # SlintLu is built by the slintlu derivation above, not by Meson.
+  mesonFlags = [
+    "--sysconfdir=${placeholder "out"}/etc"
+    "-Dshell=bundled"
+    "-Dslintlu=false"
   ];
+  # The subprojects (flake inputs) go where Meson looks for them; it never downloads here.
   postPatch = ''
     printf '%s\n' '${revision}' > .lunadash-revision
+    cp -r ${krakenwxSource} subprojects/krakenwx
+    cp -r ${nkwxZoneSource} subprojects/nkwx-zone
+    cp -r ${shellSource} subprojects/lunadash-shell
+    chmod -R u+w subprojects/krakenwx subprojects/nkwx-zone subprojects/lunadash-shell
+    cp -r subprojects/packagefiles/lunadash-shell/. subprojects/lunadash-shell/
+    patchShebangs subprojects
   '';
   postInstall = ''
     install -d "$out/libexec/lunadash"
@@ -70,13 +83,12 @@ stdenv.mkDerivation {
     done
     # Session scripts also need their dependencies before the compositor starts.
     wrapProgram "$out/bin/lunadash-update" --set LUNADASH_PACKAGE_MANAGER nix --prefix PATH : "${lib.makeBinPath [ bash coreutils gnused ]}"
-    wrapProgram "$out/bin/ludash-session" --prefix PATH : "$out/bin:${runtimePath}"
+    wrapProgram "$out/bin/lunadash-session" --prefix PATH : "$out/bin:${runtimePath}"
     wrapProgram "$out/bin/lunadash-polkit-agent" --prefix PATH : "${runtimePath}"
-    wrapProgram "$out/bin/lunadash-clipboard-history" --prefix PATH : "${lib.makeBinPath [ python3 wl-clipboard coreutils ]}"
   '';
 
   passthru = {
-    providedSessions = [ "lunadash" "ludash" ];
+    providedSessions = [ "lunadash" ];
     inherit slintlu;
   };
   meta = {

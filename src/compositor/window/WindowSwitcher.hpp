@@ -4,14 +4,16 @@
 #include "core/json/JsonAccess.hpp"
 
 #include <string>
-#include <wayland-server-core.h>
+#include <krakenwx/core/EventLoop.hpp>
+
+#include <memory>
 
 namespace LunaDash {
 // Owns one selection session and its private, event-driven shell feedback file.
 class WindowSwitcher final {
 public:
   enum class Scope { Windows, Workspaces };
-  explicit WindowSwitcher(wl_event_loop *eventLoop = nullptr);
+  explicit WindowSwitcher(kwx::EventLoop *eventLoop = nullptr);
   ~WindowSwitcher();
   void setChannelPath(const std::string &path);
   bool begin(const Json &windows, int focused, int direction,
@@ -31,13 +33,12 @@ private:
   std::string lastPublished_;
   Json workspaces_ = Json::array();
   Scope scope_ = Scope::Workspaces;
-  wl_event_source *feedbackTimer_ = nullptr;
+  std::unique_ptr<kwx::EventLoop::Timer> feedbackTimer_;
   bool feedbackPending_ = false;
   int index_ = 0;
   int serial_ = 0;
   bool active_ = false;
   TemporaryDirectory captureDirectory_;
-  static int handleFeedbackTimer(void *data);
   void publish();
   Json snapshot() const;
   void writeSnapshot();

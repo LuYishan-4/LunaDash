@@ -7,7 +7,9 @@
 #include <unordered_map>
 #include <vector>
 
-struct wlr_scene_tree;
+namespace kwx::scene {
+class Tree;
+}
 
 namespace LunaDash {
 
@@ -28,7 +30,6 @@ struct SceneAnimationRectangle {
                          const SceneAnimationRectangle &) = default;
 };
 
-enum class SceneAnimationCurve { Linear, OutCubic, OutQuint, InOutCubic };
 
 // A damped spring (unit mass). Interrupted motions keep their velocity.
 struct SceneSpring {
@@ -55,15 +56,17 @@ struct SceneAnimationOptions {
   double exitScale = 0.90;
   // A new window grows from this scale.
   double openScale = 0.92;
-  SceneAnimationCurve curve = SceneAnimationCurve::OutCubic;
   SceneSpring windowOpen;
   // Every displacement of a window: layout moves and resizes, workspace slides.
   SceneSpring windowMovement;
+  // A window becoming maximized or fullscreen, or leaving it: slower, so the
+  // change reads as one continuous motion.
+  SceneSpring windowMaximize{310.0};
 };
 
-// wlroots scene implementation for the generic window-animation template.
-// Policy is supplied by WindowTemplate/plugins; this class only executes it.
-// Geometry moves on springs; opacity follows `duration` and `curve`.
+// KrakenWX scene implementation for the generic window-animation template.
+// Policy is supplied by WindowTemplate; this class only executes it.
+// Geometry moves on springs; opacity follows `duration`, easing out.
 class SceneAnimation final {
 public:
   SceneAnimation() = default;
@@ -71,49 +74,58 @@ public:
 
   void configure(const SceneAnimationOptions &options);
   // Snapshots of opening windows are drawn in this tree.
-  void setSnapshotLayer(wlr_scene_tree *layer) { snapshotLayer_ = layer; }
+  void setSnapshotLayer(kwx::scene::Tree *layer) { snapshotLayer_ = layer; }
   // A live animation that changes the window's size without a snapshot (the
   // client's buffers are explicitly synchronized) reports its rectangle each
   // frame, so the caller can stretch the live buffers to it; nullptr when the
   // animation ends.
   using ResizeHook =
-      std::function<void(wlr_scene_tree *, const SceneAnimationRectangle *)>;
+      std::function<void(kwx::scene::Tree *, const SceneAnimationRectangle *)>;
   void setResizeHook(ResizeHook hook) { resizeHook_ = std::move(hook); }
+  // What moves a window: a layout change, or a window being maximized or made
+  // fullscreen (the windowMaximize spring), which also pushes the others away.
+  enum class Relayout { Layout, Maximize };
   // A new window: grows from openScale while it fades in, or moves in by
   // enterOffset when no snapshot of it can be taken.
-  void open(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry);
+  void open(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   // Fades in while moving from geometry offset by (dx, dy) to geometry; with
-  // `fade` false it only moves (workspace slides).
-  void open(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry, int dx,
-            int dy, bool fade = true);
-  void close(wlr_scene_tree *source, wlr_scene_tree *parent);
+  // `fade` false it only moves (workspace slides, windows coming back from
+  // beside a maximized one).
+  void open(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry, int dx,
+            int dy, bool fade = true, Relayout kind = Relayout::Layout);
+  void close(kwx::scene::Tree *source, kwx::scene::Tree *parent);
+  // Fades a snapshot out where it is, at its size: a surface over the whole
+  // screen, which shrinking would make the screen itself seem to jerk.
+  void fadeOut(kwx::scene::Tree *source, kwx::scene::Tree *parent);
   // Fades a snapshot out while it slides by (dx, dy) instead of shrinking;
   // with `fade` false it stays opaque.
-  void close(wlr_scene_tree *source, wlr_scene_tree *parent, int dx, int dy,
+  void close(kwx::scene::Tree *source, kwx::scene::Tree *parent, int dx, int dy,
              bool fade = true);
-  // A workspace switch: moves the window itself from geometry by (dx, dy) and
-  // hides it (disables its node) once it settles. Unlike close() it takes no
-  // snapshot, so clients using explicit synchronization slide too. Returns false
-  // when nothing animates; the caller then hides the window itself.
-  bool slideOut(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry,
-                int dx, int dy);
+  // A workspace switch, or a window pushed off by a maximized one: moves the
+  // window itself from geometry by (dx, dy) and hides it (disables its node)
+  // once it settles. Unlike close() it takes no snapshot, so clients using
+  // explicit synchronization slide too. Returns false when nothing animates;
+  // the caller then hides the window itself.
+  bool slideOut(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry,
+                int dx, int dy, Relayout kind = Relayout::Layout);
   // True while slideOut() is moving `tree` away.
-  bool slidingOut(wlr_scene_tree *tree) const;
+  bool slidingOut(kwx::scene::Tree *tree) const;
   // True while an animation sets the opacity of `tree`'s buffers (a fade, or a
   // snapshot shown in its place): others must leave it alone meanwhile.
-  bool ownsOpacity(wlr_scene_tree *tree) const;
+  bool ownsOpacity(kwx::scene::Tree *tree) const;
   // Turns a slide-out around: the window springs back to where it was.
-  void returnHome(wlr_scene_tree *tree);
+  void returnHome(kwx::scene::Tree *tree);
   // Moves the destination of a running animation (a layer surface that was laid out again).
-  void retarget(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry);
+  void retarget(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
   int duration() const { return duration_; }
-  // `spring` replaces the window-movement spring for this motion.
-  void relayout(wlr_scene_tree *tree, const SceneAnimationRectangle &previous,
-                const SceneAnimationRectangle &geometry,
-                wlr_scene_tree *overlay, bool animate = true,
-                const SceneSpring *spring = nullptr);
-  void focus(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry);
-  void cancel(wlr_scene_tree *tree);
+  // The live window moves and is stretched to each step's size; `spring`
+  // replaces the spring for this motion.
+  void relayout(kwx::scene::Tree *tree, const SceneAnimationRectangle &previous,
+                const SceneAnimationRectangle &geometry, bool animate = true,
+                const SceneSpring *spring = nullptr,
+                Relayout kind = Relayout::Layout);
+  void focus(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
+  void cancel(kwx::scene::Tree *tree);
   void clear();
   int activeCount() const;
   // Steps every animation to `presentNs` (CLOCK_MONOTONIC), the time the
@@ -121,7 +133,7 @@ public:
   void advance(std::uint64_t presentNs);
   void advance();
   SceneAnimationRectangle
-  visualGeometry(wlr_scene_tree *tree,
+  visualGeometry(kwx::scene::Tree *tree,
                  const SceneAnimationRectangle &fallback) const;
 
   // Spring motion of a rectangle toward a target, one spring per edge value.
@@ -150,20 +162,18 @@ private:
 
   void setDuration(int milliseconds);
   void applyLive(LiveState *state, std::uint64_t nowNs);
-  void finishLive(wlr_scene_tree *tree, LiveState *state, bool restore = true);
+  void finishLive(kwx::scene::Tree *tree, LiveState *state, bool restore = true);
   void startLive(LiveState *state);
-  bool openWithSnapshot(wlr_scene_tree *tree, const SceneAnimationRectangle &geometry);
-  // `finalFrame`: the source is closing, see SnapshotBuildContext.
-  SnapshotState *createSnapshot(wlr_scene_tree *source, wlr_scene_tree *parent,
-                                const SceneAnimationRectangle &geometry,
-                                bool finalFrame = false);
+  bool openWithSnapshot(kwx::scene::Tree *tree, const SceneAnimationRectangle &geometry);
+  SnapshotState *createSnapshot(kwx::scene::Tree *source, kwx::scene::Tree *parent,
+                                const SceneAnimationRectangle &geometry);
   void destroySnapshot(SnapshotState *state);
   void applySnapshot(SnapshotState *state,
                      const SceneAnimationRectangle &geometry, double opacity);
 
-  std::unordered_map<wlr_scene_tree *, LiveState *> live_;
+  std::unordered_map<kwx::scene::Tree *, LiveState *> live_;
   std::vector<SnapshotState *> snapshots_;
-  wlr_scene_tree *snapshotLayer_ = nullptr;
+  kwx::scene::Tree *snapshotLayer_ = nullptr;
   ResizeHook resizeHook_;
   int duration_ = 220;
   int closeDuration_ = 150;
@@ -171,9 +181,9 @@ private:
   double focusOpacity_ = 1.0;
   double exitScale_ = 0.90;
   double openScale_ = 0.92;
-  SceneAnimationCurve curve_ = SceneAnimationCurve::OutCubic;
   SceneSpring windowOpen_;
   SceneSpring windowMovement_;
+  SceneSpring windowMaximize_;
 };
 
 } // namespace LunaDash

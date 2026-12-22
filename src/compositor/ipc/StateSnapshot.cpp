@@ -1,37 +1,31 @@
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/capture/ScreenCapture.hpp"
-#include "compositor/client/ClientSurface.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/input/InputSettings.hpp"
 #include "compositor/input/KeyBindings.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
-#include "compositor/plugins/PluginManager.hpp"
-#include "compositor/renderer/selection/RenderSelection.h"
+#include "compositor/display/DesktopScene.hpp"
 #include "compositor/session/DefaultApplications.hpp"
 #include "compositor/session/SessionActions.hpp"
-#include "compositor/settings/SettingsApi.hpp"
 #include "compositor/wallpaper/VideoWallpaperPlayer.hpp"
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsCompat.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
-#include "compositor/xwayland/XWaylandSupport.hpp"
 #include "config/BuildConfig.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/AppearancePresets.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
-#include "core/settings/SettingsTarget.hpp"
 #include "core/text/Url.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-names.h>
 #include <filesystem>
 #include <string>
 #include <unordered_set>
@@ -65,7 +59,7 @@ Json WaylandCompositor::describeClient(const ClientWindow &client) const {
                        {"appId", client.appId},
                        {"icon", client.iconName},
                        {"iconFile", client.iconFile},
-                       {"x11", clientIsX11(client)},
+                       {"x11", (client.x11 != nullptr)},
                        {"workspace", client.state.workspace},
                        {"focused", &client == focused_},
                        {"mapped", client.state.mapped},
@@ -86,30 +80,20 @@ Json WaylandCompositor::describeClients(Json &xwaylandUtilities) const {
     if (client->utility) {
       // Keep notifications out of the task list while exposing their lifetime
       // separately for diagnostics, including the interval before destruction.
-      if (clientIsX11(*client))
+      if ((client->x11 != nullptr))
         xwaylandUtilities.push_back(Json::object(
             {{"id", client->id}, {"mapped", client->state.mapped}}));
       continue;
     }
-    auto *surface = clientSurface(*client);
-    const int bufferWidth = surface ? surface->current.width : 0;
-    const int bufferHeight = surface ? surface->current.height : 0;
-    wlr_box contentGeometry{};
-    if (auto *xdg = clientXdg(*client)) {
-#if WLR_VERSION_MINOR >= 19
-      contentGeometry = xdg->geometry;
-#else
-      wlr_xdg_surface_get_geometry(xdg, &contentGeometry);
-#endif
-    } else {
-      contentGeometry.width = bufferWidth;
-      contentGeometry.height = bufferHeight;
-    }
+    auto *surface = client->surface();
+    const int bufferWidth = surface ? surface->width() : 0;
+    const int bufferHeight = surface ? surface->height() : 0;
+    const Rect contentGeometry = clientWindowGeometry(*client);
     // The window frame and its client surface have the same geometry.
     const auto fallback = animationRectangle(client->layout.geometry);
     auto frame = windowAnimations_
                      ? windowAnimations_->animation().visualGeometry(
-                           client->scene.tree, fallback)
+                           client->scene.tree.get(), fallback)
                      : fallback;
     auto entry = describeClient(*client);
     entry.update(Json::object(
@@ -117,16 +101,14 @@ Json WaylandCompositor::describeClients(Json &xwaylandUtilities) const {
          {"frameY", frame.top},
          {"frameWidth", frame.width},
          {"frameHeight", frame.height},
-         {"contentX", contentGeometry.x},
-         {"contentY", contentGeometry.y},
-         {"contentGeometryWidth", contentGeometry.width},
-         {"contentGeometryHeight", contentGeometry.height},
+         {"contentX", contentGeometry.x()},
+         {"contentY", contentGeometry.y()},
+         {"contentGeometryWidth", contentGeometry.width()},
+         {"contentGeometryHeight", contentGeometry.height()},
          {"bufferWidth", bufferWidth},
          {"bufferHeight", bufferHeight},
-         {"cornerRadius", d && d->windowCorners
-                              ? d->windowCorners->radius(client->scene.tree)
-                              : 0},
-         {"visible", client->scene.tree && client->scene.tree->node.enabled},
+         {"cornerRadius", d ? d->windowRadius(*client) : 0},
+         {"visible", client->scene.tree && client->scene.tree->enabled()},
          {"hiddenByMaximize", client->layout.hiddenByMaximize},
          {"manualResize", client->layout.manualResize}}));
     entries.push_back(std::move(entry));
@@ -187,7 +169,7 @@ Json WaylandCompositor::describeTiling() const {
 }
 
 Json WaylandCompositor::describeXWayland(Json utilitySurfaces) const {
-  const auto snapshot = xwayland_ ? xwayland_->snapshot() : XWaylandSnapshot{};
+  const auto snapshot = d && d->x11 ? d->x11->snapshot() : XWaylandSnapshot{};
   return Json{{"available", snapshot.available},
               {"mode", XWaylandSnapshot::mode},
               {"running", snapshot.running},
@@ -200,31 +182,27 @@ Json WaylandCompositor::describeXWayland(Json utilitySurfaces) const {
 }
 
 Json WaylandCompositor::describeInput(const Json &preferences) const {
-  auto *keyboard = d ? d->preferredKeyboard() : nullptr;
+  const kwx::wayland::Keyboard *keyboard =
+      d && d->input ? &d->input->seat().keyboard() : nullptr;
   const auto lockEnabled = [keyboard](const char *name) {
-    if (!keyboard || !keyboard->keymap)
+    if (!keyboard || !keyboard->keymap())
       return false;
-    const auto index = xkb_keymap_mod_get_index(keyboard->keymap, name);
+    const auto index = xkb_keymap_mod_get_index(keyboard->keymap(), name);
     return index != XKB_MOD_INVALID &&
-           (keyboard->modifiers.locked & (xkb_mod_mask_t{1} << index));
+           (keyboard->modifiers().locked & (xkb_mod_mask_t{1} << index));
   };
   return Json::object(
       {{"layout", keyboardLayoutPreference(
                       preferenceValue(preferences, Preference::keyboardLayout))},
        {"repeatRate", keyboardRepeatRate()},
        {"repeatDelay", keyboardRepeatDelay()},
-       {"modifierResends", keyboardDiagnostics_.modifierResends},
        {"keypadKeyForwards", keyboardDiagnostics_.keypadKeyForwards},
        {"lockedModifiers",
-        static_cast<std::int64_t>(keyboard ? keyboard->modifiers.locked : 0)},
+        static_cast<std::int64_t>(keyboard ? keyboard->modifiers().locked : 0)},
        {"capsLock", lockEnabled(XKB_MOD_NAME_CAPS)},
        // NumLock is the virtual modifier name; its real modifier varies by keymap.
        {"numLock", lockEnabled("NumLock")},
-       {"seatProtocolVersion", WlrootsCompat::expectedSeatProtocolVersion()},
-       {"dataDeviceProtocolVersion", WlrootsCompat::dataDeviceProtocolVersion},
-       {"backend", "wlroots"},
-       {"qtInput", false},
-       {"inputMethodBridge", d ? d->inputBridgeReady() : false}});
+       {"backend", "krakenwx"}});
 }
 
 Json WaylandCompositor::describeWallpaperState() const {
@@ -243,8 +221,9 @@ Json WaylandCompositor::describeWallpaperState() const {
   // A player that is still being stopped no longer counts.
   bool live = false;
   if (video)
-    for (const auto *layer : d->layers)
-      live = live || (layer->mapped && videoWallpaperSurface(layer->surface));
+    for (const auto &layer : d->layerSurfaces->layers())
+      live = live || (layer->surface.mapped() &&
+                      videoWallpaperSurface(layer->surface));
   return Json::object({{"wallpaperImage", path.empty() ? std::string{}
                                                        : localFileUri(path)},
                        {"wallpaperPoster", posterUri},
@@ -255,10 +234,8 @@ Json WaylandCompositor::describeWallpaperState() const {
 Json WaylandCompositor::describeVersion() const {
   return Json::object(
       {{"version", std::string(BuildConfig::version)},
-       {"graphicsApi", "wlroots"},
-       {"renderer",
-        std::string(ludash_renderer_name(d ? d->renderer : nullptr))},
-       {"vulkanAvailable", ludash_renderer_vulkan_available()}});
+       {"renderer", d && d->server ? graphicsName(d->server->graphics())
+                                   : "none"}});
 }
 
 Json WaylandCompositor::describeWorkspaces() const {
@@ -274,8 +251,6 @@ Json WaylandCompositor::describeLayout() const {
         Json::object(
             {{"template",
               windowTemplate_ ? windowTemplate_->key : std::string()},
-             {"allowOverlap",
-              windowTemplate_ ? windowTemplate_->allowOverlap : false},
              {"schema", windowTemplate_ ? windowTemplate_->layoutSettingsSchema
                                         : Json::object()},
              {"values", currentWindowLayoutSettings()},
@@ -295,19 +270,12 @@ Json WaylandCompositor::describeLayout() const {
                                      {"edge", d ? d->pointerEdge : 0}})}});
 }
 
-Json WaylandCompositor::describePreferences() const {
-  auto preferences = desktopPreferences();
-  preferences["plugins"] = jsonArray(pluginManager_->snapshot(), "installed");
-  return preferences;
-}
-
 Json WaylandCompositor::describeAppearance() const {
-  const auto preferences = describePreferences();
+  const auto preferences = desktopPreferences();
   const auto palette = appearancePalette(preferences);
   return Json::object(
       {{"appearance", preferences},
        {"palette", palette},
-       {"applicationTheme", synchronizeApplicationTheme(preferences, palette)},
        {"appearancePresets", appearancePresets()}});
 }
 
@@ -343,38 +311,9 @@ Json WaylandCompositor::describeSession() const {
 }
 
 Json WaylandCompositor::describeRenderer() const {
-  auto *glass = d ? d->windowGlass.get() : nullptr;
   return Json::object(
-      {{"shaderReady", d && d->renderer},
-       {"blur",
-        Json::object(
-            {{"ready", glass && glass->ready()},
-             {"failed", glass && glass->failed()},
-             {"frames", static_cast<std::int64_t>(glass ? glass->frames() : 0)},
-             {"error", glass ? glass->error() : std::string()},
-             {"cause", glass ? glass->cause() : std::string()}})},
-       {"layerSurfaces", d ? d->mappedLayerCount() : 0},
-       {"xdgPopupCount",
-        d ? static_cast<std::int64_t>(d->xdgPopups.size()) : std::int64_t{0}}});
-}
-
-Json WaylandCompositor::describeExtensions() const {
-  return Json::object(
-      {{"extensions", pluginManager_->snapshot()},
-       {"shellAnimationDuration",
-        shellAnimationDuration(
-            *pluginManager_, preferenceValue(desktopPreferences(),
-                                             Preference::animationDuration))}});
-}
-
-Json WaylandCompositor::describeSettings() const {
-  const auto layoutTarget = Settings::target(
-      "layout:" + windowTemplate_->key, "Window layout", "layout", "Windows",
-      windowTemplate_->layoutSettingsSchema, currentWindowLayoutSettings());
-  return Json::object(
-      {{"version", 1},
-       {"targets",
-        settingsApiTargets(pluginManager_->snapshot(), layoutTarget)}});
+      {{"blur", Json::object({{"ready", d && d->glass.has_value()}})},
+       {"layerSurfaces", d ? d->mappedLayerCount() : 0}});
 }
 
 } // namespace LunaDash

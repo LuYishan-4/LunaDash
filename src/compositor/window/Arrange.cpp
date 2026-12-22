@@ -1,18 +1,14 @@
-#include "compositor/client/ClientSurface.hpp"
+#include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
-#include "compositor/layout/FreeformLayout.hpp"
-#include "compositor/plugins/ExtensionHooks.hpp"
-#include "compositor/plugins/PluginManager.hpp"
+#include <krakenwx/wayland/server/protocols/BackgroundEffect.hpp>
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
-#include "compositor/wayland/wlroots/WlrootsHeaders.hpp"
 #include "compositor/window/WindowRules.hpp"
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/WindowTuning.hpp"
 #include "compositor/window/animation/AnimationProfile.hpp"
-#include "compositor/renderer/color/HexColor.hpp"
+#include "compositor/display/HexColor.hpp"
 #include "config/appearance/AppearancePalette.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
@@ -20,6 +16,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -39,18 +36,6 @@ bool belongsToWindow(const ClientWindow &client, const ClientWindow *owner,
 } // namespace
 
 void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
-  // Stacking outlines: the accent around the focused window, a quiet line
-  // around the others.
-  const auto palette = appearancePalette(preferences);
-  const auto premultiplied = [](const std::string &hex, float alpha, float *rgba) {
-    if (!parseHexColor(hex, rgba))
-      return;
-    for (int channel = 0; channel < 3; ++channel)
-      rgba[channel] *= alpha;
-    rgba[3] = alpha;
-  };
-  premultiplied(jsonString(palette, "accent"), 0.95f, d->borderFocused);
-  premultiplied(jsonString(palette, "border"), 0.6f, d->borderUnfocused);
   d->eyeCareActive = preferenceValue(preferences, Preference::eyeCare);
   const bool blur =
       preferenceValue(preferences, Preference::blur) && !d->eyeCareActive;
@@ -64,56 +49,24 @@ void WaylandCompositor::applyVisualPreferences(const Json &preferences) {
   // Tell ext-background-effect-v1 clients whether the blur they ask for is applied.
   if (d->backgroundEffects)
     d->backgroundEffects->setBlurAvailable(blur);
-  if (d->windowGlass) {
-    const bool changed = d->windowGlass->configure(
-        blur, preferenceValue(preferences, Preference::blurRadius),
-        d->steadyWindowOpacity);
-    if (changed)
-      for (const auto *output : d->outputs)
-        wlr_output_schedule_frame(output->output);
+  d->configureGlass(blur, preferenceValue(preferences, Preference::blurRadius));
+  d->resizeFillsGaps = preferenceValue(preferences, Preference::resizeFillsGaps);
+  d->focusFrame.reset();
+  if (preferenceValue(preferences, Preference::focusFrame)) {
+    float rgba[4] = {0.61f, 0.80f, 0.98f, 1.0f};
+    const std::string own(preferenceValue(preferences, Preference::focusFrameColor));
+    if (!parseHexColor(own, rgba))
+      parseHexColor(jsonString(preferences, "accent"), rgba);
+    d->focusFrame = kwx::render::Color{rgba[0], rgba[1], rgba[2], rgba[3]};
   }
-}
-
-void WaylandCompositor::installWindowPlacementFilter() {
-  windowLayout_->setPlacementFilter(
-      [this](auto workspace, auto area, const auto &placements) {
-        return pluginWindowPlacements(*pluginManager_, *windowTemplate_,
-                                      workspace, area, placements);
-      });
 }
 
 bool WaylandCompositor::selectWindowTemplate() {
-  const auto &selectedTemplate = windowTemplateForKey(selectedWindowTemplateKey());
-  if (windowTemplate_ && windowTemplate_->key == selectedTemplate.key)
+  if (windowTemplate_)
     return false;
-  if (d->pointerWindow)
-    d->finishWindowPointer(false);
-  // Leaving stacking, windows remember their places for when it comes back.
-  if (windowTemplate_ && windowTemplate_->allowOverlap)
-    for (const auto &client : clients_)
-      for (const auto &slot : windowLayout_->snapshot(client->state.workspace).columns)
-        if (slot.window == static_cast<LayoutWindowId>(client->id))
-          client->layout.stackingGeometry = slot.geometry;
-  windowTemplate_ = &selectedTemplate;
-  // GTK applications draw their own titlebars: offer them every button a
-  // stacking desktop has.
-  synchronizeWindowButtons(windowTemplate_->allowOverlap);
+  windowTemplate_ = &defaultWindowTemplate();
   windowLayout_ = createWindowLayout(*windowTemplate_);
-  installWindowPlacementFilter();
   return true;
-}
-
-// Switching to stacking, each window goes back to where it was the last time
-// stacking was in use; the others are placed like new windows, at the default
-// size where they cover the rest least. No window's size depends on another's.
-void WaylandCompositor::placeSwitchedToStacking() {
-  for (const auto &client : clients_) {
-    const auto &place = client->layout.stackingGeometry;
-    if (windowUsesManagedLayout(*client) && place.isValid())
-      performLayoutAction("place", {{"window", client->id}, {"x", place.x()},
-                                    {"y", place.y()}, {"width", place.width()},
-                                    {"height", place.height()}});
-  }
 }
 
 Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
@@ -125,16 +78,24 @@ Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
                              : WindowTuning::defaultFloatingSize;
   const Size bounded(std::min(preferred.width(), area.width()),
                      std::min(preferred.height(), area.height()));
-  // A dialog opens centred over the window it belongs to.
-  Rect over = area;
-  for (const auto &candidate : clients_)
-    if (clientIsTransientOf(&client, candidate.get(), 1) &&
-        candidate->layout.geometry.isValid())
-      over = candidate->layout.geometry;
-  const Rect centered(over.x() + (over.width() - bounded.width()) / 2,
-                      over.y() + (over.height() - bounded.height()) / 2,
-                      bounded.width(), bounded.height());
-  auto geometry = client.layout.manualGeometry.isValid()
+  // nkwx-zone placed it when it opened (window/WindowZones.cpp).
+  if (inZone(client) && client.layout.manualGeometry.isValid())
+    return client.layout.manualGeometry;
+  Rect centered(area.x() + (area.width() - bounded.width()) / 2,
+                area.y() + (area.height() - bounded.height()) / 2,
+                bounded.width(), bounded.height());
+  // Others already there: step down and right, so each stays in sight.
+  const auto taken = [&](const Rect &place) {
+    return std::ranges::any_of(clients_, [&](const auto &other) {
+      return other.get() != &client && other->state.mapped &&
+             other->state.floating && !other->state.minimized &&
+             other->state.workspace == client.state.workspace &&
+             other->layout.geometry.topLeft() == place.topLeft();
+    });
+  };
+  for (int step = 0; step < 8 && taken(centered); ++step)
+    centered.translate(WindowTuning::cascadeStep, WindowTuning::cascadeStep);
+  auto geometry = client.layout.manualGeometry.isValid() && !clientIsSplash(client)
                       ? client.layout.manualGeometry
                       : centered;
   geometry.setSize(geometry.size().boundedTo(area.size()));
@@ -143,6 +104,12 @@ Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
   geometry.moveTop(std::clamp(geometry.y(), area.top(),
                               area.bottom() - geometry.height() + 1));
   return geometry;
+}
+
+int WaylandCompositor::outerGap() const {
+  const auto settings = currentWindowLayoutSettings();
+  return jsonContains(settings, "outerGap") ? jsonInt(settings, "outerGap")
+                                            : layoutGap();
 }
 
 int WaylandCompositor::layoutGap() const {
@@ -154,7 +121,7 @@ int WaylandCompositor::layoutGap() const {
 
 Rect WaylandCompositor::workArea() const {
   Rect area = d->usableArea;
-  const int gap = layoutGap();
+  const int gap = outerGap();
   area.adjust(gap, gap, -gap, -gap);
   if (area.width() < 1)
     area.setWidth(1);
@@ -169,23 +136,27 @@ void WaylandCompositor::configure(ClientWindow *client,
     return;
   const Rect previous = client->layout.geometry;
   client->layout.geometry = rectangle;
+  if (previous != rectangle)
+    zoneMoved(*client);
   // Only the window under the pointer follows it directly; everything else,
   // the windows it pushes aside included, moves on the shared spring.
   const bool dragged = d->pointerWindow == client->id;
+  const auto kind = std::exchange(client->layout.stateTransition, false)
+                        ? SceneAnimation::Relayout::Maximize
+                        : SceneAnimation::Relayout::Layout;
   if (dragged && d->pointerFollowing) {
     // The pointer places it until it is dropped (finishWindowPointer).
   } else if (windowAnimations_)
     windowAnimations_->relayout(
-        client->scene.tree, animationRectangle(previous),
-        animationRectangle(rectangle), d->animationLayer,
-        client->state.mapped && client->scene.tree->node.enabled &&
+        client->scene.tree.get(), animationRectangle(previous),
+        animationRectangle(rectangle),
+        client->state.mapped && client->scene.tree->enabled() &&
             !client->layout.manualResize && !dragged,
-        d->styleSwitch ? &WindowTuning::styleSwitchSpring : nullptr);
+        nullptr, kind);
   else
-    wlr_scene_node_set_position(&client->scene.tree->node, rectangle.x(),
-                                rectangle.y());
+    client->scene.tree->setPosition(static_cast<float>(rectangle.x()),
+                                    static_cast<float>(rectangle.y()));
   configureClientSurface(client, rectangle);
-  d->updateWindowBorder(client);
 }
 
 
@@ -222,7 +193,7 @@ bool WaylandCompositor::refusesMinimize(const ClientWindow &client,
 }
 
 void WaylandCompositor::arrange() {
-  if (!d || !d->scene)
+  if (!d || !d->server)
     return;
   StallTrace::Section trace("arrange");
 
@@ -241,26 +212,22 @@ void WaylandCompositor::arrange() {
       slide * (std::max(1, d->outputSize().height()) + WindowTuning::workspaceSlideGap);
   const auto preferences = desktopPreferences();
   applyVisualPreferences(preferences);
-  const bool templateChanged = selectWindowTemplate();
-  d->styleSwitch = templateChanged;
-
-  for (const auto &client : clients_) {
-    if (templateChanged)
-      d->applyDecorationMode(client.get());
-  }
+  if (d->server)
+    d->server->setPresentationPreferences(presentationPreferences(preferences));
+  selectWindowTemplate();
 
 
 
   if (windowAnimations_)
-    windowAnimations_->configure(sceneAnimationOptions(
-        windowAnimationProfile(*pluginManager_, preferences, *windowTemplate_),
-        windowTemplate_->motion));
+    windowAnimations_->configure(
+        sceneAnimationOptions(preferences, windowTemplate_->motion));
   const int count = workspaceCount();
   workspace_ = std::clamp(workspace_, 0, std::max(0, count - 1));
   const Rect area = workArea();
   const Size output = d->outputSize();
   const Rect fullscreenArea(0, 0, std::max(1, output.width()),
                             std::max(1, output.height()));
+  setZoneScreen(fullscreenArea, area);
   windowLayout_->configure(currentWindowLayoutSettings());
 
   ClientWindow *fullscreenClient = workspaceFullscreen();
@@ -270,20 +237,18 @@ void WaylandCompositor::arrange() {
                                    ? std::exchange(fullscreenClient, nullptr)
                                    : nullptr;
   if (d->fullscreenBackdrop) {
-    wlr_scene_rect_set_size(d->fullscreenBackdrop, fullscreenArea.width(),
-                            fullscreenArea.height());
-    wlr_scene_node_set_enabled(&d->fullscreenBackdrop->node,
-                               fullscreenClient != nullptr);
+    d->fullscreenBackdrop->setSize(fullscreenArea.width(),
+                                   fullscreenArea.height());
+    d->fullscreenBackdrop->setEnabled(fullscreenClient != nullptr);
   }
 
   // Keep the layout's window set in step with the clients.
   for (const auto &client : clients_) {
     client->state.workspace = std::min(client->state.workspace, count - 1);
-    // A window's own size, as it first drew itself free (stacking, or a
-    // floating dialog); a tile's size is the layout's, not its own.
+    // A floating window's own size, as it first drew itself; a tile's size
+    // is the layout's, not its own.
     if (client->state.mapped && !client->layout.preferredFloatingSize.isValid() &&
-        ((windowTemplate_->allowOverlap && !templateChanged) ||
-         client->state.floating)) {
+        client->state.floating) {
       const Size committed = clientCommittedSize(*client);
       if (committed.width() > 0 && committed.height() > 0)
         client->layout.preferredFloatingSize = committed;
@@ -294,26 +259,25 @@ void WaylandCompositor::arrange() {
     }
 
 
-    const Size preferred =
-        windowTemplate_ && windowTemplate_->allowOverlap &&
-                client->layout.preferredFloatingSize.isValid()
-            ? client->layout.preferredFloatingSize
-            : Size();
-    windowLayout_->insert(client->state.workspace, client->id, preferred);
+    windowLayout_->insert(client->state.workspace, client->id);
     windowLayout_->moveToWorkspace(client->id, client->state.workspace);
     windowLayout_->setMinimized(client->id, client->state.minimized);
     if (client->state.maximized)
       windowLayout_->setMaximized(client->id, true);
   }
 
-  if (templateChanged && windowTemplate_->allowOverlap)
-    placeSwitchedToStacking();
-  if (templateChanged && focused_ && focused_->state.mapped &&
-      !focused_->state.minimized)
-    windowLayout_->focus(focused_->id);
 
 
   std::vector<ClientWindow *> revealed;
+  // A maximized window pushes the others off the screen, each by the nearer
+  // side; these come back that way.
+  std::unordered_set<ClientWindow *> returning;
+  const auto pushDistance = [&](const ClientWindow &window) {
+    const Rect place = window.layout.geometry;
+    return place.center().x() >= area.center().x()
+               ? output.width() - place.x()
+               : -(place.x() + place.width());
+  };
   std::unordered_map<int, WorkspaceLayoutSnapshot> snapshots;
   for (const auto &client : clients_) {
     auto snapshotIt = snapshots.find(client->state.workspace);
@@ -341,66 +305,75 @@ void WaylandCompositor::arrange() {
     //fullscreen
     const bool inMaximizedFamily =
         belongsToWindow(*client, clientById(static_cast<int>(maximized)), clients_);
+    const bool wasHiddenByMaximize = client->layout.hiddenByMaximize;
     client->layout.hiddenByMaximize = windowHiddenByMaximize(
         *windowTemplate_, maximized, inMaximizedFamily, *client);
     const bool inFullscreenFamily =
         belongsToWindow(*client, fullscreenClient, clients_);
+    // A fullscreen window that stepped aside for another stays in sight, full
+    // size, under the active window (as in KDE).
     const bool besideFocus = belongsToWindow(*client, steppedAside, clients_);
 
-    const bool unmanagedX11 = clientIsX11(*client) && client->utility;
+    const bool unmanagedX11 = (client->x11 != nullptr) && client->utility;
     const bool visible =
         client->state.mapped && !client->state.minimized &&
-        client->state.workspace == workspace_ && !besideFocus &&
+        client->state.workspace == workspace_ &&
         (unmanagedX11 ||
          (!client->utility &&
           (fullscreenClient ? inFullscreenFamily
-                            : !client->layout.hiddenByMaximize)));
+                            : besideFocus || !client->layout.hiddenByMaximize)));
     if (client->scene.tree) {
-      // Shell dialogs go above the shell's overlay, which takes the top of
-      // the layers below.
-      auto *targetLayer =
-          (unmanagedX11 || client->shellDialog) && d->overlayLayer ? d->overlayLayer
-          : fullscreenClient && inFullscreenFamily && d->fullscreenLayer
-              ? d->fullscreenLayer
-              : d->normalLayer;
-      if (client->scene.tree->node.parent != targetLayer)
-        wlr_scene_node_reparent(&client->scene.tree->node, targetLayer);
-      const bool wasVisible = client->scene.tree->node.enabled;
+      // Dialogs of a shell panel go above it, in the top layer of all.
+      auto &layers = d->layers();
+      auto *targetLayer = unmanagedX11 || clientIsLayerDialog(client.get())
+                              ? &layers.overlay
+                          : fullscreenClient && inFullscreenFamily
+                              ? &layers.fullscreen
+                              : &layers.normal;
+      if (client->scene.tree->parent() != targetLayer)
+        client->scene.tree->reparent(*targetLayer);
+      const bool wasVisible = client->scene.tree->enabled();
       // A window leaving with the previous workspace stays enabled until its
       // slide settles; SceneAnimation hides it then. Arranging again meanwhile
       // (focus changes do) must not cut the slide short.
       const bool slidingOut = windowAnimations_ &&
-                              windowAnimations_->slidingOut(client->scene.tree);
+                              windowAnimations_->slidingOut(client->scene.tree.get());
       bool keepSliding = !visible && slidingOut && client->state.mapped;
       if (visible && slidingOut)
-        windowAnimations_->returnHome(client->scene.tree);
+        windowAnimations_->returnHome(client->scene.tree.get());
       if (!visible && wasVisible && !slidingOut && client->state.mapped &&
           windowAnimations_ && !inOverview) {
         if (slide && client->state.workspace != workspace_)
           keepSliding = windowAnimations_->slideOut(
-              client->scene.tree, animationRectangle(client->layout.geometry),
+              client->scene.tree.get(), animationRectangle(client->layout.geometry),
               0, -slideDistance);
+        else if (client->layout.hiddenByMaximize)
+          keepSliding = windowAnimations_->slideOut(
+              client->scene.tree.get(), animationRectangle(client->layout.geometry),
+              pushDistance(*client), 0, SceneAnimation::Relayout::Maximize);
         else if (client->state.minimized)
           // Minimizing drops the window toward the dock.
           windowAnimations_->close(
-              client->scene.tree, d->animationLayer, 0,
+              client->scene.tree.get(), &layers.animation, 0,
               std::max(WindowTuning::minimizeDropMinimum,
                        client->layout.geometry.height() /
                            WindowTuning::minimizeDropDivisor));
         else
-          windowAnimations_->close(client->scene.tree, d->animationLayer);
+          windowAnimations_->close(client->scene.tree.get(), &layers.animation);
       }
-      if (visible && !wasVisible && client->layout.geometry.isValid())
+      if (visible && !wasVisible && client->layout.geometry.isValid()) {
         revealed.push_back(client.get());
+        if (wasHiddenByMaximize && !client->layout.hiddenByMaximize)
+          returning.insert(client.get());
+      }
       if (!visible && windowAnimations_ && !keepSliding)
-        windowAnimations_->cancel(client->scene.tree);
-      wlr_scene_node_set_enabled(&client->scene.tree->node,
-                                 visible || keepSliding);
+        windowAnimations_->cancel(client->scene.tree.get());
+      client->scene.tree->setEnabled(visible || keepSliding);
     }
 
     if (!visible)
       continue;
-    if (fullscreenClient && client.get() == fullscreenClient) {
+    if (client.get() == fullscreenClient || client.get() == steppedAside) {
       configure(client.get(), fullscreenArea);
       continue;
     }
@@ -420,10 +393,6 @@ void WaylandCompositor::arrange() {
   for (const int workspace : layoutWorkspaces)
     for (auto &placement : windowLayout_->presentation(workspace, area))
       placements.push_back(std::move(placement));
-  if (windowTemplate_->key != selectedWindowTemplateKey()) {
-    arrange();
-    return;
-  }
   for (const auto &placement : placements) {
     auto *client = clientById(static_cast<int>(placement.window));
     if (!client || client == steppedAside || client->state.minimized ||
@@ -431,19 +400,35 @@ void WaylandCompositor::arrange() {
         (!client->layout.pending &&
          (fullscreenClient || client->state.workspace != workspace_)))
       continue;
-    configure(client, placement.geometry);
+    Rect place = placement.geometry;
+    // Sized by a corner: held at the corner of its place it was not dragged
+    // from (xdg edges: 1 top, 4 left), over the others or leaving room.
+    if (client->layout.tileSize.isValid() && !placement.maximized &&
+        !d->resizeFillsGaps) {
+      const Size size = client->layout.tileSize.boundedTo(area.size());
+      const auto edges = client->layout.tileSizeEdges;
+      place = Rect(edges & 4u ? place.right() + 1 - size.width() : place.x(),
+                   edges & 1u ? place.bottom() + 1 - size.height() : place.y(),
+                   size.width(), size.height());
+      place.moveLeft(std::clamp(place.x(), area.left(), area.right() - place.width() + 1));
+      place.moveTop(std::clamp(place.y(), area.top(), area.bottom() - place.height() + 1));
+    }
+    configure(client, place);
   }
 
-  // Switching between tiling and stacking, windows that come out from behind
-  // a maximized one slide from their old place (configure) instead.
-  if (windowAnimations_ && !inOverview && !templateChanged)
+  if (windowAnimations_ && !inOverview)
     for (auto *client : revealed) {
-      if (slide)
-        windowAnimations_->open(client->scene.tree,
+      if (returning.contains(client))
+        windowAnimations_->open(client->scene.tree.get(),
+                                animationRectangle(client->layout.geometry),
+                                pushDistance(*client), 0, false,
+                                SceneAnimation::Relayout::Maximize);
+      else if (slide)
+        windowAnimations_->open(client->scene.tree.get(),
                                 animationRectangle(client->layout.geometry), 0,
                                 slideDistance, false);
       else
-        windowAnimations_->open(client->scene.tree,
+        windowAnimations_->open(client->scene.tree.get(),
                                 animationRectangle(client->layout.geometry));
     }
 
@@ -451,8 +436,12 @@ void WaylandCompositor::arrange() {
       !focused_->state.minimized && focused_->state.workspace == workspace_)
     raiseWithDialogs(focused_);
 
-  d->styleSwitch = false;
-  d->updateWindowCorners();
+  // Animations step on frames, and a move that starts where the window is
+  // damages nothing: ask for the first frame, the motion asks for the rest.
+  if (windowAnimations_ && windowAnimations_->activeCount() > 0)
+    d->scheduleFrames();
+
+  d->updateWindowEffects();
   publishWorkspaces();
   scheduleEvents(true);
 }
@@ -460,11 +449,10 @@ void WaylandCompositor::arrange() {
 void WaylandCompositor::publishWorkspaces() {
   if (!d || !d->workspaceProtocol)
     return;
-  std::vector<wlr_output *> outputs;
-  outputs.reserve(d->outputs.size());
-  for (const auto *output : d->outputs)
-    if (output && output->output)
-      outputs.push_back(output->output);
+  std::vector<kwx::wayland::OutputGlobal *> outputs;
+  for (const auto &output : d->server->outputs())
+    if (output->global())
+      outputs.push_back(output->global());
   d->workspaceProtocol->update(workspaceCount(), workspace_, outputs);
 }
 

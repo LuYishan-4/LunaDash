@@ -3,10 +3,12 @@
 
 #include <filesystem>
 
-struct wl_event_loop;
+namespace kwx {
+class EventLoop;
+}
 
 namespace LunaDash {
-void refreshWallpaperPalette(wl_event_loop *eventLoop,
+void refreshWallpaperPalette(kwx::EventLoop &eventLoop,
                              const std::filesystem::path &path, bool video);
 void cancelWallpaperPalette();
 std::filesystem::path wallpaperPoster(const std::filesystem::path &path);

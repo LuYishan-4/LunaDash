@@ -6,6 +6,8 @@ namespace LunaDash {
 
 struct CompositorOptions {
   std::string graphics = "auto";
+  // Where outputs and input come from: auto, drm, wayland, x11 or headless.
+  std::string platform = "auto";
   std::string socket = "lunadash-0";
   std::string state;
   int exitAfterMilliseconds = 0;

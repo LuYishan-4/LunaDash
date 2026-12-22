@@ -1,5 +1,5 @@
 ---
-# Zed uses clangd for C/C++ analysis. CMake writes the compilation database
+# Zed uses clangd for C/C++ analysis. Meson writes the compilation database
 # into this directory, so clangd gets the exact Qt, Wayland, generated-header,
 # and C++20 flags used by the build.
 CompileFlags:

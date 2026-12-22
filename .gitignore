@@ -9,3 +9,7 @@
 /codeql-results/
 __pycache__/
 AGENTS.md
+# Meson subprojects: only the wraps and overlays are tracked.
+/subprojects/*
+!/subprojects/*.wrap
+!/subprojects/packagefiles/

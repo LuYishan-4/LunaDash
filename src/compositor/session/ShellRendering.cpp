@@ -1,7 +1,7 @@
 #include "compositor/session/ShellRendering.hpp"
 namespace LunaDash {
 bool configureSlintLuRendering(ShellRenderingEnvironment &environment) {
-  const auto requestedEntry = environment.find("LUDASH_SHELL_RENDERER");
+  const auto requestedEntry = environment.find("LUNADASH_SHELL_RENDERER");
   const auto requested = requestedEntry == environment.end()
                              ? std::string("auto")
                              : requestedEntry->second;

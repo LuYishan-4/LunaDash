@@ -1,6 +1,6 @@
 #pragma once
 
-#include <wayland-server-core.h>
+#include <krakenwx/core/EventLoop.hpp>
 
 #include <functional>
 #include <map>
@@ -23,7 +23,7 @@ public:
   using SubscribeHandler =
       std::function<std::optional<Subscription>(std::string_view)>;
 
-  ControlServer(wl_event_loop *eventLoop, std::string socketPath,
+  ControlServer(kwx::EventLoop &eventLoop, std::string socketPath,
                 RequestHandler handler, SubscribeHandler subscribe = {});
   ~ControlServer();
 
@@ -36,8 +36,6 @@ public:
 private:
   struct Client;
 
-  static int acceptConnections(int fd, uint32_t mask, void *data);
-
   void acceptPendingConnections();
   void serveClient(Client *client, uint32_t mask);
   void closeClient(Client *client);
@@ -45,8 +43,8 @@ private:
   bool flushClient(Client *client);
   void updateSocketOwnership();
 
-  wl_event_loop *eventLoop_ = nullptr;
-  wl_event_source *listenerSource_ = nullptr;
+  kwx::EventLoop &eventLoop_;
+  std::unique_ptr<kwx::EventLoop::Source> listenerSource_;
   int listenerFd_ = -1;
   std::string socketPath_;
   RequestHandler handler_;

@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
     action.sa_flags = SA_RESETHAND;
     sigaction(signalNumber, &action, nullptr);
   }
+  ::signal(SIGPIPE, SIG_IGN);
 
   const auto options = LunaDash::parseCompositorOptions(argc, argv);
   if (!options)
@@ -30,13 +31,6 @@ int main(int argc, char **argv) {
     return *exitCode;
   LunaDash::WaylandCompositor compositor(*options);
   if (!compositor.start())
-    return 2;
-  if (options->demo &&
-      !compositor.scheduleEventLoopCallback(
-          3000, [&compositor, shell = !options->noShell] {
-            if (shell)
-              compositor.sendShellRequest("welcome");
-          }))
     return 2;
   if (options->exitAfterSet &&
       !compositor.scheduleEventLoopCallback(

@@ -1,35 +1,20 @@
 #include "compositor/commands/CompositorCommands.hpp"
 #include "compositor/input/KeyBindings.hpp"
-#include "compositor/plugins/PluginManager.hpp"
-#include "compositor/settings/SettingsApi.hpp"
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowTemplate.hpp"
-#include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/AppearancePresets.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
-#include "core/settings/SettingsTarget.hpp"
 
 #include <cstddef>
 #include <string>
 #include <string_view>
 
 namespace LunaDash {
-namespace {
-
-constexpr std::size_t maximumSettingsRequestBytes = 24 * 1024;
-
-void synchronizeThemeWithPreferences() {
-  const auto preferences = desktopPreferences();
-  synchronizeApplicationTheme(preferences, appearancePalette(preferences));
-}
-
-} // namespace
 
 void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
   using C = WaylandCompositor;
@@ -83,33 +68,7 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     c.openSettingsPage(r.value);
     return {};
   });
-  registry.add("settings-update", [](C &c, const R &r) -> CommandResult {
-    c.pluginManager_->refresh();
-    c.arrange();
-    if (r.value.size() > maximumSettingsRequestBytes)
-      return commandError("Settings request exceeds 24 KiB.");
-    const auto document = parseJsonObject(r.value);
-    if (!document.is_object() || !c.windowTemplate_)
-      return commandError("Expected a settings update object.");
-    const auto layout = Settings::target(
-        "layout:" + c.windowTemplate_->key, "Window layout", "layout", "Windows",
-        c.windowTemplate_->layoutSettingsSchema, c.currentWindowLayoutSettings());
-    std::string error;
-    if (!updateSettingsApi(
-            *c.pluginManager_, layout, document,
-            [&c](const auto &changes, std::string *message) {
-              return c.updateWindowLayoutSettings(changes, message);
-            },
-            &error))
-      return Json{{"success", false},
-                  {"error", error},
-                  {"settingsTarget", jsonValue(document, "target")}};
-    c.arrange();
-    return Json{{"success", true},
-                {"settingsTarget", jsonValue(document, "target")}};
-  });
   registry.add("reset-preferences", [](C &c, const R &) -> CommandResult {
-    ensureLegacyDesktopSettingsImported();
     std::string error;
     if (!resetDesktopPreferences(&error))
       return commandError(error);
@@ -128,14 +87,10 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     std::string error;
     if (!updateDesktopPreferences(changes, &error))
       return commandError(error);
-    // Publish color-scheme immediately so portal-aware Chromium/Electron/Qt
-    // clients and gsettings-aware GTK applications follow the desktop switch
-    // without waiting for the next shell status poll.
-    synchronizeThemeWithPreferences();
     c.applyInputConfiguration();
     if (jsonBool(changes, "wallpaperColors")) {
       const auto path = wallpaperImagePath();
-      refreshWallpaperPalette(c.d->eventLoop, path, wallpaperIsVideo(path));
+      refreshWallpaperPalette(c.d->eventLoop(), path, wallpaperIsVideo(path));
     }
     if (c.d) {
       c.d->loadOutputSizePreferences();
@@ -144,24 +99,20 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     c.arrange();
     return {};
   });
-  const auto preset = [](bool (*apply)(std::string_view, std::string *),
-                         bool synchronizeTheme) {
-    return [apply, synchronizeTheme](C &c, const R &r) -> CommandResult {
-      ensureLegacyDesktopSettingsImported();
+  const auto preset = [](bool (*apply)(std::string_view, std::string *)) {
+    return [apply](C &c, const R &r) -> CommandResult {
       std::string error;
       if (!apply(r.value, &error))
         return commandError(error);
-      if (synchronizeTheme)
-        synchronizeThemeWithPreferences();
       if (c.d)
         c.d->updateNightLight();
       c.arrange();
       return {};
     };
   };
-  registry.add("appearance-preset-save", preset(saveAppearancePreset, false));
-  registry.add("appearance-preset-apply", preset(applyAppearancePreset, true));
-  registry.add("appearance-preset-delete", preset(deleteAppearancePreset, false));
+  registry.add("appearance-preset-save", preset(saveAppearancePreset));
+  registry.add("appearance-preset-apply", preset(applyAppearancePreset));
+  registry.add("appearance-preset-delete", preset(deleteAppearancePreset));
   registry.add("eye-care", [](C &c, const R &r) -> CommandResult {
     if (r.value != "toggle" && r.value != "true" && r.value != "false")
       return commandError("Eye care expects toggle, true or false.");

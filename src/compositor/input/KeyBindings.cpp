@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
-#include <tuple>
 #include <utility>
 
 namespace LunaDash {
@@ -14,20 +12,19 @@ namespace {
 
 nlohmann::json defaults() {
   nlohmann::json normal{
-      {"Meta+H", "focus-column-left"},
-      {"Meta+L", "focus-column-right"},
+      {"Meta+H", "focus-window-left"},
+      {"Meta+L", "focus-window-right"},
       {"Meta+K", "focus-window-up"},
       {"Meta+J", "focus-window-down"},
-      {"Meta+Ctrl+H", "move-column-left"},
-      {"Meta+Ctrl+L", "move-column-right"},
-      {"Meta+S", "toggle-window-style"},
-      {"Meta+bracketleft", "consume-or-expel-window-left"},
-      {"Meta+bracketright", "consume-or-expel-window-right"},
-      {"Meta+period", "expel-window-from-column"},
-      {"Meta+C", "center-column"},
-      {"Meta+equal", "set-column-width +10%"},
-      {"Meta+minus", "set-column-width -10%"},
-      {"Meta+F", "maximize-column"},
+      {"Meta+Ctrl+H", "move-window-left"},
+      {"Meta+Ctrl+L", "move-window-right"},
+      {"Meta+Ctrl+K", "move-window-up"},
+      {"Meta+Ctrl+J", "move-window-down"},
+      {"Meta+bracketleft", "toggle-split"},
+      {"Meta+equal", "resize-split +10%"},
+      {"Meta+minus", "resize-split -10%"},
+      {"Meta+F", "maximize-window"},
+      {"Meta+C", "toggle-floating"},
       {"Meta+Shift+F", "fullscreen-window"},
       {"F12", "fullscreen-window"},
       {"Meta+Q", "close-window"},
@@ -55,122 +52,23 @@ nlohmann::json defaults() {
       {"Escape", "close-overview"},
       {"Return", "close-overview"},
       {"KP_Enter", "close-overview"},
-      {"Left", "focus-column-left"},
-      {"H", "focus-column-left"},
-      {"Right", "focus-column-right"},
-      {"L", "focus-column-right"},
+      {"Left", "focus-window-left"},
+      {"H", "focus-window-left"},
+      {"Right", "focus-window-right"},
+      {"L", "focus-window-right"},
       {"Up", "focus-workspace-up"},
       {"K", "focus-workspace-up"},
       {"Down", "focus-workspace-down"},
       {"J", "focus-workspace-down"},
-      {"Ctrl+Left", "move-column-left"},
-      {"Ctrl+H", "move-column-left"},
-      {"Ctrl+Right", "move-column-right"},
-      {"Ctrl+L", "move-column-right"},
+      {"Ctrl+Left", "move-window-left"},
+      {"Ctrl+H", "move-window-left"},
+      {"Ctrl+Right", "move-window-right"},
+      {"Ctrl+L", "move-window-right"},
       {"Ctrl+Up", "move-window-to-workspace-up"},
       {"Ctrl+K", "move-window-to-workspace-up"},
       {"Ctrl+Down", "move-window-to-workspace-down"},
       {"Ctrl+J", "move-window-to-workspace-down"}};
   return {{"normal", std::move(normal)}, {"overview", std::move(overview)}};
-}
-
-// A former binding name ({"closeWindow": "Meta+Q"}): the mode and action it
-// became, and the key it had by default.
-struct Former {
-  std::string mode;
-  std::string action;
-  std::string defaultKeys;
-};
-
-std::optional<Former> former(std::string_view name) {
-  struct Row {
-    std::string_view name, mode, action, keys;
-  };
-  static const Row rows[] = {
-      {"focusLeft", "normal", "focus-column-left", "Meta+H"},
-      {"focusRight", "normal", "focus-column-right", "Meta+L"},
-      {"focusUp", "normal", "focus-window-up", "Meta+K"},
-      {"focusDown", "normal", "focus-window-down", "Meta+J"},
-      {"reorderLeft", "normal", "move-column-left", "Meta+Ctrl+H"},
-      {"reorderRight", "normal", "move-column-right", "Meta+Ctrl+L"},
-      {"groupLeft", "normal", "consume-or-expel-window-left", "Meta+bracketleft"},
-      {"groupRight", "normal", "consume-or-expel-window-right", "Meta+bracketright"},
-      {"expelWindow", "normal", "expel-window-from-column", "Meta+period"},
-      {"centerColumn", "normal", "center-column", "Meta+C"},
-      {"widenColumn", "normal", "set-column-width +10%", "Meta+equal"},
-      {"narrowColumn", "normal", "set-column-width -10%", "Meta+minus"},
-      {"maximizeWindow", "normal", "maximize-column", "Meta+F"},
-      {"toggleFullscreen", "normal", "fullscreen-window", "Meta+Shift+F"},
-      {"closeWindow", "normal", "close-window", "Meta+Q"},
-      {"minimizeWindow", "normal", "minimize-window", "Meta+M"},
-      {"launchTerminal", "normal", "spawn-default terminal", "Meta+T"},
-      {"launchFiles", "normal", "spawn-default files", "Meta+E"},
-      {"launchLauncher", "normal", "toggle-launcher", "Meta+D"},
-      {"launchOrbit", "normal", "open-orbit", "Meta+A"},
-      {"openControlCenter", "normal", "open-control-center", "Meta+I"},
-      {"openClipboard", "normal", "open-clipboard", "Meta+V"},
-      {"openPowerMenu", "normal", "open-power-menu", "Meta+X"},
-      {"screenshot", "normal", "screenshot", "Meta+Shift+S"},
-      {"chooseWallpaper", "normal", "choose-wallpaper", "Meta+W"},
-      {"randomWallpaper", "normal", "random-wallpaper", "Meta+Ctrl+W"},
-      {"toggleEyeCare", "normal", "toggle-night-light", "Meta+N"},
-      {"toggleOverview", "normal", "toggle-overview", "Meta+Tab"},
-      {"overviewClose", "overview", "close-overview", "Escape"},
-      {"overviewAccept", "overview", "close-overview", "Return"},
-      {"overviewAcceptKeypad", "overview", "close-overview", "KP_Enter"},
-      {"overviewFocusLeft", "overview", "focus-column-left", "Left"},
-      {"overviewFocusLeftVim", "overview", "focus-column-left", "H"},
-      {"overviewFocusRight", "overview", "focus-column-right", "Right"},
-      {"overviewFocusRightVim", "overview", "focus-column-right", "L"},
-      {"overviewWorkspacePrevious", "overview", "focus-workspace-up", "Up"},
-      {"overviewWorkspacePreviousVim", "overview", "focus-workspace-up", "K"},
-      {"overviewWorkspaceNext", "overview", "focus-workspace-down", "Down"},
-      {"overviewWorkspaceNextVim", "overview", "focus-workspace-down", "J"},
-      {"overviewReorderLeft", "overview", "move-column-left", "Ctrl+Left"},
-      {"overviewReorderLeftVim", "overview", "move-column-left", "Ctrl+H"},
-      {"overviewReorderRight", "overview", "move-column-right", "Ctrl+Right"},
-      {"overviewReorderRightVim", "overview", "move-column-right", "Ctrl+L"},
-      {"overviewMoveToPreviousWorkspace", "overview", "move-window-to-workspace-up", "Ctrl+Up"},
-      {"overviewMoveToPreviousWorkspaceVim", "overview", "move-window-to-workspace-up", "Ctrl+K"},
-      {"overviewMoveToNextWorkspace", "overview", "move-window-to-workspace-down", "Ctrl+Down"},
-      {"overviewMoveToNextWorkspaceVim", "overview", "move-window-to-workspace-down", "Ctrl+J"}};
-  for (const auto &row : rows)
-    if (row.name == name)
-      return Former{std::string(row.mode), std::string(row.action), std::string(row.keys)};
-  // workspace3 and moveToWorkspace3: Meta+3 and Meta+Ctrl+3 (10 on 0).
-  for (const auto &[prefix, action, keys] :
-       {std::tuple{std::string_view("moveToWorkspace"),
-                   std::string_view("move-window-to-workspace "), std::string_view("Meta+Ctrl+")},
-        std::tuple{std::string_view("workspace"), std::string_view("focus-workspace "),
-                   std::string_view("Meta+")}})
-    if (name.starts_with(prefix)) {
-      int number = 0;
-      const auto suffix = name.substr(prefix.size());
-      const auto parsed = std::from_chars(suffix.data(), suffix.data() + suffix.size(), number);
-      if (parsed.ec != std::errc{} || parsed.ptr != suffix.data() + suffix.size() || number < 1)
-        return std::nullopt;
-      return Former{"normal", std::string(action) + std::to_string(number),
-                    std::string(keys) + std::to_string(number % 10)};
-    }
-  return std::nullopt;
-}
-
-// The former bindings over the defaults: each stored action loses its
-// default key and gets the stored one ("Disabled" leaves it unbound).
-nlohmann::json migrate(const nlohmann::json &shortcuts) {
-  auto result = defaults();
-  for (auto it = shortcuts.begin(); it != shortcuts.end(); ++it) {
-    const auto previous = former(it.key());
-    if (!previous || !it.value().is_string())
-      continue;
-    auto &bindings = result[previous->mode];
-    if (const auto keys = parseKeyCombo(previous->defaultKeys);
-        keys && bindings.value(keys->canonical, "") == previous->action)
-      bindings.erase(keys->canonical);
-    if (const auto keys = parseKeyCombo(it.value().get<std::string>()))
-      bindings[keys->canonical] = previous->action;
-  }
-  return result;
 }
 
 xkb_keysym_t keySymbol(std::string_view name) {
@@ -258,13 +156,6 @@ const std::vector<std::string> &KeyBindings::modes() {
 KeyBindings::KeyBindings(Validator validate) : validate_(std::move(validate)) {
   auto stored = loadKeyBindings();
   if (stored.empty()) {
-    const auto former = loadActionShortcuts();
-    if (!former.empty()) {
-      std::string error;
-      if (!store(migrate(former), &error))
-        logWarning("Key bindings were not migrated: %s", error.c_str());
-      return;
-    }
     bindings_ = defaults();
     index();
     return;

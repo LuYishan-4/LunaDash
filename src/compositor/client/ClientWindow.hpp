@@ -1,46 +1,61 @@
 #pragma once
 
+#include "compositor/display/Connections.hpp"
 #include "core/geometry/Geometry.hpp"
 
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <string_view>
+#include <krakenwx/scene/Node.hpp>
+#include <krakenwx/wayland/server/XdgShell.hpp>
 
-struct wlr_scene_buffer;
-struct wlr_scene_rect;
-struct wlr_scene_tree;
-struct wlr_xdg_toplevel_decoration_v1;
-struct wlr_xdg_surface;
-struct wlr_xwayland_surface;
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace kwx::wayland {
+class ForeignToplevel;
+class ShellSurfaceTree;
+class Surface;
+class SurfaceTree;
+class XWaylandSurface;
+class XdgDecoration;
+} // namespace kwx::wayland
 
 namespace LunaDash {
 
 enum class ClientType { XdgShell, X11 };
 
+// A window: an xdg toplevel or an X11 window, where it is and what it is.
 struct ClientWindow {
   ClientType type = ClientType::XdgShell;
-  union {
-    wlr_xdg_surface *xdg;
-    wlr_xwayland_surface *xwayland;
-  } surface{};
+
+  kwx::wayland::XdgToplevel *toplevel = nullptr;
+  kwx::wayland::XWaylandSurface *x11 = nullptr;
+
   int id = 0;
   std::int64_t processId = 0;
+  std::string appId;
+  std::string title;
+  std::string iconName;
 
-  char *appId = strdup("");
-  char *title = strdup("");
-  char *iconName = strdup("");
-  // An X11 window's own icon as a PNG, when it sets one; "" otherwise.
-  char *iconFile = strdup("");
+  std::string iconFile;
   int iconRevision = 0;
-
   bool utility = false;
-  bool shellDialog = false;
 
-  struct {
-    wlr_scene_tree *tree = nullptr;
-    wlr_scene_tree *content = nullptr;
-    wlr_scene_tree *capture = nullptr;
+  struct Scene {
+    // At the window's place, in the layer it is in.
+    std::unique_ptr<kwx::scene::Tree> tree;
+    // What draws it: an xdg surface with its popups, or an X11 surface once
+    // it has one. Placed so the window geometry starts at the tree's origin.
+    std::unique_ptr<kwx::wayland::ShellSurfaceTree> xdg;
+    std::unique_ptr<kwx::wayland::SurfaceTree> x11;
+
+    // The window's surfaces without popups: they are clipped to the window,
+    // rounded and have glass behind them. Null while there are none.
+    kwx::scene::Tree *content() const;
+    // The content with its popups, offset by the window geometry; scaled
+    // while a resize stretches the last picture.
+    kwx::scene::Tree *view() const;
   } scene;
 
   struct {
@@ -56,56 +71,55 @@ struct ClientWindow {
     Rect geometry;
     Rect manualGeometry;        // moved or resized by hand while floating
     Size preferredFloatingSize; // the size it takes when it floats
-    Size lastSize;              // the size last sent to the client
-    Rect stackingGeometry;      // its place when stacking was last in use
-    bool pending = false;       // a new tile, configured once it is placed
+    // A tile's own size, from dragging a corner, held at its place's corner
+    // opposite the xdg edges dragged (Preference::resizeFillsGaps off).
+    Size tileSize;
+    std::uint32_t tileSizeEdges = 0;
+    Size lastSize;        // the size last sent to the client
+    bool pending = false; // a new tile, configured once it is placed
     bool manualResize = false;
     bool hiddenByMaximize = false;
-    bool initialRuleApplied = false;
+    bool initialStateSet = false;
+    // Maximized or fullscreen changed: its next move is that transition.
+    bool stateTransition = false;
   } layout;
+
+  // An xdg toplevel made its initial commit, so it can be configured.
+  bool configurable = false;
+  // What an xdg toplevel was last told to be.
+  kwx::wayland::XdgToplevelConfigure configured;
 
   // The client's xdg-decoration object. LunaDash keeps decorations
   // client-side, so the application owns its titlebar.
-  struct {
-    wlr_xdg_toplevel_decoration_v1 *object = nullptr;
-  } decoration;
-
-  // Stacking: the outline around the window (WindowBorders.cpp), in the
-  // window layer just below it; what it was last drawn with.
-  struct {
-    wlr_scene_tree *tree = nullptr;
-    wlr_scene_rect *edges[4]{};
-    wlr_scene_buffer *corners[4]{};
-    float color[4]{};
-    int radius = -1;
-    double scale = 0.0;
-  } border;
+  kwx::wayland::XdgDecoration *decoration = nullptr;
 
   // Drawing only: visual effects, none of which moves the window.
   struct {
     Size animatedSize;
     double scaleX = 1.0, scaleY = 1.0;
+    // What the content was last given (WindowEffects.cpp).
+    std::optional<kwx::render::Box> clip;
+    int radius = -1;
+    bool glass = false;
+    int glassGeneration = 0;
+    std::optional<kwx::render::Color> frame;
   } effects;
 
-  ClientWindow() = default;
+  // Its handle for taskbars and window capture while it is mapped, with
+  // what listens to the handle's requests.
+  std::unique_ptr<kwx::wayland::ForeignToplevel> foreign;
+  Connections foreignRequests;
+
+  // What it listens to on its toplevel or X11 window and surfaces.
+  Connections connections;
+
+  ClientWindow();
+  ~ClientWindow();
   ClientWindow(const ClientWindow &) = delete;
   ClientWindow &operator=(const ClientWindow &) = delete;
-  ~ClientWindow() {
-    std::free(appId);
-    std::free(title);
-    std::free(iconName);
-    std::free(iconFile);
-  }
-};
 
-inline void setClientText(char *&field, std::string_view value) {
-  auto *copy = static_cast<char *>(std::malloc(value.size() + 1));
-  if (!copy)
-    return;
-  std::memcpy(copy, value.data(), value.size());
-  copy[value.size()] = '\0';
-  std::free(field);
-  field = copy;
-}
+  // The window's main surface; null for an X11 window without one yet.
+  kwx::wayland::Surface *surface() const;
+};
 
 } // namespace LunaDash

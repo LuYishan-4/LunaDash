@@ -13,6 +13,7 @@
 #include "core/process/ProcessEnvironment.hpp"
 #include "core/filesystem/TemporaryDirectory.hpp"
 #include "core/process/ProcessRunner.hpp"
+#include <nkwx/zone.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -23,19 +24,22 @@
 #include <unordered_map>
 #include <vector>
 
-struct wlr_layer_surface_v1;
-struct wlr_scene_buffer;
-struct wlr_scene_rect;
-struct wlr_scene_tree;
+namespace kwx::scene {
+class RectNode;
+class Snapshot;
+class Tree;
+} // namespace kwx::scene
+namespace kwx::wayland {
+class LayerSurface;
+} // namespace kwx::wayland
 
 namespace LunaDash {
 
 class WindowSwitcher;
 class ScreenCapture;
-class XWaylandSupport;
-class PluginManager;
 class SessionActions;
 class SessionServices;
+class LoginKeyring;
 class KeyBindings;
 class VideoWallpaperPlayer;
 struct ClientWindow;
@@ -118,13 +122,17 @@ private:
     double progress = 0.0;
     double velocity = 0.0;
     std::uint64_t lastStep = 0;
-    wlr_scene_tree *tree = nullptr;
-    wlr_scene_rect *dim = nullptr;
-    std::unordered_map<int, wlr_scene_tree *> previewTrees;
-
-    std::unordered_map<int, wlr_scene_tree *> previewFrames;
-    std::unordered_map<int, std::unordered_map<wlr_scene_buffer *, wlr_scene_buffer *>>
-        previewBuffers;
+    std::unique_ptr<kwx::scene::Tree> tree;
+    std::unique_ptr<kwx::scene::RectNode> dim;
+    // A window's preview: a copy of it, taken afresh each frame, in a tree
+    // placed and scaled to its tile, with the ring around a focused or
+    // hovered one.
+    struct PreviewNodes {
+      std::unique_ptr<kwx::scene::Tree> tree;
+      std::unique_ptr<kwx::scene::Snapshot> copy;
+      std::unique_ptr<kwx::scene::RectNode> frame;
+    };
+    std::unordered_map<int, PreviewNodes> previewNodes;
     std::vector<Preview> previews;
     // RGBA of the focus ring, read when the overview opens.
     float accent[4] = {0.61f, 0.80f, 0.98f, 1.0f};
@@ -170,7 +178,6 @@ private:
 
   // Counters reported by state() for input diagnostics.
   struct KeyboardDiagnostics {
-    int modifierResends = 0;
     int keypadKeyForwards = 0;
   };
 
@@ -189,10 +196,9 @@ private:
   std::unique_ptr<ScreenCapture> screenCapture_;
   std::unique_ptr<SessionActions> sessionActions_;
   std::unique_ptr<SessionServices> sessionServices_;
+  std::unique_ptr<LoginKeyring> loginKeyring_;
   std::unique_ptr<KeyBindings> keyBindings_;
   std::unique_ptr<SceneWindowAnimationTemplate> windowAnimations_;
-  std::unique_ptr<XWaylandSupport> xwayland_;
-  std::unique_ptr<PluginManager> pluginManager_;
   std::unique_ptr<ControlServer> controlServer_;
   // What `subscribe` connections were last told, by event (ipc/Events.cpp).
   std::map<std::string, Json, std::less<>> publishedEvents_;
@@ -218,6 +224,9 @@ private:
   SessionConfig session_;
   const WindowTemplate *windowTemplate_ = nullptr;
   std::unique_ptr<WindowLayout> windowLayout_;
+  // Who each window belongs to, and where its dialogs and menus go
+  // (window/WindowZones.cpp).
+  nkwx::Zone zones_;
   bool shortcutCapture_ = false;
 
   CaptureState capture_;
@@ -294,16 +303,12 @@ private:
   void applyVisualPreferences(const Json &preferences);
   // Switches to the selected window template; true when it changed.
   bool selectWindowTemplate();
-  void installWindowPlacementFilter();
   Rect floatingGeometry(const ClientWindow &client, const Rect &area) const;
-  // Places windows anew when stacking takes over (arrange()).
-  void placeSwitchedToStacking();
+  // Between windows, and between the windows and the screen's edges.
   int layoutGap() const;
+  int outerGap() const;
   Rect workArea() const;
   Json currentWindowLayoutSettings() const;
-  // The window template in use: a layout plugin's, or tiling in its fill or
-  // scrolling mode.
-  std::string selectedWindowTemplateKey() const;
   bool updateWindowLayoutSettings(const Json &changes, std::string *error);
   bool performLayoutAction(const std::string &action, const Json &payload);
 
@@ -315,13 +320,10 @@ private:
   void updateX11Icon(ClientWindow *client);
   Json describeWorkspaces() const;
   Json describeLayout() const;
-  Json describePreferences() const;
   Json describeAppearance() const;
   Json describeWallpaper() const;
   Json describeSession() const;
   Json describeRenderer() const;
-  Json describeExtensions() const;
-  Json describeSettings() const;
   // sway-style event subscriptions (compositor/ipc/Events.cpp).
   std::optional<ControlServer::Subscription>
   subscribe(std::string_view request);
@@ -341,13 +343,25 @@ private:
   // IPC requests (compositor/commands/CommandTable.cpp).
   Json control(const Json &request);
   // Diagnostics beyond state(): input focus, cursor, layers, helpers, frame timing.
-  Json debugSnapshot() const;
 
   // Window focus and state (compositor/window/WindowFocus.cpp).
   void focus(ClientWindow *client);
   void raiseWithDialogs(ClientWindow *client);
+  // Window placement through nkwx-zone (compositor/window/WindowZones.cpp).
+  void updateZone(const ClientWindow &client);
+  // It belongs to another window, or is a menu placed by its program.
+  bool inZone(const ClientWindow &client) const;
+  Rect placeInZone(const ClientWindow &client, const Rect &requested,
+                   bool positioned);
+  // Where a window that belongs to another opens, on its owner's workspace.
+  void openInZone(ClientWindow &client);
+  // Its geometry changed: the windows belonging to it follow.
+  void zoneMoved(const ClientWindow &client);
+  void setZoneScreen(const Rect &screen, const Rect &usable);
   void setMaximized(ClientWindow *client, bool maximized);
   void setFullscreen(ClientWindow *client, bool fullscreen);
+  // Takes a window out of the tiles or puts it back (a dialog stays floating).
+  void setFloating(ClientWindow *client, bool floating);
   void minimizeClient(ClientWindow *client);
   void focusNext(int direction);
   void synchronizeWindowFocus();
@@ -367,7 +381,7 @@ private:
   // Removes empty workspaces between occupied ones, except the current one.
   void compactWorkspaces();
   // The video wallpaper player's surfaces stay below the shell's wallpaper.
-  bool videoWallpaperSurface(const wlr_layer_surface_v1 *surface) const;
+  bool videoWallpaperSurface(const kwx::wayland::LayerSurface &surface) const;
   void captureWorkspaceThumbnail(int serial, std::vector<int> windows);
   void pollThumbnailWrite();
   void finishWindowSwitch(bool accept);
@@ -426,7 +440,6 @@ private:
   // as a key binding or `lunadashctl action` does (compositor/input/CompositorActions.cpp).
   bool runAction(std::string_view action, std::string *error = nullptr);
   // Keyboard (compositor/input/Input.cpp).
-  void resendKeyboardModifiers();
   void applyInputConfiguration();
 
 };

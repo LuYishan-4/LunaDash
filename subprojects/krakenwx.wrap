@@ -1,0 +1,9 @@
+# KrakenWX, the display-server library LunaDash runs on, as its main branch is now.
+[wrap-git]
+url = https://github.com/LunaDashWM/KrakenWX.git
+revision = main
+depth = 1
+directory = krakenwx
+
+[provide]
+dependency_names = krakenwx-common, krakenwx-xproto, krakenwx-wayland, krakenwx-x11

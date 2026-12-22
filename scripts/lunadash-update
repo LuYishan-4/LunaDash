@@ -110,7 +110,8 @@ fi
 
 write_status "running" 28 "backup" "Saving the current installation for rollback."
 paths=()
-for path in     usr/bin/lunadash-compositor usr/bin/lunadashctl     usr/bin/lunadash-session usr/bin/ludash-session usr/bin/lunadash-update     usr/share/lunadash usr/share/wayland-sessions/lunadash.desktop     usr/share/wayland-sessions/ludash.desktop; do
+for path in usr/bin/lunadash-compositor usr/bin/lunadashctl usr/bin/lunadash-session \
+    usr/bin/lunadash-update usr/share/lunadash usr/share/wayland-sessions/lunadash.desktop; do
     [[ -e "/$path" ]] && paths+=("$path")
 done
 if (("${#paths[@]}" > 0)); then
@@ -119,7 +120,7 @@ if (("${#paths[@]}" > 0)); then
 fi
 
 write_status "running" 34 "install-script" "Starting the repository installation script."
-LUDASH_INSTALL_PROGRESS_FILE="$installer_progress" LUDASH_PREFER_PKEXEC=1 LUDASH_UPDATE_MODE=1     bash "$src/scripts/install-session.sh" --skip-deps </dev/null >"$installer_log" 2>&1 &
+LUNADASH_INSTALL_PROGRESS_FILE="$installer_progress" LUNADASH_PREFER_PKEXEC=1 LUNADASH_UPDATE_MODE=1     bash "$src/scripts/install-session.sh" --skip-deps </dev/null >"$installer_log" 2>&1 &
 installer_pid=$!
 
 last_progress_line=""

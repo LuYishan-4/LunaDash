@@ -36,7 +36,7 @@ jobs:
             - name: Sync published GitHub Release Markdown
               env:
                   GITHUB_TOKEN: ${{ github.token }}
-                  LUDASH_SITE_SOURCE_DIR: ${{ runner.temp }}/LunaDash-docs
+                  LUNADASH_SITE_SOURCE_DIR: ${{ runner.temp }}/LunaDash-docs
               run: python3 scripts/site/sync-releases.py
             - name: Set up Node.js
               uses: actions/setup-node@v7

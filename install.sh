@@ -8,6 +8,8 @@ work=
 log_file=
 dry_run=false
 update_mode=false
+# The full desktop; install-compositor.sh (--compositor-only) leaves out the shell and SlintLu.
+with_shell=true
 requested_language=
 source_ref=
 source_dir=
@@ -23,19 +25,8 @@ readonly -a base_packages=(base base-devel glibc git curl wget ca-certificates
     openssh unzip zip tar xz gzip bzip2 zstd rsync nano less man-db man-pages
     which file findutils grep sed gawk diffutils util-linux procps-ng iproute2
     iputils networkmanager wireless-regdb linux-firmware pciutils usbutils
-    xdg-user-dirs xdg-utils dbus sudo polkit jq python cmake ninja pkgconf
+    xdg-user-dirs xdg-utils dbus sudo polkit jq python meson ninja pkgconf
     fontconfig noto-fonts noto-fonts-emoji)
-readonly -a app_packages=(google-chrome discord zed visual-studio-code-bin
-    obs-studio spotify protonplus kitty fish filezilla htop nmap tor)
-readonly -a app_names=("Google Chrome" "Discord" "Zed" "Visual Studio Code"
-    "OBS Studio" "Spotify" "ProtonPlus" "Kitty" "Fish" "FileZilla"
-    "htop" "Nmap" "Tor")
-readonly -a app_sources=(AUR repository repository AUR repository AUR auto
-    repository repository repository repository repository repository)
-readonly -a flatpak_ids=(com.google.Chrome com.discordapp.Discord dev.zed.Zed
-    com.visualstudio.code com.obsproject.Studio com.spotify.Client
-    com.vysp3r.ProtonPlus '' '' org.filezillaproject.Filezilla '' '' '')
-selected=()
 
 say() { if [[ $ui == zh_TW ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 die() { say "$1" "$2" >&2; exit 1; }
@@ -60,14 +51,6 @@ run() {
     if ! $dry_run; then "$@" <&3; fi
 }
 as_root() { run sudo -- "$@"; }
-installed() {
-    command -v pacman >/dev/null 2>&1 && pacman -Qq "$1" >/dev/null 2>&1
-}
-app_installed() {
-    installed "${app_packages[$1]}" && return 0
-    local id=${flatpak_ids[$1]}
-    [[ -n $id ]] && command -v flatpak >/dev/null 2>&1 && flatpak info "$id" >/dev/null 2>&1
-}
 finish() {
     local status=$?
     trap - EXIT
@@ -83,15 +66,17 @@ finish() {
 }
 help() {
     cat <<'HELP'
-LunaDash installer (Arch Linux x86_64)
-Usage: install.sh [--dry-run] [--update] [--language en|zh_TW] [--ref BRANCH_OR_SHA]
-                  [--shell lunadash|custom|none] [--shell-command CMD]
+LunaDash installer (Arch Linux x86_64): the full desktop, as three packages built here:
+lunadash (the compositor), lunadash-shell and slintlu. install-compositor.sh installs
+the compositor package alone.
+Usage: install.sh [--dry-run] [--update] [--compositor-only] [--language en|zh_TW]
+                  [--ref BRANCH_OR_SHA] [--shell lunadash|custom|none] [--shell-command CMD]
 
 curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/LuYishan-4/LunaDash/dev/install.sh | bash
 
 Requires a running installed system, Internet access, Bash, curl and a terminal.
 Run as a normal user with sudo permission. The root account is never used to
-build AUR packages. Review this script before running code fetched from a URL.
+build packages. Review this script before running code fetched from a URL.
 
 The source is kept in ~/.cache/lunadash/source and `lunadash` is linked into
 ~/.local/bin. Afterwards:
@@ -100,8 +85,11 @@ The source is kept in ~/.cache/lunadash/source and `lunadash` is linked into
 Run from a LunaDash checkout, install.sh installs that checkout instead.
 
 --dry-run   print the plan without downloads, package installs or config writes.
---update    only upgrade the system and rebuild/reinstall LunaDash, without the
-            installer's questions (pacman still confirms the system upgrade).
+--update    only rebuild and reinstall LunaDash (and the shell when sessions
+            start it or it is installed), without the installer's questions.
+            The system itself is never upgraded.
+--compositor-only
+            install only the compositor (what install-compositor.sh does).
 --language  installer language; by default it follows LANG (Chinese or English).
             It never sets LANG, the system locale, keyboard layout or timezone.
 --ref       branch, tag or commit to install (default: dev, or the cached one).
@@ -147,7 +135,7 @@ cache_dir() {
     printf '%s/lunadash/source\n' "$base"
 }
 is_checkout() {
-    [[ -n $1 && -f $1/CMakeLists.txt && -f $1/packaging/arch/PKGBUILD &&
+    [[ -n $1 && -f $1/meson.build && -f $1/packaging/arch/PKGBUILD &&
         -f $1/scripts/make-source.sh && -f $1/install.sh ]]
 }
 # Git sources in order of preference. A mirror only carries bytes: every fetch is
@@ -279,7 +267,7 @@ preflight() {
         say 'sudo is missing. Root authentication will install sudo, without changing sudoers.' \
             '尚未安裝 sudo，將透過 root 驗證安裝 sudo；不會修改 sudoers 授權。'
         command -v su >/dev/null || die 'Install sudo and grant your user permission first.' '請先安裝 sudo 並授權目前使用者。'
-        su -s /bin/bash -c 'pacman -Syu --needed sudo' <&3
+        su -s /bin/bash -c 'pacman -S --needed sudo' <&3
     fi
     sudo -v <&3 || die 'Your account needs sudo permission. No sudoers rules were changed.' \
         '目前帳號需要 sudo 權限；安裝程式未修改任何 sudoers 規則。'
@@ -292,84 +280,10 @@ preflight() {
 }
 install_base_packages() {
     stage=base-packages
-    say 'Step 1/5 · Basic packages and a full system upgrade (pacman asks before it changes anything)' \
-        '步驟 1/5 · 基本軟體與完整系統更新（pacman 變更前會先詢問）'
+    say 'Step 1/4 · Basic packages; only missing ones are installed, the system is not upgraded (pacman asks first)' \
+        '步驟 1/4 · 基本軟體；只安裝缺少的，不會更新整個系統（pacman 變更前會先詢問）'
     printf '%s\n' "${base_packages[*]}"
-    as_root pacman -Syu --needed "${base_packages[@]}"
-}
-ensure_yay() {
-    command -v yay >/dev/null 2>&1 && return
-    stage=aur-helper
-    say 'The selected AUR applications need yay. AUR build scripts are community code, not official Arch packages.' \
-        '選取的 AUR 軟體需要 yay。AUR 建置腳本是社群程式碼，不是 Arch 官方套件。'
-    if $dry_run; then
-        printf '+ Fetch yay from the AUR, show PKGBUILD, makepkg --syncdeps --install (unprivileged build)\n'
-        return
-    fi
-    run git -c maintenance.auto=false clone --depth 1 https://aur.archlinux.org/yay.git "$work/yay" || return 1
-    cat -- "$work/yay/PKGBUILD" "$work/yay/.SRCINFO" || return 1
-    yes_no 'Build and install yay from the recipe above?' '依上面的建置腳本建置並安裝 yay？' || return 1
-    (cd -- "$work/yay" && run makepkg --syncdeps --install)
-}
-print_apps() {
-    local i mark status
-    for i in "${!app_packages[@]}"; do
-        mark=' '; status=${app_sources[$i]}
-        [[ ${selected[$i]} == 1 ]] && mark=x
-        if app_installed "$i"; then status=$(say 'installed' '已安裝'); fi
-        printf ' %2d [%s] %-22s [%s]\n' "$((i + 1))" "$mark" "${app_names[$i]}" "$status"
-    done
-}
-choose_apps() {
-    stage=applications
-    say 'Step 2/5 · Optional everyday applications' '步驟 2/5 · 選擇常用軟體'
-    selected=()
-    for _ in "${app_packages[@]}"; do selected+=(0); done
-    local i token valid
-    while true; do
-        print_apps
-        ask 'Numbers toggle, all / none, -N excludes (all -3 -5). Press Enter to continue.' \
-            '輸入數字切換、all 全選、none 清空、-數字排除（all -3 -5）。直接按 Enter 繼續。'
-        [[ -z ${answer// } || $answer == done ]] && break
-        local -a tokens=()
-        read -ra tokens <<< "$answer"
-        valid=true
-        for token in "${tokens[@]}"; do
-            if [[ $token != all && $token != none && ! $token =~ ^-?([1-9]|1[0-3])$ ]]; then valid=false; fi
-        done
-        if ! $valid; then
-            say 'Invalid selection; no choices changed.' '選項無效，未變更選擇。'; continue
-        fi
-        for token in "${tokens[@]}"; do
-            case "$token" in
-                all) for i in "${!selected[@]}"; do selected[$i]=1; done ;;
-                none) for i in "${!selected[@]}"; do selected[$i]=0; done ;;
-                -*) selected[$((-token - 1))]=0 ;;
-                *) i=$((token - 1)); selected[$i]=$((1 - selected[i])) ;;
-            esac
-        done
-    done
-    local -a official=() aur=()
-    for i in "${!app_packages[@]}"; do
-        [[ ${selected[$i]} == 1 ]] || continue
-        app_installed "$i" && continue
-        local package=${app_packages[$i]} source=${app_sources[$i]}
-        if [[ $source == auto ]]; then
-            if ! $dry_run && pacman -Si "$package" >/dev/null 2>&1; then source=repository
-            else source=AUR; fi
-        fi
-        if [[ $source == AUR ]]; then aur+=("$package"); else official+=("$package"); fi
-    done
-    ((${#official[@]} + ${#aur[@]})) || { say 'No additional applications selected.' '未選取需要新增安裝的軟體。'; return; }
-    # pacman and yay list the packages and ask before installing them.
-    if ((${#official[@]})); then as_root pacman -S --needed "${official[@]}"; fi
-    if ((${#aur[@]})); then
-        if ensure_yay; then
-            run yay -S --needed "${aur[@]}"
-        else
-            say "Skipped AUR applications: ${aur[*]}" "已略過 AUR 軟體：${aur[*]}"
-        fi
-    fi
+    as_root pacman -S --needed "${base_packages[@]}"
 }
 write_shell_choice() {
     [[ -n $shell_choice ]] || return 0
@@ -384,11 +298,16 @@ write_shell_choice() {
 }
 build_desktop() {
     stage=desktop-build
-    say 'Step 3/5 · LunaDash desktop (compositor, LunaDash shell and SlintLu)' \
-        '步驟 3/5 · LunaDash 桌面（合成器、LunaDash 殼層與 SlintLu）'
+    if $with_shell; then
+        say 'Step 2/4 · LunaDash desktop (compositor, LunaDash shell and SlintLu)' \
+            '步驟 2/4 · LunaDash 桌面（合成器、LunaDash 殼層與 SlintLu）'
+    else
+        say 'Step 2/4 · LunaDash compositor' '步驟 2/4 · LunaDash 合成器'
+    fi
     if $dry_run; then
-        printf '+ make-source.sh: fetch LunaDash-Shell and SlintLu at packaging/*-revision\n'
-        printf '+ makepkg --syncdeps --force; sudo pacman -U (built package)\n'
+        printf '+ make-source.sh: fetch KrakenWX and nkwx-zone main\n'
+        printf '+ makepkg --syncdeps --force; sudo pacman -U (the lunadash package)\n'
+        if $with_shell; then run bash "$source_dir/scripts/install-shell-arch.sh" --dry-run; fi
         return
     fi
     printf 'Source: %s (%s)\n' "$source_dir" "$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || cat "$source_dir/.lunadash-revision")"
@@ -404,9 +323,9 @@ build_desktop() {
         # Not --needed: an update rebuilds the same version number from newer source.
         as_root pacman -U --noconfirm "${packages[@]}"
     )
-    if [[ -e /usr/local/bin/lunadash-compositor ]]; then
-        say 'Warning: an older LunaDash under /usr/local (manual CMake install) takes precedence over this package at login. Remove its files from /usr/local.' \
-            '警告：/usr/local 底下有舊版 LunaDash（手動 CMake 安裝），登入時會蓋過這個套件。請移除 /usr/local 底下的 LunaDash 檔案。' >&2
+    if $with_shell; then
+        stage=shell-build
+        run bash "$source_dir/scripts/install-shell-arch.sh"
     fi
     if systemctl --user show-environment >/dev/null 2>&1; then
         run systemctl --user daemon-reload
@@ -417,8 +336,8 @@ build_desktop() {
 }
 choose_locale() {
     stage=system-language
-    say 'Step 4/5 · System language (independent of the installer language)' \
-        '步驟 4/5 · 系統語言（與安裝程式語言分開設定）'
+    say 'Step 3/4 · System language (independent of the installer language)' \
+        '步驟 3/4 · 系統語言（與安裝程式語言分開設定）'
     local -a locales=(keep zh_TW.UTF-8 en_US.UTF-8 zh_CN.UTF-8 ja_JP.UTF-8 ko_KR.UTF-8
         de_DE.UTF-8 fr_FR.UTF-8 es_ES.UTF-8 pt_BR.UTF-8)
     local -a names=("Keep current (${LANG:-unset}) / 保留目前設定" "Taiwan / 繁體中文" "United States / English"
@@ -529,7 +448,7 @@ configure_greetd() {
 }
 configure_login() {
     stage=login
-    say 'Step 5/5 · Wallpaper library, login screen and network' '步驟 5/5 · 桌布庫、登入畫面與網路'
+    say 'Step 4/4 · Wallpaper library, login screen and network' '步驟 4/4 · 桌布庫、登入畫面與網路'
     if $dry_run; then
         say 'Plan: create the standard Pictures/Wallpapers directory only when missing.' \
             '計畫：僅在不存在時建立標準 Pictures/Wallpapers 桌布資料夾。'
@@ -577,6 +496,10 @@ finish_message() {
         say 'Installation complete. Log out and choose LunaDash in your login manager. Super+W opens the wallpaper gallery.' \
             '安裝完成。登出後在登入管理器選擇 LunaDash；Super+W 可開啟桌布選單。'
     fi
+    if ! $with_shell && ! $update_mode; then
+        say 'Only the compositor is installed. install.sh adds the LunaDash shell; --shell custom starts your own.' \
+            '只安裝了合成器。install.sh 可加上 LunaDash 殼層；--shell custom 可改用自己的殼層。'
+    fi
     if [[ -L $HOME/.local/bin/lunadash ]]; then
         say 'Later: lunadash update (newest source) · lunadash install (run this guide again)' \
             '之後：lunadash update（更新到最新原始碼）· lunadash install（重新執行安裝導覽）'
@@ -589,6 +512,7 @@ parse_args() {
             --help|-h) help; exit 0 ;;
             --dry-run) dry_run=true ;;
             --update) update_mode=true ;;
+            --compositor-only) with_shell=false ;;
             --language)
                 (($# >= 2)) || { help >&2; exit 2; }
                 requested_language=$2; shift
@@ -661,16 +585,20 @@ main() {
 
     preflight
     if $update_mode; then
-        stage=system-upgrade
-        say 'Upgrading the system before rebuilding LunaDash against it.' '先更新系統，再依更新後的系統重建 LunaDash。'
-        as_root pacman -Syu
+        # The shell is rebuilt along when it is installed or when sessions start it (the
+        # --shell given, else config.toml's; the LunaDash shell unless set otherwise).
+        # --compositor-only leaves it out.
+        if $with_shell && ! pacman -Qq lunadash-shell >/dev/null 2>&1; then
+            local session_shell
+            session_shell=${shell_choice:-$(lunadash-compositor --session-shell 2>/dev/null || echo lunadash)}
+            [[ $session_shell == lunadash ]] || with_shell=false
+        fi
         build_desktop
         write_shell_choice
         finish_message
         return
     fi
     install_base_packages
-    choose_apps
     build_desktop
     write_shell_choice
     choose_locale
