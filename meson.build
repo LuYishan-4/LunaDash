@@ -60,7 +60,6 @@ nlohmann_json_dep = dependency('nlohmann_json', version: '>=3.11', fallback: 'nl
 # the headers are taken, not a distribution's compiled library and its flags.
 tomlplusplus_dep = dependency('tomlplusplus', version: '>=3.4', fallback: 'tomlplusplus')
 tomlplusplus_dep = tomlplusplus_dep.partial_dependency(includes: true)
-gio_dep = dependency('gio-2.0')
 # D-Bus through sd-bus.
 libsystemd_dep = dependency('libsystemd')
 xkbcommon_dep = dependency('xkbcommon')
@@ -123,7 +122,10 @@ executable(
     'src/service/portal/Main.cpp',
     'src/service/portal/Portal.cpp',
     'src/service/portal/SettingsPortal.cpp',
-    dependencies: [lunadash_desktop_preferences_dep, lunadash_appearance_palette_dep, gio_dep],
+    dependencies: [
+        lunadash_desktop_preferences_dep, lunadash_appearance_palette_dep, lunadash_dbus_dep,
+        lunadash_log_dep,
+    ],
     install: true,
     install_dir: libexecdir,
 )

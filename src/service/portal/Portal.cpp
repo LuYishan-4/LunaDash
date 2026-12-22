@@ -1,101 +1,63 @@
 #include "service/portal/Portal.hpp"
 
+#include "core/dbus/BusConnection.hpp"
+#include "core/log/Log.hpp"
 #include "service/portal/SettingsPortal.hpp"
+
+#include <systemd/sd-bus.h>
+
+#include <cstring>
 
 namespace LunaDash {
 namespace {
 
 constexpr char kPortalService[] =
     "org.freedesktop.impl.portal.desktop.lunadash";
-constexpr char kPortalXml[] = R"xml(
-<node>
-  <interface name="org.freedesktop.impl.portal.Settings">
-    <method name="Read">
-      <arg name="namespace" type="s" direction="in"/>
-      <arg name="key" type="s" direction="in"/>
-      <arg name="value" type="v" direction="out"/>
-    </method>
-    <method name="ReadAll">
-      <arg name="namespaces" type="as" direction="in"/>
-      <arg name="values" type="a{sa{sv}}" direction="out"/>
-    </method>
-    <signal name="SettingChanged">
-      <arg name="namespace" type="s"/>
-      <arg name="key" type="s"/>
-      <arg name="value" type="v"/>
-    </signal>
-    <property name="version" type="u" access="read"/>
-  </interface>
-</node>
-)xml";
 
-struct NameState {
-  GMainLoop *loop = nullptr;
-  bool acquired = false;
-};
-
-void nameAcquired(GDBusConnection *, const gchar *, gpointer userData) {
-  auto *state = static_cast<NameState *>(userData);
-  state->acquired = true;
-  g_message("LunaDash portal ready: Settings v2");
-}
-
-void nameLost(GDBusConnection *, const gchar *, gpointer userData) {
-  auto *state = static_cast<NameState *>(userData);
-  if (!state->acquired)
-    g_critical("LunaDash portal could not own its D-Bus service name.");
-  if (state->loop)
-    g_main_loop_quit(state->loop);
+// Losing the service name or the bus ends the portal.
+int stopLoop(sd_bus_message *message, void *data, sd_bus_error *) {
+  const char *name = nullptr;
+  if (sd_bus_message_is_signal(message, "org.freedesktop.DBus", "NameLost") &&
+      (sd_bus_message_read(message, "s", &name) < 0 ||
+       std::strcmp(name, kPortalService) != 0))
+    return 0;
+  static_cast<kwx::EventLoop *>(data)->stop();
+  return 0;
 }
 
 } // namespace
 
-int runPortal(int argc, char **argv) {
-  return Portal{}.run(argc, argv);
-}
+int runPortal(int argc, char **argv) { return Portal{}.run(argc, argv); }
 
 int Portal::run(int argc, char **argv) {
   (void)argc;
   (void)argv;
-  GError *error = nullptr;
-  GDBusConnection *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr,
-                                                &error);
-  if (!connection) {
-    g_critical("LunaDash portal: session bus unavailable: %s",
-               error ? error->message : "unknown error");
-    g_clear_error(&error);
+  auto loop = kwx::EventLoop::create();
+  auto bus = loop ? BusConnection::session(*loop) : nullptr;
+  if (!bus) {
+    logCritical("LunaDash portal: session bus unavailable.");
     return 2;
   }
-  GDBusNodeInfo *introspection =
-      g_dbus_node_info_new_for_xml(kPortalXml, &error);
-  if (!introspection) {
-    g_critical("LunaDash portal: invalid interface description: %s",
-               error ? error->message : "unknown error");
-    g_clear_error(&error);
-    g_object_unref(connection);
+  SettingsPortal settings(*loop, bus->bus());
+  if (const int result = settings.registerObject(); result < 0) {
+    logCritical("LunaDash portal: cannot export interfaces: %s",
+                std::strerror(-result));
     return 4;
   }
-
-  SettingsPortal settings(connection, introspection);
-  if (!settings.registerObject(&error)) {
-    g_critical("LunaDash portal: cannot export interfaces: %s",
-               error ? error->message : "unknown error");
-    g_clear_error(&error);
-    g_dbus_node_info_unref(introspection);
-    g_object_unref(connection);
-    return 4;
+  sd_bus_match_signal(bus->bus(), nullptr, "org.freedesktop.DBus",
+                      "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                      "NameLost", stopLoop, loop.get());
+  sd_bus_match_signal(
+      bus->bus(), nullptr, nullptr, "/org/freedesktop/DBus/Local",
+      "org.freedesktop.DBus.Local", "Disconnected", stopLoop, loop.get());
+  if (const int result = sd_bus_request_name(bus->bus(), kPortalService, 0);
+      result < 0) {
+    logCritical("LunaDash portal could not own its D-Bus service name: %s",
+                std::strerror(-result));
+    return 3;
   }
-
-  GMainLoop *loop = g_main_loop_new(nullptr, FALSE);
-  NameState state{loop, false};
-  const guint owner = g_bus_own_name_on_connection(
-      connection, kPortalService, G_BUS_NAME_OWNER_FLAGS_NONE, nameAcquired,
-      nameLost, &state, nullptr);
-  g_main_loop_run(loop);
-  g_bus_unown_name(owner);
-  g_main_loop_unref(loop);
-  g_dbus_node_info_unref(introspection);
-  g_object_unref(connection);
+  logInfo("LunaDash portal ready: Settings v2");
+  loop->run();
   return 3;
 }
 

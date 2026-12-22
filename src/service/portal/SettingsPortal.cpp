@@ -4,8 +4,13 @@
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/file/ConfigFile.hpp"
 
-#include <algorithm>
+#include <systemd/sd-bus.h>
+
+#include <array>
+#include <chrono>
 #include <string_view>
+
+#include <sys/inotify.h>
 
 namespace LunaDash {
 namespace {
@@ -13,108 +18,98 @@ namespace {
 constexpr char kDesktopPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kSettingsInterface[] = "org.freedesktop.impl.portal.Settings";
 constexpr char kAppearanceNamespace[] = "org.freedesktop.appearance";
+constexpr auto kDebounce = std::chrono::milliseconds(100);
+constexpr auto kRefreshInterval = std::chrono::seconds(30);
 
-bool namespaceMatches(const gchar *filter) {
-  if (!filter || !*filter)
+bool namespaceMatches(std::string_view requested) {
+  if (requested.empty())
     return true;
-  const std::string_view requested(filter);
   if (requested.ends_with('*'))
     return std::string_view(kAppearanceNamespace)
         .starts_with(requested.substr(0, requested.size() - 1));
   return requested == kAppearanceNamespace;
 }
 
-const GDBusInterfaceVTable &settingsVTable() {
-  static const GDBusInterfaceVTable table{
-      SettingsPortal::methodCall, SettingsPortal::getProperty, nullptr,
-      {nullptr}};
-  return table;
-}
-
 } // namespace
 
-SettingsPortal::SettingsPortal(GDBusConnection *connection,
-                               GDBusNodeInfo *introspection)
-    : connection_(G_DBUS_CONNECTION(g_object_ref(connection))),
-      introspection_(g_dbus_node_info_ref(introspection)) {
+SettingsPortal::SettingsPortal(kwx::EventLoop &loop, sd_bus *bus)
+    : bus_(bus), inotify_(inotify_init1(IN_NONBLOCK | IN_CLOEXEC)),
+      debounce_(loop.timer([this] {
+        refresh();
+        watchSettings();
+      })),
+      refreshTimer_(loop.timer([this] {
+        refresh();
+        watchSettings();
+        refreshTimer_->armAfter(kRefreshInterval);
+      })) {
+  if (inotify_)
+    inotifySource_ = loop.watch(inotify_.get(), kwx::EventLoop::Readable,
+                                [this](std::uint32_t) { settingsChanged(); });
   watchSettings();
   refresh();
-  refreshTimer_ = g_timeout_add_seconds(30, [](gpointer data) -> gboolean {
-    static_cast<SettingsPortal *>(data)->refresh();
-    static_cast<SettingsPortal *>(data)->watchSettings();
-    return G_SOURCE_CONTINUE;
-  }, this);
+  if (refreshTimer_)
+    refreshTimer_->armAfter(kRefreshInterval);
 }
 
 SettingsPortal::~SettingsPortal() {
-  if (debounce_)
-    g_source_remove(debounce_);
-  if (refreshTimer_)
-    g_source_remove(refreshTimer_);
-  if (registration_)
-    g_dbus_connection_unregister_object(connection_, registration_);
-  if (monitor_)
-    g_object_unref(monitor_);
-  g_dbus_node_info_unref(introspection_);
-  g_object_unref(connection_);
+  inotifySource_.reset();
+  sd_bus_slot_unref(registration_);
 }
 
-bool SettingsPortal::registerObject(GError **error) {
-  GDBusInterfaceInfo *interface =
-      g_dbus_node_info_lookup_interface(introspection_, kSettingsInterface);
-  registration_ = g_dbus_connection_register_object(
-      connection_, kDesktopPath, interface, &settingsVTable(), this, nullptr,
-      error);
-  return registration_ != 0;
+int SettingsPortal::registerObject() {
+  static const sd_bus_vtable vtable[] = {
+      SD_BUS_VTABLE_START(0),
+      SD_BUS_METHOD_WITH_ARGS("Read", SD_BUS_ARGS("s", namespace, "s", key),
+                              SD_BUS_RESULT("v", value), read,
+                              SD_BUS_VTABLE_UNPRIVILEGED),
+      SD_BUS_METHOD_WITH_ARGS("ReadAll", SD_BUS_ARGS("as", namespaces),
+                              SD_BUS_RESULT("a{sa{sv}}", values), readAll,
+                              SD_BUS_VTABLE_UNPRIVILEGED),
+      SD_BUS_SIGNAL_WITH_ARGS("SettingChanged",
+                              SD_BUS_ARGS("s", namespace, "s", key, "v", value),
+                              0),
+      SD_BUS_PROPERTY("version", "u", version, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+      SD_BUS_VTABLE_END};
+  return sd_bus_add_object_vtable(bus_, &registration_, kDesktopPath,
+                                  kSettingsInterface, vtable, this);
 }
 
 void SettingsPortal::watchSettings() {
-  if (monitor_)
+  if (watch_ >= 0 || !inotify_)
     return;
-  const auto path = configFile().path().parent_path();
-  GFile *directory = g_file_new_for_path(path.c_str());
-  GError *error = nullptr;
-  monitor_ = g_file_monitor_directory(directory, G_FILE_MONITOR_NONE, nullptr,
-                                      &error);
-  g_object_unref(directory);
-  if (!monitor_) {
-    g_clear_error(&error);
-    return;
-  }
-  g_signal_connect(
-      monitor_, "changed",
-      G_CALLBACK(+[](GFileMonitor *, GFile *file, GFile *,
-                     GFileMonitorEvent, gpointer data) {
-        if (!file)
-          return;
-        gchar *basename = g_file_get_basename(file);
-        const bool relevant =
-            g_strcmp0(basename, "config.toml") == 0;
-        g_free(basename);
-        if (relevant)
-          static_cast<SettingsPortal *>(data)->scheduleRefresh();
-      }),
-      this);
+  const auto directory = configFile().path().parent_path();
+  watch_ = inotify_add_watch(inotify_.get(), directory.c_str(),
+                             IN_CLOSE_WRITE | IN_MODIFY | IN_CREATE |
+                                 IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
 }
 
-void SettingsPortal::scheduleRefresh() {
-  if (debounce_)
-    g_source_remove(debounce_);
-  debounce_ = g_timeout_add(100, [](gpointer data) -> gboolean {
-    auto *portal = static_cast<SettingsPortal *>(data);
-    portal->debounce_ = 0;
-    portal->refresh();
-    portal->watchSettings();
-    return G_SOURCE_REMOVE;
-  }, this);
+void SettingsPortal::settingsChanged() {
+  alignas(inotify_event) std::array<char, 4096> buffer;
+  bool relevant = false;
+  for (;;) {
+    const auto length = ::read(inotify_.get(), buffer.data(), buffer.size());
+    if (length <= 0)
+      break;
+    for (ssize_t at = 0; at < length;) {
+      const auto *event = reinterpret_cast<const inotify_event *>(&buffer[at]);
+      // The directory went away: watchSettings() watches it again later.
+      if (event->mask & IN_IGNORED)
+        watch_ = -1;
+      if (event->len && std::string_view(event->name) == "config.toml")
+        relevant = true;
+      at += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
+    }
+  }
+  if (relevant && debounce_)
+    debounce_->armAfter(kDebounce);
 }
 
 void SettingsPortal::refresh() {
   const auto preferences = loadDesktopPreferences();
   const auto animations = preferences.find("animations");
   const bool motion = animations == preferences.end() ||
-                      !animations->is_boolean() ||
-                      animations->get<bool>();
+                      !animations->is_boolean() || animations->get<bool>();
   const std::map<std::string, std::uint32_t> next{
       {"color-scheme", appearanceIsDark(preferences) ? 1u : 2u},
       {"contrast", 0u},
@@ -123,84 +118,77 @@ void SettingsPortal::refresh() {
     const auto previous = values_.find(key);
     if (previous != values_.end() && previous->second == value)
       continue;
-    GError *error = nullptr;
-    g_dbus_connection_emit_signal(
-        connection_, nullptr, kDesktopPath, kSettingsInterface,
-        "SettingChanged",
-        g_variant_new("(ssv)", kAppearanceNamespace, key.c_str(),
-                      g_variant_new_uint32(value)),
-        &error);
-    g_clear_error(&error);
+    sd_bus_emit_signal(bus_, kDesktopPath, kSettingsInterface, "SettingChanged",
+                       "ssv", kAppearanceNamespace, key.c_str(), "u", value);
   }
   values_ = next;
 }
 
-void SettingsPortal::methodCall(GDBusConnection *, const gchar *,
-                                const gchar *, const gchar *,
-                                const gchar *method, GVariant *parameters,
-                                GDBusMethodInvocation *invocation,
-                                gpointer userData) {
-  auto *self = static_cast<SettingsPortal *>(userData);
+int SettingsPortal::read(sd_bus_message *message, void *data, sd_bus_error *) {
+  auto *self = static_cast<SettingsPortal *>(data);
   self->refresh();
-  if (g_strcmp0(method, "Read") == 0) {
-    const gchar *nameSpace = nullptr;
-    const gchar *key = nullptr;
-    g_variant_get(parameters, "(&s&s)", &nameSpace, &key);
-    if (g_strcmp0(nameSpace, kAppearanceNamespace) == 0) {
-      const auto found = self->values_.find(key ? key : "");
-      if (found != self->values_.end()) {
-        g_dbus_method_invocation_return_value(
-            invocation,
-            g_variant_new("(v)", g_variant_new_uint32(found->second)));
-        return;
-      }
-    }
-    g_dbus_method_invocation_return_dbus_error(
-        invocation, "org.freedesktop.portal.Error.NotFound",
-        "Unknown desktop setting.");
-    return;
-  }
-  if (g_strcmp0(method, "ReadAll") == 0) {
-    GVariant *namespaces = g_variant_get_child_value(parameters, 0);
-    bool includeAppearance = g_variant_n_children(namespaces) == 0;
-    GVariantIter iterator;
-    g_variant_iter_init(&iterator, namespaces);
-    const gchar *filter = nullptr;
-    while (!includeAppearance &&
-           g_variant_iter_next(&iterator, "&s", &filter))
-      includeAppearance = namespaceMatches(filter);
-    g_variant_unref(namespaces);
-
-    GVariantBuilder all;
-    g_variant_builder_init(&all, G_VARIANT_TYPE("a{sa{sv}}"));
-    if (includeAppearance) {
-      GVariantBuilder settings;
-      g_variant_builder_init(&settings, G_VARIANT_TYPE_VARDICT);
-      for (const auto &[key, value] : self->values_)
-        g_variant_builder_add(&settings, "{sv}", key.c_str(),
-                              g_variant_new_uint32(value));
-      g_variant_builder_add(&all, "{s@a{sv}}", kAppearanceNamespace,
-                            g_variant_builder_end(&settings));
-    }
-    g_dbus_method_invocation_return_value(
-        invocation, g_variant_new("(@a{sa{sv}})",
-                                  g_variant_builder_end(&all)));
-    return;
-  }
-  g_dbus_method_invocation_return_error_literal(
-      invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
-      "Unknown Settings method.");
+  const char *nameSpace = nullptr;
+  const char *key = nullptr;
+  if (const int result = sd_bus_message_read(message, "ss", &nameSpace, &key);
+      result < 0)
+    return result;
+  if (std::string_view(nameSpace) == kAppearanceNamespace)
+    if (const auto found = self->values_.find(key);
+        found != self->values_.end())
+      return sd_bus_reply_method_return(message, "v", "u", found->second);
+  return sd_bus_reply_method_errorf(message,
+                                    "org.freedesktop.portal.Error.NotFound",
+                                    "Unknown desktop setting.");
 }
 
-GVariant *SettingsPortal::getProperty(GDBusConnection *, const gchar *,
-                                      const gchar *, const gchar *,
-                                      const gchar *property, GError **error,
-                                      gpointer) {
-  if (g_strcmp0(property, "version") == 0)
-    return g_variant_new_uint32(2);
-  g_set_error(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_PROPERTY,
-              "Unknown Settings property '%s'.", property);
-  return nullptr;
+int SettingsPortal::readAll(sd_bus_message *message, void *data,
+                            sd_bus_error *) {
+  auto *self = static_cast<SettingsPortal *>(data);
+  self->refresh();
+  int result = sd_bus_message_enter_container(message, 'a', "s");
+  if (result < 0)
+    return result;
+  // No namespaces asks for all of them.
+  bool filtered = false;
+  bool includeAppearance = false;
+  const char *filter = nullptr;
+  while ((result = sd_bus_message_read(message, "s", &filter)) > 0) {
+    filtered = true;
+    includeAppearance = includeAppearance || namespaceMatches(filter);
+  }
+  if (result < 0)
+    return result;
+  includeAppearance = includeAppearance || !filtered;
+
+  sd_bus_message *reply = nullptr;
+  result = sd_bus_message_new_method_return(message, &reply);
+  if (result >= 0)
+    result = sd_bus_message_open_container(reply, 'a', "{sa{sv}}");
+  if (result >= 0 && includeAppearance) {
+    result = sd_bus_message_open_container(reply, 'e', "sa{sv}");
+    if (result >= 0)
+      result = sd_bus_message_append(reply, "s", kAppearanceNamespace);
+    if (result >= 0)
+      result = sd_bus_message_open_container(reply, 'a', "{sv}");
+    for (const auto &[key, value] : self->values_)
+      if (result >= 0)
+        result = sd_bus_message_append(reply, "{sv}", key.c_str(), "u", value);
+    if (result >= 0)
+      result = sd_bus_message_close_container(reply);
+    if (result >= 0)
+      result = sd_bus_message_close_container(reply);
+  }
+  if (result >= 0)
+    result = sd_bus_message_close_container(reply);
+  if (result >= 0)
+    result = sd_bus_send(nullptr, reply, nullptr);
+  sd_bus_message_unref(reply);
+  return result;
+}
+
+int SettingsPortal::version(sd_bus *, const char *, const char *, const char *,
+                            sd_bus_message *reply, void *, sd_bus_error *) {
+  return sd_bus_message_append(reply, "u", 2u);
 }
 
 } // namespace LunaDash
