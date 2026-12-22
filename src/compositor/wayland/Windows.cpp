@@ -39,6 +39,7 @@ void WaylandCompositor::Impl::windowMapped(ClientWindow *client) {
   client->layout.pending = false;
   finishSplash();
   desktop->updateClientMetadata(client);
+  desktop->openInZone(*client);
   client->scene.tree->setEnabled(true);
   updateForeignToplevel(client);
   desktop->arrange();
@@ -250,14 +251,17 @@ void WaylandCompositor::Impl::addX11Window(XWaylandSurface &window) {
         client->layout.preferredFloatingSize = size;
         if (!client->state.mapped || client->state.floating ||
             client->utility) {
-          const Rect requested(request.x, request.y, size.width(),
-                               size.height());
+          Rect requested(request.x, request.y, size.width(), size.height());
+          // Dialogs, tool palettes and menus stay where their program puts
+          // them, on screen.
+          if (q->inZone(*client))
+            requested = q->placeInZone(*client, requested, true);
           client->layout.manualGeometry = requested;
           client->layout.geometry = requested;
-          client->x11->configure(request.x, request.y, size.width(),
-                                 size.height());
-          client->scene.tree->setPosition(static_cast<float>(request.x),
-                                          static_cast<float>(request.y));
+          client->x11->configure(requested.x(), requested.y(),
+                                 requested.width(), requested.height());
+          client->scene.tree->setPosition(static_cast<float>(requested.x()),
+                                          static_cast<float>(requested.y()));
           return;
         }
         q->arrange();

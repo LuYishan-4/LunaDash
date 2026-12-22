@@ -13,6 +13,7 @@
 #include "core/process/ProcessEnvironment.hpp"
 #include "core/filesystem/TemporaryDirectory.hpp"
 #include "core/process/ProcessRunner.hpp"
+#include <nkwx/zone.hpp>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -223,6 +224,9 @@ private:
   SessionConfig session_;
   const WindowTemplate *windowTemplate_ = nullptr;
   std::unique_ptr<WindowLayout> windowLayout_;
+  // Who each window belongs to, and where its dialogs and menus go
+  // (window/WindowZones.cpp).
+  nkwx::Zone zones_;
   bool shortcutCapture_ = false;
 
   CaptureState capture_;
@@ -343,6 +347,17 @@ private:
   // Window focus and state (compositor/window/WindowFocus.cpp).
   void focus(ClientWindow *client);
   void raiseWithDialogs(ClientWindow *client);
+  // Window placement through nkwx-zone (compositor/window/WindowZones.cpp).
+  void updateZone(const ClientWindow &client);
+  // It belongs to another window, or is a menu placed by its program.
+  bool inZone(const ClientWindow &client) const;
+  Rect placeInZone(const ClientWindow &client, const Rect &requested,
+                   bool positioned);
+  // Where a window that belongs to another opens, on its owner's workspace.
+  void openInZone(ClientWindow &client);
+  // Its geometry changed: the windows belonging to it follow.
+  void zoneMoved(const ClientWindow &client);
+  void setZoneScreen(const Rect &screen, const Rect &usable);
   void setMaximized(ClientWindow *client, bool maximized);
   void setFullscreen(ClientWindow *client, bool fullscreen);
   void minimizeClient(ClientWindow *client);

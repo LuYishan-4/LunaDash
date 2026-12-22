@@ -68,16 +68,11 @@ Rect WaylandCompositor::floatingGeometry(const ClientWindow &client,
                              : WindowTuning::defaultFloatingSize;
   const Size bounded(std::min(preferred.width(), area.width()),
                      std::min(preferred.height(), area.height()));
-  // A dialog opens centred over the window it belongs to; a splash screen,
-  // or a window with nothing to belong to, centred on the screen.
-  Rect over = area;
-  if (!clientIsSplash(client))
-    for (const auto &candidate : clients_)
-      if (clientIsTransientOf(&client, candidate.get(), 1) &&
-          candidate->layout.geometry.isValid())
-        over = candidate->layout.geometry;
-  Rect centered(over.x() + (over.width() - bounded.width()) / 2,
-                over.y() + (over.height() - bounded.height()) / 2,
+  // nkwx-zone placed it when it opened (window/WindowZones.cpp).
+  if (inZone(client) && client.layout.manualGeometry.isValid())
+    return client.layout.manualGeometry;
+  Rect centered(area.x() + (area.width() - bounded.width()) / 2,
+                area.y() + (area.height() - bounded.height()) / 2,
                 bounded.width(), bounded.height());
   // Others already there: step down and right, so each stays in sight.
   const auto taken = [&](const Rect &place) {
@@ -131,6 +126,8 @@ void WaylandCompositor::configure(ClientWindow *client,
     return;
   const Rect previous = client->layout.geometry;
   client->layout.geometry = rectangle;
+  if (previous != rectangle)
+    zoneMoved(*client);
   // Only the window under the pointer follows it directly; everything else,
   // the windows it pushes aside included, moves on the shared spring.
   const bool dragged = d->pointerWindow == client->id;
@@ -220,6 +217,7 @@ void WaylandCompositor::arrange() {
   const Size output = d->outputSize();
   const Rect fullscreenArea(0, 0, std::max(1, output.width()),
                             std::max(1, output.height()));
+  setZoneScreen(fullscreenArea, area);
   windowLayout_->configure(currentWindowLayoutSettings());
 
   ClientWindow *fullscreenClient = workspaceFullscreen();

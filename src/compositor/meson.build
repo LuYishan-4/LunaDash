@@ -220,6 +220,8 @@ if session == 'wayland'
         lunadash_log_dep,
         gdk_pixbuf_dep,
         libdrm_dep,
+        # Places dialogs, tool palettes and menus: subprojects/nkwx-zone.wrap.
+        dependency('nkwx-zone', fallback: 'nkwx-zone'),
     ]
     lunadash_wayland = static_library('lunadash-wayland',
         'capture/ScreenshotRequests.cpp',
@@ -263,6 +265,7 @@ if session == 'wayland'
         'window/WindowSwitch.cpp',
         'window/WorkspaceOverview.cpp',
         'window/animation/AnimationProfile.cpp',
+        'window/WindowZones.cpp',
         cpp_args: [
             '-DLUNADASH_SHELL_SOURCE_DIR="@0@"'.format(shell_source_dir),
         ],

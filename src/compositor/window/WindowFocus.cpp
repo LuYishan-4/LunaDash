@@ -25,6 +25,7 @@ ClientWindow *WaylandCompositor::clientById(int id) const {
 void WaylandCompositor::updateClientMetadata(ClientWindow *client) {
   if (!readClientProtocolMetadata(client))
     return;
+  updateZone(*client);
   client->iconName =
       client->utility ? std::string()
                       : windowIconName(client->appId, client->title);
@@ -50,12 +51,11 @@ void WaylandCompositor::raiseWithDialogs(ClientWindow *client) {
   if (!client || !client->scene.tree)
     return;
   client->scene.tree->raiseToTop();
-  for (const auto &dialog : clients_) {
-    if (!dialog->state.floating || !dialog->scene.tree ||
-        !dialog->scene.tree->enabled() || (!dialog->toplevel && !dialog->x11))
-      continue;
-    if (clientIsTransientOf(dialog.get(), client, clients_.size()))
-      dialog->scene.tree->raiseToTop();
+  for (const auto id : zones_.stack(static_cast<std::uint64_t>(client->id))) {
+    auto *window = clientById(static_cast<int>(id));
+    if (window && window != client && window->state.floating &&
+        window->scene.tree && window->scene.tree->enabled())
+      window->scene.tree->raiseToTop();
   }
 }
 
@@ -224,6 +224,7 @@ void WaylandCompositor::removeClient(ClientWindow *client) {
     focused_ = nullptr;
   windowSwitcher_->remove(client->id);
   windowLayout_->remove(client->id);
+  zones_.remove(static_cast<std::uint64_t>(client->id));
   std::erase_if(clients_,
                 [client](const auto &entry) { return entry.get() == client; });
   arrange();
