@@ -105,7 +105,7 @@ jobs:
           gc-max-store-size-linux: 6G
       # The other LunaDash repositories are built at their newest main.
       - name: Update the LunaDash inputs
-        run: nix flake update krakenwx lunadash-shell slintlu
+        run: nix flake update krakenwx nkwx-zone lunadash-shell slintlu
       - name: Build the package
         run: scripts/ci/annotate.sh "nix build" nix build .#default --print-build-logs --no-update-lock-file
 

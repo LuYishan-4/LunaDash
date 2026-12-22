@@ -6,7 +6,7 @@
 # brought up to date; any other one (a link to your own clone, say) is left alone.
 #
 # Usage: fetch-subprojects.sh [--into DIR] [NAME...]
-#   NAME     a wrap name; default: krakenwx lunadash-shell slintlu
+#   NAME     a wrap name; default: krakenwx nkwx-zone lunadash-shell slintlu
 #   --into   fetch into DIR instead of subprojects/ (source packages)
 set -euo pipefail
 
@@ -17,7 +17,7 @@ if [[ ${1:-} == --into ]]; then
     destination_root=${2:?Usage: fetch-subprojects.sh [--into DIR] [NAME...]}
     shift 2
 fi
-(($#)) || set -- krakenwx lunadash-shell slintlu
+(($#)) || set -- krakenwx nkwx-zone lunadash-shell slintlu
 
 # wrap_value <wrap file> <key>
 wrap_value() { sed -n "s/^$2 *= *//p" "$1" | head -n 1; }

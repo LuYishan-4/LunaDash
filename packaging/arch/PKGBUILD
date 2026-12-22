@@ -20,7 +20,7 @@ optdepends+=('vulkan-icd-loader: Vulkan loader for Vulkan rendering'
              'vulkan-driver: GPU-specific Vulkan driver')
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
-# The source carries KrakenWX under subprojects/.
+# The source carries KrakenWX and nkwx-zone under subprojects/.
 source=("lunadash-${pkgver}.tar.gz")
 sha256sums=('SKIP') # Locally generated source, not a downloaded release.
 

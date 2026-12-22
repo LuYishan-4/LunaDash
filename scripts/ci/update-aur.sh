@@ -47,6 +47,7 @@ update_package() {
     write_pkgbuild() {
         sed -e "s/^_commit=.*/_commit=$pin/" -e "s/^pkgver=.*/pkgver=$version/" \
             -e "s/^_krakenwx=.*/_krakenwx=$krakenwx_revision/" \
+            -e "s/^_nkwx_zone=.*/_nkwx_zone=$nkwx_zone_revision/" \
             -e "s/^pkgrel=.*/pkgrel=$1/" "$repo/PKGBUILD.new" > "$repo/PKGBUILD"
         (cd "$repo" && updpkgsums >/dev/null)
     }
@@ -78,4 +79,6 @@ update_package() {
 
 krakenwx_revision=$(git ls-remote https://github.com/LunaDashWM/KrakenWX.git refs/heads/main | cut -f1)
 [[ $krakenwx_revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Could not resolve KrakenWX main' >&2; exit 1; }
+nkwx_zone_revision=$(git ls-remote https://github.com/LunaDashWM/nkwx-zone.git refs/heads/main | cut -f1)
+[[ $nkwx_zone_revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Could not resolve nkwx-zone main' >&2; exit 1; }
 update_package lunadash "$commit" "$release_version"

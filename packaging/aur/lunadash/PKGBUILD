@@ -4,6 +4,8 @@ pkgname=lunadash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
 # KrakenWX main as it was when this release was published.
 _krakenwx=7be617d10320ef032a2d6b04a2ca3a8b3771667b
+# nkwx-zone main as it was then.
+_nkwx_zone=b1cf170b0d728c55eef87740173796fdee1736f6
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
 pkgrel=1
@@ -33,13 +35,16 @@ optdepends=('lunadash-shell: The LunaDash desktop shell (panel, launcher, settin
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
 source=("$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
-        "krakenwx-$_krakenwx.tar.gz::https://github.com/LunaDashWM/KrakenWX/archive/$_krakenwx.tar.gz")
+        "krakenwx-$_krakenwx.tar.gz::https://github.com/LunaDashWM/KrakenWX/archive/$_krakenwx.tar.gz"
+        "nkwx-zone-$_nkwx_zone.tar.gz::https://github.com/LunaDashWM/nkwx-zone/archive/$_nkwx_zone.tar.gz")
 sha256sums=('f898b17cfbdb06c50a9c8cae71aca0249dd5f2c941d16df68df2cf27cf5f3523'
+            'SKIP'
             'SKIP')
 
 prepare() {
-  # KrakenWX goes where Meson looks for the subproject.
+  # KrakenWX and nkwx-zone go where Meson looks for the subprojects.
   ln -sfn "$srcdir/KrakenWX-$_krakenwx" "LunaDash-$_commit/subprojects/krakenwx"
+  ln -sfn "$srcdir/nkwx-zone-$_nkwx_zone" "LunaDash-$_commit/subprojects/nkwx-zone"
 }
 
 build() {

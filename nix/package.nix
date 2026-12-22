@@ -6,6 +6,7 @@
 , coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
 , brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
 , xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource, krakenwxSource
+, nkwxZoneSource
 , shaderc, libdisplay-info, libxcvt, seatd, libgbm
 }:
 let
@@ -59,8 +60,9 @@ stdenv.mkDerivation {
   postPatch = ''
     printf '%s\n' '${revision}' > .lunadash-revision
     cp -r ${krakenwxSource} subprojects/krakenwx
+    cp -r ${nkwxZoneSource} subprojects/nkwx-zone
     cp -r ${shellSource} subprojects/lunadash-shell
-    chmod -R u+w subprojects/krakenwx subprojects/lunadash-shell
+    chmod -R u+w subprojects/krakenwx subprojects/nkwx-zone subprojects/lunadash-shell
     cp -r subprojects/packagefiles/lunadash-shell/. subprojects/lunadash-shell/
     patchShebangs subprojects
   '';

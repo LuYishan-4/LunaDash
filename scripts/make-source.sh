@@ -18,12 +18,13 @@ trap 'rm -rf "$metadata"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# KrakenWX as its main is now, so the package builds without network access. The shell and
+# KrakenWX and nkwx-zone as their main is now, so the package builds without network access
+# (arch-meson never downloads a wrap). The shell and
 # SlintLu are packaged on their own. The wraps are added by name: the checkouts under
 # subprojects/ may hold local work and are not packaged.
 mkdir -p "$metadata/subprojects"
 cp -- "$project_dir"/subprojects/*.wrap "$metadata/subprojects/"
-bash "$project_dir/scripts/fetch-subprojects.sh" --into "$metadata/subprojects" krakenwx
+bash "$project_dir/scripts/fetch-subprojects.sh" --into "$metadata/subprojects" krakenwx nkwx-zone
 # The guided installer records the exact fetched commit before invoking this
 # packager. Never borrow a parent directory's Git revision or trust arbitrary
 # version-file contents.
