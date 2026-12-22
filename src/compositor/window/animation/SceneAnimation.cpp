@@ -309,9 +309,10 @@ void SceneAnimation::applyLive(LiveState *state, std::uint64_t nowNs) {
             : std::clamp((state->motion.progress() - begin) / (1.0 - begin),
                          0.0, 1.0);
     state->reveal = std::max(state->reveal, reveal);
-    double previewOpacity = 1.0 - state->reveal;
-    if (state->opening)
-      previewOpacity *= faded;
+    // An opening window's snapshot, above it, stays opaque while the live
+    // window fades in beneath it: fading both would show the desktop through
+    // the window halfway.
+    const double previewOpacity = state->opening ? faded : 1.0 - state->reveal;
     applySnapshot(state->preview, state->current, previewOpacity);
     state->currentOpacity = state->reveal;
     state->tree->setPosition(static_cast<float>(state->motion.target.left),
