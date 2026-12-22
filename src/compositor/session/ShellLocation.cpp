@@ -37,13 +37,10 @@ std::string locateSessionShell() {
   std::vector<std::filesystem::path> candidates{
       (std::filesystem::path(executableDirectory()) / "../share/lunadash/shell")
           .lexically_normal()};
-  if (*LUDASH_SHELL_SOURCE_DIR)
-    candidates.emplace_back(LUDASH_SHELL_SOURCE_DIR);
-  for (const char *directory : {"lunadash/shell", "ludash/shell"}) {
-    const auto found = locateDataFile(std::string(directory) + "/shell.slint");
-    if (!found.empty())
-      candidates.push_back(std::filesystem::path(found).parent_path());
-  }
+  if (*LUNADASH_SHELL_SOURCE_DIR)
+    candidates.emplace_back(LUNADASH_SHELL_SOURCE_DIR);
+  if (const auto found = locateDataFile("lunadash/shell/shell.slint"); !found.empty())
+    candidates.push_back(std::filesystem::path(found).parent_path());
   for (const auto &directory : candidates)
     if (fileExists((directory / "shell.slint").string()))
       return directory.string();

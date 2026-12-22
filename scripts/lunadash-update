@@ -120,7 +120,7 @@ if (("${#paths[@]}" > 0)); then
 fi
 
 write_status "running" 34 "install-script" "Starting the repository installation script."
-LUDASH_INSTALL_PROGRESS_FILE="$installer_progress" LUDASH_PREFER_PKEXEC=1 LUDASH_UPDATE_MODE=1     bash "$src/scripts/install-session.sh" --skip-deps </dev/null >"$installer_log" 2>&1 &
+LUNADASH_INSTALL_PROGRESS_FILE="$installer_progress" LUNADASH_PREFER_PKEXEC=1 LUNADASH_UPDATE_MODE=1     bash "$src/scripts/install-session.sh" --skip-deps </dev/null >"$installer_log" 2>&1 &
 installer_pid=$!
 
 last_progress_line=""

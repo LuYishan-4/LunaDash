@@ -146,7 +146,7 @@ ClientEnvironment createClientEnvironment(const std::string &socketName,
 
   auto assetDirectory = locateData("lunadash/data/assets");
   if (assetDirectory.empty())
-    assetDirectory = LUDASH_ASSET_SOURCE_DIR;
+    assetDirectory = LUNADASH_ASSET_SOURCE_DIR;
   environment["LUNADASH_ASSET_DIR"] = assetDirectory.string();
 
   auto wallpaperDirectory = locateData("lunadash/wallpapers");

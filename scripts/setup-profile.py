@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 
-def get_ludash_version():
+def get_lunadash_version():
     """Read the project version from meson.build."""
     meson_file = Path(__file__).resolve().parents[1] / "meson.build"
     try:
@@ -88,7 +88,7 @@ def write_session(shell, command=""):
 def mark_complete(state):
     """Record the finished first-install guide so it does not open again."""
     marker = state / "lunadash/setup/complete.json"
-    content = json.dumps({"version": get_ludash_version(), "apps": apps}, indent=2).encode() + b"\n"
+    content = json.dumps({"version": get_lunadash_version()}, indent=2).encode() + b"\n"
     create_missing(marker, content)
 
 

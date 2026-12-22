@@ -40,7 +40,7 @@ std::filesystem::path bundledWallpaperPath() {
        ++directory)
     candidates.push_back(std::filesystem::path(*directory) /
                          "lunadash/wallpapers/bocchi.jpg");
-  candidates.push_back(std::filesystem::path(LUDASH_WALLPAPER_SOURCE_DIR) /
+  candidates.push_back(std::filesystem::path(LUNADASH_WALLPAPER_SOURCE_DIR) /
                        "bocchi.jpg");
   std::error_code error;
   for (const auto &candidate : candidates)

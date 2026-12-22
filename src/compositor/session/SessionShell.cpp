@@ -38,12 +38,12 @@ bool WaylandCompositor::sessionShellCommand(std::string *program,
   (*environment)["SLINTLU_COLOR_SCHEME"] =
       appearanceIsDark(desktopPreferences()) ? "dark" : "light";
   ShellRenderingEnvironment rendering;
-  for (const auto *key : {"LUDASH_SHELL_RENDERER", "SLINTLU_RENDERER"})
+  for (const auto *key : {"LUNADASH_SHELL_RENDERER", "SLINTLU_RENDERER"})
     if (const auto value = environment->find(key); value != environment->end())
       rendering.emplace(key, value->second);
   if (!configureSlintLuRendering(rendering)) {
     logWarning(
-        "LUDASH_SHELL_RENDERER must be auto, opengl, vulkan, or software.");
+        "LUNADASH_SHELL_RENDERER must be auto, opengl, vulkan, or software.");
     lifecycle_.processFailure = true;
     return false;
   }

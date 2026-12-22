@@ -772,7 +772,7 @@ bool saveDisplaySettings(std::string_view output, const Json &settings,
 }
 
 bool isDesktopSetupComplete() {
-  if (const char *skip = std::getenv("LUDASH_SKIP_SETUP");
+  if (const char *skip = std::getenv("LUNADASH_SKIP_SETUP");
       skip && std::string_view(skip) == "1")
     return true;
   const auto store = readStore();

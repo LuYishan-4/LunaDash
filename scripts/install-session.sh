@@ -8,9 +8,9 @@ autologin=""
 dry_run=false
 skip_deps=false
 non_interactive=false
-[[ ${LUDASH_UPDATE_MODE:-0} == 1 ]] && non_interactive=true
-build_dir=${LUDASH_BUILD_DIR:-"$project_dir/build-install"}
-progress_file=${LUDASH_INSTALL_PROGRESS_FILE:-}
+[[ ${LUNADASH_UPDATE_MODE:-0} == 1 ]] && non_interactive=true
+build_dir=${LUNADASH_BUILD_DIR:-"$project_dir/build-install"}
+progress_file=${LUNADASH_INSTALL_PROGRESS_FILE:-}
 guide_mode=auto
 setup_requested=false
 # Desktop shell for LunaDash sessions (config.toml): lunadash, custom or none.
@@ -138,7 +138,7 @@ if ((EUID == 0)); then
     exit 1
 fi
 
-if [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]]; then
+if [[ ${LUNADASH_PREFER_PKEXEC:-0} == 1 ]]; then
     command -v pkexec >/dev/null 2>&1 || {
         echo 'pkexec is required for graphical LunaDash updates.' >&2
         exit 1
@@ -171,7 +171,7 @@ setup_choose
 install_shell=false
 if $with_shell && [[ ${shell_choice:-lunadash} == lunadash ]]; then
     install_shell=true
-    if [[ $package_manager == pacman && ${LUDASH_UPDATE_MODE:-0} == 1 ]] &&
+    if [[ $package_manager == pacman && ${LUNADASH_UPDATE_MODE:-0} == 1 ]] &&
        ! pacman -Qq lunadash-shell >/dev/null 2>&1; then
         install_shell=false
     fi
@@ -209,7 +209,7 @@ run() {
 install_system() {
     local message=$1
     shift
-    if [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]]; then
+    if [[ ${LUNADASH_PREFER_PKEXEC:-0} == 1 ]]; then
         report_progress 82 authorization "Approve the system authorization request to continue installation."
         # Emit this marker only after pkexec has authorized the operation. Keep
         # progress-file writes in the unprivileged reader, not the root command.
@@ -247,7 +247,7 @@ cleanup_auth_agent() {
     fi
     [[ -z $shell_work ]] || rm -rf -- "$shell_work"
 }
-if [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]] && ! $dry_run; then
+if [[ ${LUNADASH_PREFER_PKEXEC:-0} == 1 ]] && ! $dry_run; then
     if "$project_dir/scripts/lunadash-polkit-agent" --print >/dev/null 2>&1; then
         "$project_dir/scripts/lunadash-polkit-agent" &
         auth_agent_pid=$!
@@ -273,7 +273,7 @@ if [[ $package_manager == pacman ]]; then
     run "$project_dir/scripts/make-source.sh"
     (
         cd -- "$project_dir/packaging/arch"
-        if $non_interactive || [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]]; then
+        if $non_interactive || [[ ${LUNADASH_PREFER_PKEXEC:-0} == 1 ]]; then
             report_progress 54 build "Building the Arch Linux package."
             run makepkg --force --cleanbuild --noconfirm
             mapfile -t packages < <(makepkg --packagelist)
@@ -293,7 +293,7 @@ if [[ $package_manager == pacman ]]; then
         report_progress 70 shell "Building and installing the LunaDash shell and SlintLu."
         shell_args=(bash "$project_dir/scripts/install-shell-arch.sh")
         $dry_run && shell_args+=(--dry-run)
-        { $non_interactive || [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]]; } && shell_args+=(--noconfirm)
+        { $non_interactive || [[ ${LUNADASH_PREFER_PKEXEC:-0} == 1 ]]; } && shell_args+=(--noconfirm)
         run env LUNADASH_ELEVATE="${elevate[*]}" "${shell_args[@]}"
     fi
 else

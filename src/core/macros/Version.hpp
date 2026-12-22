@@ -2,9 +2,9 @@
 
 // The build defines both (meson.build); these fallbacks only serve tools that read a file
 // without the build's flags.
-#ifndef LUDASH_VERSION
-#define LUDASH_VERSION "unknown"
+#ifndef LUNADASH_VERSION
+#define LUNADASH_VERSION "unknown"
 #endif
-#ifndef LUDASH_GIT_COMMIT
-#define LUDASH_GIT_COMMIT "unknown"
+#ifndef LUNADASH_GIT_COMMIT
+#define LUNADASH_GIT_COMMIT "unknown"
 #endif

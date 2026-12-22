@@ -1,7 +1,7 @@
 {
   "problemMatcher": [
     {
-      "owner": "ludash-compiler",
+      "owner": "lunadash-compiler",
       "pattern": [
         {
           "regexp": "^(?:/src/|.*?/LunaDash/)?([^:\\s][^:]*):(\\d+):(\\d+):\\s+(?:fatal\\s+)?(error):\\s+(.*)$",
@@ -14,7 +14,7 @@
       ]
     },
     {
-      "owner": "ludash-linker",
+      "owner": "lunadash-linker",
       "pattern": [
         {
           "regexp": "^(.*(?:undefined reference to|multiple definition of|cannot find -l).*)$",
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "owner": "ludash-meson",
+      "owner": "lunadash-meson",
       "pattern": [
         {
           "regexp": "^(?:/src/|.*?/LunaDash/)?([^:\\s][^:]*meson\\.build):(\\d+):(\\d+): (ERROR): (.*)$",

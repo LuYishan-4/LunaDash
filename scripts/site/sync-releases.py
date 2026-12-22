@@ -15,9 +15,9 @@ import shutil
 import sys
 import urllib.request
 
-SITE_SOURCE_VALUE = os.environ.get("LUDASH_SITE_SOURCE_DIR", "")
+SITE_SOURCE_VALUE = os.environ.get("LUNADASH_SITE_SOURCE_DIR", "")
 if not SITE_SOURCE_VALUE:
-    raise SystemExit("Set LUDASH_SITE_SOURCE_DIR to a LunaDash-docs checkout.")
+    raise SystemExit("Set LUNADASH_SITE_SOURCE_DIR to a LunaDash-docs checkout.")
 SITE_SOURCE = Path(SITE_SOURCE_VALUE).resolve()
 if not (SITE_SOURCE / "astro.config.mjs").is_file():
     raise SystemExit(f"Not a LunaDash-docs source checkout: {SITE_SOURCE}")

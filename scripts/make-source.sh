@@ -44,14 +44,14 @@ else
   exit 1
 fi
 printf '%s\n' "$revision" > "$metadata/.lunadash-revision"
-ludash_version=$(sed -n "s/^    version: '\([^']*\)',$/\1/p" "$project_dir/meson.build" | head -n1)
-if [ -z "$ludash_version" ]; then
+lunadash_version=$(sed -n "s/^    version: '\([^']*\)',$/\1/p" "$project_dir/meson.build" | head -n1)
+if [ -z "$lunadash_version" ]; then
     echo 'Unable to read the project version from meson.build.' >&2
     exit 1
 fi
-tar -czf "$metadata/ludash-${ludash_version}.tar.gz" \
+tar -czf "$metadata/lunadash-${lunadash_version}.tar.gz" \
   --exclude='__pycache__' --exclude='*.pyc' --exclude='.git' --exclude='target' \
-  --transform="s,^,ludash-${ludash_version}/," -C "$project_dir" "$@" \
+  --transform="s,^,lunadash-${lunadash_version}/," -C "$project_dir" "$@" \
   -C "$metadata" .lunadash-revision subprojects
-mv -f -- "$metadata/ludash-${ludash_version}.tar.gz" \
-  "$project_dir/packaging/arch/ludash-${ludash_version}.tar.gz"
+mv -f -- "$metadata/lunadash-${lunadash_version}.tar.gz" \
+  "$project_dir/packaging/arch/lunadash-${lunadash_version}.tar.gz"

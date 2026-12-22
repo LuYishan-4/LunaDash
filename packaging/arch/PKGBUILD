@@ -1,5 +1,7 @@
-# Local source release: run scripts/make-source.sh first, then makepkg -Cfs.
-pkgname=ludash
+# The compositor alone, from this checkout: run scripts/make-source.sh first, then makepkg -Cfs.
+# The shell and SlintLu are packages of their own (LunaDash-Shell's packaging/arch).
+pkgname=lunadash
+conflicts=('ludash')
 pkgver=1.0.2a
 pkgrel=1
 pkgdesc='LunaDash: C++ Wayland tiling compositor with OpenGL and optional Vulkan rendering'
@@ -18,16 +20,17 @@ optdepends+=('vulkan-icd-loader: Vulkan loader for Vulkan rendering'
              'vulkan-driver: GPU-specific Vulkan driver')
 # Users may tune the scheduling rule; upgrades keep their edits.
 backup=('etc/ananicy.d/lunadash-session.rules')
-# The source carries KrakenWX, LunaDash-Shell and SlintLu under subprojects/.
-source=("ludash-${pkgver}.tar.gz")
+# The source carries KrakenWX under subprojects/.
+source=("lunadash-${pkgver}.tar.gz")
 sha256sums=('SKIP') # Locally generated source, not a downloaded release.
 
 build() {
-  arch-meson "ludash-${pkgver}" build -Dshell=bundled -Dslintlu=true
+  # The shell and SlintLu come from the lunadash-shell and slintlu packages.
+  arch-meson "lunadash-${pkgver}" build -Dshell=system -Dslintlu=false
   meson compile -C build
 }
 
 package() {
   meson install -C build --destdir "$pkgdir"
-  install -Dm644 "ludash-${pkgver}/README.md" "$pkgdir/usr/share/doc/ludash/README.md"
+  install -Dm644 "lunadash-${pkgver}/README.md" "$pkgdir/usr/share/doc/lunadash/README.md"
 }

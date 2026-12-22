@@ -38,12 +38,10 @@ std::filesystem::path runtimeDirectory() {
 std::string defaultControlPath() {
   std::error_code error;
   const auto runtime = runtimeDirectory();
-  for (const auto *name : {"lunadash-0-control", "ludash-0-control"}) {
-    const auto candidate = runtime / name;
-    if (std::filesystem::exists(candidate, error))
-      return candidate.string();
-    error.clear();
-  }
+  if (const auto candidate = runtime / "lunadash-0-control";
+      std::filesystem::exists(candidate, error))
+    return candidate.string();
+  error.clear();
 
   // A nested session or a custom --socket exposes one differently named
   // control socket. Several of them are ambiguous, so an explicit variable is

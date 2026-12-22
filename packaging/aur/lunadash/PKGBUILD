@@ -1,20 +1,18 @@
 # Maintainer: LuYishan <wuming381907 at gmail dot com>
-# Published from packaging/aur/ludash in https://github.com/LuYishan-4/LunaDash by scripts/ci/update-aur.sh.
-pkgname=ludash
+# Published from packaging/aur/lunadash in https://github.com/LuYishan-4/LunaDash by scripts/ci/update-aur.sh.
+pkgname=lunadash
 _commit=f7afb5dc9995dbdd81440e3cd20faa565795fbb6
-# KrakenWX at the revision in subprojects/krakenwx.wrap of $_commit.
+# KrakenWX main as it was when this release was published.
 _krakenwx=7be617d10320ef032a2d6b04a2ca3a8b3771667b
 # The release tag; before the first automated release, v1.0.0 plus the commits since it.
 pkgver=1.0.0.r548.gf7afb5d
 pkgrel=1
-pkgdesc='LunaDash: C++ Wayland tiling desktop with OpenGL and optional Vulkan rendering (development version)'
+pkgdesc='LunaDash: C++ Wayland tiling compositor with OpenGL and optional Vulkan rendering (development version)'
 arch=('x86_64' 'aarch64')
 url='https://github.com/LuYishan-4/LunaDash'
 license=('GPL-3.0-only')
-provides=('lunadash')
-conflicts=('lunadash')
-depends=('lunadash-shell' 'slintlu'
-         'ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
+conflicts=('ludash')
+depends=('ffmpeg' 'wayland' 'pam' 'mesa' 'libxkbcommon-x11' 'shaderc' 'libdisplay-info' 'libxcvt' 'seatd' 'libdrm' 'pixman' 'libxcb' 'vulkan-icd-loader' 'libglvnd' 'fontconfig' 'freetype2' 'dbus' 'xorg-xwayland'
          'libinput' 'libxkbcommon' 'systemd-libs' 'xdg-desktop-portal' 'xdg-desktop-portal-gnome'
          'xdg-desktop-portal-gtk' 'xdg-desktop-portal-wlr>=0.8.4'
          'pipewire' 'pulse-native-provider' 'libpulse' 'polkit' 'accountsservice' 'gnome-keyring' 'nautilus' 'git' 'python'
@@ -23,7 +21,8 @@ depends=('lunadash-shell' 'slintlu'
          'nm-connection-editor' 'wireplumber' 'pavucontrol' 'bluez' 'blueman' 'pciutils' 'hwdata'
          'udisks2' 'power-profiles-daemon')
 makedepends=('meson' 'ninja' 'pkgconf' 'python' 'glib2-devel' 'wayland-protocols' 'vulkan-headers' 'nlohmann-json' 'tomlplusplus')
-optdepends=('kitty: Optional default terminal'
+optdepends=('lunadash-shell: The LunaDash desktop shell (panel, launcher, settings)'
+            'kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
             'polkit-gnome: Password dialogs for a shell without its own'
             'noto-fonts-cjk: CJK interface fonts'
@@ -39,7 +38,7 @@ sha256sums=('f898b17cfbdb06c50a9c8cae71aca0249dd5f2c941d16df68df2cf27cf5f3523'
             'SKIP')
 
 prepare() {
-  # The pinned KrakenWX goes where Meson looks for the subproject.
+  # KrakenWX goes where Meson looks for the subproject.
   ln -sfn "$srcdir/KrakenWX-$_krakenwx" "LunaDash-$_commit/subprojects/krakenwx"
 }
 

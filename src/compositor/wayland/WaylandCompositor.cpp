@@ -167,7 +167,7 @@ bool WaylandCompositor::startControlServer() {
 }
 
 void WaylandCompositor::startXWayland() {
-  if (environmentInt("LUDASH_DISABLE_XWAYLAND") == 1)
+  if (environmentInt("LUNADASH_DISABLE_XWAYLAND") == 1)
     return;
   auto environment = clientEnvironment_;
   environment["XCURSOR_SIZE"] = std::to_string(

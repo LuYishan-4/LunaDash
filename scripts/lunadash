@@ -30,7 +30,7 @@ case "$command" in
         printf 'Branch:   %s\n' "$(git -C "$root" config lunadash.ref || echo unknown)"
         printf 'Commit:   %s\n' "$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)"
         if command -v pacman >/dev/null 2>&1; then
-            printf 'Package:  %s\n' "$(pacman -Q ludash 2>/dev/null || echo 'not installed')"
+            printf 'Package:  %s\n' "$(pacman -Q lunadash 2>/dev/null || echo 'not installed')"
         fi
         ;;
     help|-h|--help) usage ;;

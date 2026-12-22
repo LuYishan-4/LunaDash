@@ -28,7 +28,7 @@ jobs:
           BOOTSTRAP: ${{ matrix.bootstrap }}
         run: |
           docker run --rm \
-            -e LUDASH_ALLOW_ROOT_DEPS=1 \
+            -e LUNADASH_ALLOW_ROOT_DEPS=1 \
             -e BOOTSTRAP \
             -v "$PWD:/src" -w /src \
             "$DISTRO_IMAGE" sh -lc '

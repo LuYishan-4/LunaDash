@@ -48,8 +48,8 @@ else
     git_commit = git.returncode() == 0 ? git.stdout().strip() : 'unknown'
 endif
 add_project_arguments(
-    '-DLUDASH_VERSION="@0@"'.format(meson.project_version()),
-    '-DLUDASH_GIT_COMMIT="@0@"'.format(git_commit),
+    '-DLUNADASH_VERSION="@0@"'.format(meson.project_version()),
+    '-DLUNADASH_GIT_COMMIT="@0@"'.format(git_commit),
     language: ['c', 'cpp'],
 )
 
@@ -103,7 +103,7 @@ if session == 'wayland'
         'lunadash-compositor',
         'src/compositor/Main.cpp',
         'src/compositor/session/CompositorCommandLine.cpp',
-        dependencies: ludash_wayland_dep,
+        dependencies: lunadash_wayland_dep,
         install: true,
     )
 endif
@@ -122,7 +122,7 @@ executable(
     'src/service/portal/Main.cpp',
     'src/service/portal/Portal.cpp',
     'src/service/portal/SettingsPortal.cpp',
-    dependencies: [ludash_desktop_preferences_dep, ludash_appearance_palette_dep, gio_dep],
+    dependencies: [lunadash_desktop_preferences_dep, lunadash_appearance_palette_dep, gio_dep],
     install: true,
     install_dir: libexecdir,
 )

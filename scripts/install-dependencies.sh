@@ -41,7 +41,7 @@ if [[ -e /etc/NIXOS ]]; then
 fi
 
 if ((EUID == 0)); then
-    if [[ ${LUDASH_ALLOW_ROOT_DEPS:-0} != 1 ]]; then
+    if [[ ${LUNADASH_ALLOW_ROOT_DEPS:-0} != 1 ]]; then
         echo 'Run as a normal user; privilege elevation is requested only for package installation.' >&2
         exit 1
     fi
@@ -77,7 +77,7 @@ fi
 case "$manager" in
     pacman)
         pacman_options=(--needed)
-        if [[ ${LUDASH_ALLOW_ROOT_DEPS:-0} == 1 ]]; then
+        if [[ ${LUNADASH_ALLOW_ROOT_DEPS:-0} == 1 ]]; then
             pacman_options+=(--noconfirm)
         fi
         # PulseAudio serves as well, and conflicts with pipewire-pulse.

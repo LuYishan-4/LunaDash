@@ -18,7 +18,7 @@ meson install -C build            # DESTDIR=... or --destdir for a staged instal
 | --- | --- |
 | `meson.build` | project settings, dependencies, the shell choice, and the programs (`lunadash-compositor`, `lunadashctl`, `xdg-desktop-portal-lunadash`), which the build tree keeps side by side like the install's `bin` |
 | `meson.options` | `session` (`wayland` or `x11`), `shell` (`bundled`, `system`, `none`) and `slintlu` (build SlintLu with cargo; off by default, so no Rust is compiled) |
-| `src/meson.build` and `src/<domain>/meson.build` | one static library per module with a `ludash_<module>_dep`; domains build in dependency order: core, config, compositor |
+| `src/meson.build` and `src/<domain>/meson.build` | one static library per module with a `lunadash_<module>_dep`; domains build in dependency order: core, config, compositor |
 | `data/meson.build`, `scripts/meson.build` | installed data, session files and helper scripts |
 | `subprojects/*.wrap` | dependencies: KrakenWX, LunaDash-Shell and SlintLu (their main branch) and nlohmann_json and toml++ (fallbacks when the system has none) |
 | `subprojects/packagefiles/` | Meson builds overlaid on LunaDash-Shell (install rules) and SlintLu (cargo) |
