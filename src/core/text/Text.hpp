@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +17,10 @@ std::string trimmed(std::string_view text);
 std::vector<std::string> splitText(std::string_view text, char separator,
                                    bool skipEmpty = false);
 std::vector<std::string> splitWhitespace(std::string_view text);
+// Words of a POSIX-shell command line: quotes, backslash escapes and comments,
+// without expansions. nullopt for an empty line or an unterminated quote.
+std::optional<std::vector<std::string>> splitShellWords(std::string_view text,
+                                                        std::string *error);
 std::string joinText(const std::vector<std::string> &parts,
                      std::string_view separator);
 std::string replaceAll(std::string text, std::string_view from,

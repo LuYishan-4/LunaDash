@@ -10,6 +10,7 @@ lunadash_log_dep = declare_dependency(link_with: lunadash_log, include_directori
 lunadash_file_io = static_library('lunadash-file-io',
     'filesystem/FileIo.cpp',
     'filesystem/TemporaryDirectory.cpp',
+    'filesystem/XdgDirectories.cpp',
     include_directories: src_include,
 )
 lunadash_file_io_dep = declare_dependency(link_with: lunadash_file_io,
@@ -28,7 +29,6 @@ lunadash_text = static_library('lunadash-text',
     'text/Text.cpp',
     'text/Url.cpp',
     include_directories: src_include,
-    dependencies: gio_dep,
 )
 lunadash_text_dep = declare_dependency(link_with: lunadash_text, include_directories: src_include)
 
@@ -42,7 +42,7 @@ lunadash_executable_lookup_dep = declare_dependency(link_with: lunadash_executab
 lunadash_process_runner = static_library('lunadash-process-runner',
     'process/ProcessRunner.cpp',
     include_directories: src_include,
-    dependencies: [lunadash_executable_lookup_dep, krakenwx_common_dep, gio_dep],
+    dependencies: [lunadash_executable_lookup_dep, krakenwx_common_dep],
 )
 lunadash_process_runner_dep = declare_dependency(link_with: lunadash_process_runner,
     include_directories: src_include,

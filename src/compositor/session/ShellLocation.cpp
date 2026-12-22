@@ -1,8 +1,7 @@
 #include "compositor/session/ShellLocation.hpp"
 
+#include "core/filesystem/XdgDirectories.hpp"
 #include "core/process/ExecutableLookup.hpp"
-
-#include <glib.h>
 
 #include <filesystem>
 #include <system_error>
@@ -13,20 +12,18 @@ namespace {
 
 std::string locateDataFile(const std::string &relativePath) {
   const auto relative = std::filesystem::path(relativePath);
-  const auto findIn = [&relative](const char *base) -> std::string {
-    if (!base)
-      return {};
-    const auto candidate = std::filesystem::path(base) / relative;
+  const auto findIn =
+      [&relative](const std::filesystem::path &base) -> std::string {
+    const auto candidate = base / relative;
     std::error_code error;
     if (!std::filesystem::is_regular_file(candidate, error) || error)
       return {};
     return candidate.string();
   };
-  if (auto path = findIn(g_get_user_data_dir()); !path.empty())
+  if (auto path = findIn(userDataDirectory()); !path.empty())
     return path;
-  for (const char *const *directory = g_get_system_data_dirs(); *directory;
-       ++directory)
-    if (auto path = findIn(*directory); !path.empty())
+  for (const auto &directory : systemDataDirectories())
+    if (auto path = findIn(directory); !path.empty())
       return path;
   return {};
 }
@@ -56,12 +53,9 @@ std::string findSlintLu() {
       return candidate.string();
   if (auto path = findExecutable("slintlu"); !path.empty())
     return path;
-  std::vector<std::filesystem::path> candidates;
-  if (const char *home = g_get_home_dir()) {
-    candidates.push_back(std::filesystem::path(home) / ".cargo/bin/slintlu");
-    candidates.push_back(std::filesystem::path(home) / ".local/bin/slintlu");
-  }
-  for (const auto &candidate : candidates)
+  const auto home = homeDirectory();
+  for (const auto &candidate :
+       {home / ".cargo/bin/slintlu", home / ".local/bin/slintlu"})
     if (fileIsExecutable(candidate.string()))
       return candidate.string();
   return {};

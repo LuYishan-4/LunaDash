@@ -26,11 +26,10 @@
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/filesystem/FileIo.hpp"
+#include "core/filesystem/XdgDirectories.hpp"
 #include "core/json/JsonAccess.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
-
-#include <glib.h>
 
 #include <algorithm>
 #include <exception>
@@ -62,7 +61,7 @@ bool WaylandCompositor::start() {
   controlPath_ = environmentValue("LUNADASH_CONTROL");
   if (controlPath_.empty())
     controlPath_ =
-        std::string(g_get_user_runtime_dir()) + "/" + options_.socket + "-control";
+        (userRuntimeDirectory() / (options_.socket + "-control")).string();
   clientEnvironment_ = createClientEnvironment(
       options_.socket, controlPath_, executableDirectory(),
       loadDesktopPreferences());

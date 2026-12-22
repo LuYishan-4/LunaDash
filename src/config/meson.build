@@ -37,14 +37,14 @@ lunadash_configuration = static_library('lunadash-configuration',
     'desktop/DesktopPreferences.cpp',
     include_directories: src_include,
     dependencies: [
-        gio_dep, lunadash_desktop_preferences_dep, lunadash_appearance_presets_dep,
+        lunadash_desktop_preferences_dep, lunadash_appearance_presets_dep,
         lunadash_appearance_palette_dep,
     ],
 )
 lunadash_configuration_dep = declare_dependency(link_with: lunadash_configuration,
     include_directories: src_include,
     dependencies: [
-        gio_dep, lunadash_desktop_preferences_dep, lunadash_appearance_presets_dep,
+        lunadash_desktop_preferences_dep, lunadash_appearance_presets_dep,
         lunadash_appearance_palette_dep,
     ])
 

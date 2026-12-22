@@ -4,10 +4,9 @@
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "core/filesystem/FileIo.hpp"
+#include "core/filesystem/XdgDirectories.hpp"
 #include "core/log/Log.hpp"
 #include "core/process/ExecutableLookup.hpp"
-
-#include <glib.h>
 
 #include <chrono>
 #include <ctime>
@@ -53,11 +52,10 @@ bool WaylandCompositor::saveScreenshot(const std::string &path) {
 }
 
 std::string WaylandCompositor::nextCapturePath() const {
-  const char *pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
-  auto directory =
-      pictures ? std::string(pictures)
-               : std::string(g_get_home_dir()) + "/Pictures";
-  directory += "/Screenshots";
+  auto pictures = userDirectory("PICTURES");
+  if (pictures.empty())
+    pictures = homeDirectory() / "Pictures";
+  const auto directory = (pictures / "Screenshots").string();
   if (!createDirectories(directory))
     return {};
   return directory + "/LunaDash-" + captureTimestamp() + ".png";
