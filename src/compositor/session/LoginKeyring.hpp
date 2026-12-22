@@ -1,6 +1,11 @@
 #pragma once
 
-typedef struct _GCancellable GCancellable;
+#include <string>
+
+typedef struct sd_bus sd_bus;
+typedef struct sd_bus_error sd_bus_error;
+typedef struct sd_bus_message sd_bus_message;
+typedef struct sd_bus_slot sd_bus_slot;
 
 namespace LunaDash {
 
@@ -10,7 +15,8 @@ namespace LunaDash {
 // the password. unlock() asks right away instead, once at session start.
 class LoginKeyring final {
 public:
-  LoginKeyring();
+  // `bus` is the session bus, or nullptr when there is none.
+  explicit LoginKeyring(sd_bus *bus);
   // Cancels a request still in flight.
   ~LoginKeyring();
   LoginKeyring(const LoginKeyring &) = delete;
@@ -22,7 +28,16 @@ public:
   void unlock();
 
 private:
-  GCancellable *cancellable_;
+  struct Steps;
+  // Each step's reply starts the next call, or ends the request.
+  void call(const char *path, const char *interface, const char *method,
+            int (*done)(sd_bus_message *, void *, sd_bus_error *),
+            const char *types, ...);
+
+  sd_bus *bus_;
+  std::string collection_;
+  // The call in flight.
+  sd_bus_slot *pending_ = nullptr;
 };
 
 } // namespace LunaDash

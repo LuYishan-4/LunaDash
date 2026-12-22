@@ -1,43 +1,31 @@
 #include "compositor/session/DesktopNotification.hpp"
 
-#include <gio/gio.h>
+#include <systemd/sd-bus.h>
 
 namespace LunaDash {
-namespace {
-struct PendingNotification {
-  std::string summary;
-  std::string body;
-  std::string icon;
-};
 
-void busReady(GObject *, GAsyncResult *result, gpointer data) {
-  auto *notification = static_cast<PendingNotification *>(data);
-  GDBusConnection *connection = g_bus_get_finish(result, nullptr);
-  if (connection) {
-    GVariantBuilder actions;
-    g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
-    GVariantBuilder hints;
-    g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&hints, "{sv}", "desktop-entry",
-                          g_variant_new_string("lunadash"));
-    // No reply needed: a missing daemon simply means no notification.
-    g_dbus_connection_call(
-        connection, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications", "Notify",
-        g_variant_new("(susssasa{sv}i)", "LunaDash", 0U, notification->icon.c_str(),
-                      notification->summary.c_str(), notification->body.c_str(),
-                      &actions, &hints, -1),
-        nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, nullptr, nullptr, nullptr);
-    g_object_unref(connection);
-  }
-  delete notification;
-}
-} // namespace
-
-void sendDesktopNotification(const std::string &summary, const std::string &body,
-                             const std::string &icon) {
-  auto *notification = new PendingNotification{summary, body, icon};
-  g_bus_get(G_BUS_TYPE_SESSION, nullptr, busReady, notification);
+void sendDesktopNotification(sd_bus *bus, const std::string &summary,
+                             const std::string &body, const std::string &icon) {
+  if (!bus)
+    return;
+  sd_bus_message *message = nullptr;
+  int result = sd_bus_message_new_method_call(
+      bus, &message, "org.freedesktop.Notifications",
+      "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+      "Notify");
+  // No reply needed, and no daemon started for it: a missing daemon simply
+  // means no notification.
+  if (result >= 0)
+    result = sd_bus_message_append(message, "susssasa{sv}i", "LunaDash", 0U,
+                                   icon.c_str(), summary.c_str(), body.c_str(),
+                                   0, 1, "desktop-entry", "s", "lunadash", -1);
+  if (result >= 0)
+    result = sd_bus_message_set_expect_reply(message, 0);
+  if (result >= 0)
+    result = sd_bus_message_set_auto_start(message, 0);
+  if (result >= 0)
+    sd_bus_send(bus, message, nullptr);
+  sd_bus_message_unref(message);
 }
 
 } // namespace LunaDash

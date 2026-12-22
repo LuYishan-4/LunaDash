@@ -91,10 +91,11 @@ void WaylandCompositor::onScreenCaptureFinished(const std::string &path,
     }
   }
   capture_.error = error;
+  sd_bus *bus = d ? d->mainLoop->sessionBus() : nullptr;
   if (!path.empty())
-    sendDesktopNotification("Screenshot saved", path, "image-x-generic");
+    sendDesktopNotification(bus, "Screenshot saved", path, "image-x-generic");
   else if (!error.empty())
-    sendDesktopNotification("Screenshot failed", error, "dialog-error");
+    sendDesktopNotification(bus, "Screenshot failed", error, "dialog-error");
   if (d)
     d->schedulePointerRebase();
 }

@@ -48,6 +48,15 @@ lunadash_image = static_library('lunadash-image',
 lunadash_image_dep = declare_dependency(link_with: lunadash_image, include_directories: src_include,
     dependencies: lunadash_image_deps)
 
+# A D-Bus connection dispatched in the event loop.
+lunadash_dbus = static_library('lunadash-dbus',
+    'dbus/BusConnection.cpp',
+    include_directories: src_include,
+    dependencies: [krakenwx_common_dep, libsystemd_dep],
+)
+lunadash_dbus_dep = declare_dependency(link_with: lunadash_dbus, include_directories: src_include,
+    dependencies: [krakenwx_common_dep, libsystemd_dep])
+
 lunadash_executable_lookup = static_library('lunadash-executable-lookup',
     'process/ExecutableLookup.cpp',
     include_directories: src_include,

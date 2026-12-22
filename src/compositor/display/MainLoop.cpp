@@ -1,12 +1,12 @@
 #include "compositor/display/MainLoop.hpp"
 
+#include "core/dbus/BusConnection.hpp"
 #include "core/log/Log.hpp"
 #include "core/log/StallTrace.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
-#include <glib.h>
 #include <poll.h>
 
 namespace LunaDash {
@@ -18,14 +18,19 @@ std::unique_ptr<MainLoop> MainLoop::create() {
   return std::unique_ptr<MainLoop>(new MainLoop(std::move(loop)));
 }
 
+MainLoop::MainLoop(std::unique_ptr<kwx::EventLoop> loop)
+    : loop_(std::move(loop)) {}
+
 MainLoop::~MainLoop() = default;
+
+sd_bus *MainLoop::sessionBus() {
+  if (!sessionBus_ || !sessionBus_->connected())
+    sessionBus_ = BusConnection::session(*loop_);
+  return sessionBus_ ? sessionBus_->bus() : nullptr;
+}
 
 int MainLoop::run() {
   running_ = true;
-  GMainContext *context = g_main_context_default();
-  const bool ownsContext = g_main_context_acquire(context);
-  std::vector<GPollFD> glibDescriptors(16);
-  std::vector<pollfd> descriptors;
   while (running_) {
     const auto started = std::chrono::steady_clock::now();
     StallTrace::beginDispatch();
@@ -48,49 +53,19 @@ int MainLoop::run() {
                  static_cast<double>(stats_.lastUsec) / 1000.0);
     if (!running_)
       break;
-    gint maxPriority = 0;
-    gint timeout = -1;
-    gint glibCount = 0;
-    if (ownsContext) {
-      g_main_context_prepare(context, &maxPriority);
-      while ((glibCount = g_main_context_query(
-                  context, maxPriority, &timeout, glibDescriptors.data(),
-                  static_cast<gint>(glibDescriptors.size()))) >
-             static_cast<gint>(glibDescriptors.size()))
-        glibDescriptors.resize(static_cast<std::size_t>(glibCount));
-    }
     // What the handlers queued for clients leaves before the loop sleeps.
     loop_->beforeWait.emit();
-    descriptors.clear();
-    descriptors.push_back({loop_->fd(), POLLIN, 0});
-    for (gint index = 0; index < glibCount; ++index) {
-      const GPollFD &glib = glibDescriptors[static_cast<std::size_t>(index)];
-      descriptors.push_back({glib.fd, static_cast<short>(glib.events), 0});
-    }
+    pollfd descriptor{loop_->fd(), POLLIN, 0};
     int result;
     do {
-      result = ::poll(descriptors.data(), descriptors.size(), timeout);
+      result = ::poll(&descriptor, 1, -1);
     } while (result < 0 && errno == EINTR);
     if (result < 0) {
       logCritical("LunaDash could not poll its event loop.");
       status_ = 2;
       break;
     }
-    if (ownsContext) {
-      for (gint index = 0; index < glibCount; ++index)
-        glibDescriptors[static_cast<std::size_t>(index)].revents =
-            static_cast<gushort>(
-                descriptors[static_cast<std::size_t>(index) + 1].revents);
-      if (g_main_context_check(context, maxPriority, glibDescriptors.data(),
-                               glibCount)) {
-        StallTrace::beginDispatch();
-        g_main_context_dispatch(context);
-        StallTrace::endDispatch("GLib");
-      }
-    }
   }
-  if (ownsContext)
-    g_main_context_release(context);
   return status_;
 }
 

@@ -1,9 +1,12 @@
 #include "compositor/session/SessionActions.hpp"
 
-#include <gio/gio.h>
+#include <systemd/sd-bus.h>
 
 #include <array>
+#include <cstdint>
+#include <cstring>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace LunaDash {
@@ -14,40 +17,46 @@ constexpr char interface[] = "org.freedesktop.login1.Manager";
 constexpr std::array<std::string_view, 3> actions = {"suspend", "reboot",
                                                     "poweroff"};
 
-using Connection = std::unique_ptr<GDBusConnection, decltype(&g_object_unref)>;
-using Variant = std::unique_ptr<GVariant, decltype(&g_variant_unref)>;
-Connection systemBus(std::string *errorMessage) {
-  GError *error = nullptr;
-  Connection connection(g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, &error),
-                        &g_object_unref);
-  if (!connection && errorMessage) {
-    if (error && error->message)
-      *errorMessage = error->message;
-    else
-      *errorMessage = "Could not connect to the system D-Bus.";
-  }
-  if (error)
-    g_error_free(error);
-  return connection;
+constexpr std::uint64_t timeoutUsec = 3'000'000;
+
+using Bus = std::unique_ptr<sd_bus, decltype(&sd_bus_flush_close_unref)>;
+using Message =
+    std::unique_ptr<sd_bus_message, decltype(&sd_bus_message_unref)>;
+
+std::string errorText(int result, const sd_bus_error &error) {
+  if (error.message)
+    return error.message;
+  return std::string("The system D-Bus request failed: ") +
+         std::strerror(-result);
 }
 
-Variant call(GDBusConnection *connection, const char *method,
-             GVariant *parameters, const GVariantType *replyType,
+Bus systemBus(std::string *errorMessage) {
+  sd_bus *bus = nullptr;
+  const int result = sd_bus_open_system(&bus);
+  if (result < 0 && errorMessage)
+    *errorMessage = std::string("Could not connect to the system D-Bus: ") +
+                    std::strerror(-result);
+  return Bus(result < 0 ? nullptr : bus, &sd_bus_flush_close_unref);
+}
+
+// Calls `method` with `boolean` as its argument, or with none when it is
+// unset.
+Message call(sd_bus *bus, const char *method, std::optional<bool> boolean,
              std::string *errorMessage) {
-  GError *error = nullptr;
-  Variant reply(g_dbus_connection_call_sync(
-                    connection, service, path, interface, method, parameters,
-                    replyType, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, &error),
-                &g_variant_unref);
-  if (!reply && errorMessage) {
-    if (error && error->message)
-      *errorMessage = error->message;
-    else
-      *errorMessage = "The system D-Bus request failed.";
-  }
-  if (error)
-    g_error_free(error);
-  return reply;
+  sd_bus_message *request = nullptr;
+  int result = sd_bus_message_new_method_call(bus, &request, service, path,
+                                              interface, method);
+  if (result >= 0 && boolean)
+    result = sd_bus_message_append(request, "b", int(*boolean));
+  sd_bus_error error = SD_BUS_ERROR_NULL;
+  sd_bus_message *reply = nullptr;
+  if (result >= 0)
+    result = sd_bus_call(bus, request, timeoutUsec, &error, &reply);
+  sd_bus_message_unref(request);
+  if (result < 0 && errorMessage)
+    *errorMessage = errorText(result, error);
+  sd_bus_error_free(&error);
+  return Message(result < 0 ? nullptr : reply, &sd_bus_message_unref);
 }
 
 const char *dbusMethod(std::string_view action) {
@@ -83,18 +92,18 @@ void SessionActions::refreshAvailability() {
   for (const auto action : actions) {
     const std::string method = "Can" + std::string(dbusMethod(action));
     std::string error;
-    auto reply = call(connection.get(), method.c_str(), nullptr,
-                      G_VARIANT_TYPE("(s)"), &error);
-    if (!reply) {
+    auto reply = call(connection.get(), method.c_str(), std::nullopt, &error);
+    const char *permission = nullptr;
+    if (reply && sd_bus_message_read(reply.get(), "s", &permission) < 0)
+      error = "The system D-Bus replied with something else.";
+    if (!permission) {
       if (availabilityError_.empty())
         availabilityError_ = std::move(error);
       continue;
     }
-    const char *permission = nullptr;
-    g_variant_get(reply.get(), "(&s)", &permission);
     availability_[std::string(action)] =
-        permission && (std::string_view(permission) == "yes" ||
-                       std::string_view(permission) == "challenge");
+        std::string_view(permission) == "yes" ||
+        std::string_view(permission) == "challenge";
   }
 }
 
@@ -120,9 +129,7 @@ bool SessionActions::execute(std::string_view action, std::string *error) {
   std::string failure;
   auto connection = systemBus(&failure);
   if (connection) {
-    auto reply = call(connection.get(), dbusMethod(action),
-                      g_variant_new("(b)", TRUE), G_VARIANT_TYPE("()"),
-                      &failure);
+    auto reply = call(connection.get(), dbusMethod(action), true, &failure);
     if (reply)
       return true;
   }

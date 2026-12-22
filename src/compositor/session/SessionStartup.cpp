@@ -134,7 +134,8 @@ void WaylandCompositor::publishSessionActivationEnvironment() {
         // The keyring's prompt reaches this display once activation knows it:
         // ask for its password now, not when an application first needs it.
         if (ok) {
-          loginKeyring_ = std::make_unique<LoginKeyring>();
+          loginKeyring_ =
+              std::make_unique<LoginKeyring>(d->mainLoop->sessionBus());
           loginKeyring_->unlock();
         }
         if (!ok) {

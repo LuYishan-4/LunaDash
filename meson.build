@@ -61,6 +61,8 @@ nlohmann_json_dep = dependency('nlohmann_json', version: '>=3.11', fallback: 'nl
 tomlplusplus_dep = dependency('tomlplusplus', version: '>=3.4', fallback: 'tomlplusplus')
 tomlplusplus_dep = tomlplusplus_dep.partial_dependency(includes: true)
 gio_dep = dependency('gio-2.0')
+# D-Bus through sd-bus.
+libsystemd_dep = dependency('libsystemd')
 xkbcommon_dep = dependency('xkbcommon')
 libdrm_dep = dependency('libdrm')
 # Shipped separately by some distributions: keyboard-layout discovery is used when present.

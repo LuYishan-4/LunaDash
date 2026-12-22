@@ -7,10 +7,13 @@
 #include <list>
 #include <memory>
 
+typedef struct sd_bus sd_bus;
+
 namespace LunaDash {
 
-// The compositor's event loop, with GLib's default main context (settings,
-// D-Bus) dispatched in it, in either session.
+class BusConnection;
+
+// The compositor's event loop, in either session.
 class MainLoop {
 public:
   // nullptr when the loop cannot be made.
@@ -20,9 +23,12 @@ public:
   MainLoop &operator=(const MainLoop &) = delete;
 
   kwx::EventLoop &loop() { return *loop_; }
-  // Dispatches this loop and GLib's until stop(); returns stop()'s status.
+  // Dispatches this loop until stop(); returns stop()'s status.
   int run();
   void stop(int status);
+  // The user's session bus, dispatched here; connects on first use. nullptr
+  // when there is none.
+  sd_bus *sessionBus();
   // Runs `callback` once after `delayMilliseconds`.
   bool schedule(int delayMilliseconds, std::function<void()> callback);
 
@@ -39,10 +45,10 @@ public:
   void setProfile(bool profile) { profile_ = profile; }
 
 private:
-  explicit MainLoop(std::unique_ptr<kwx::EventLoop> loop)
-      : loop_(std::move(loop)) {}
+  explicit MainLoop(std::unique_ptr<kwx::EventLoop> loop);
 
   std::unique_ptr<kwx::EventLoop> loop_;
+  std::unique_ptr<BusConnection> sessionBus_;
   bool running_ = false;
   int status_ = 0;
   bool profile_ = false;

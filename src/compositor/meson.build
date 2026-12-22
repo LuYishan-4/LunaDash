@@ -58,7 +58,7 @@ lunadash_session_services = static_library('lunadash-session-services',
     'session/LoginKeyring.cpp',
     'session/SessionServices.cpp',
     include_directories: src_include,
-    dependencies: [lunadash_process_runner_dep, lunadash_log_dep, gio_dep],
+    dependencies: [lunadash_process_runner_dep, lunadash_log_dep, libsystemd_dep],
 )
 lunadash_session_services_dep = declare_dependency(link_with: lunadash_session_services,
     include_directories: src_include, dependencies: lunadash_process_runner_dep)
@@ -80,7 +80,7 @@ lunadash_launch_policy_dep = declare_dependency(link_with: lunadash_launch_polic
 lunadash_desktop_notification = static_library('lunadash-desktop-notification',
     'session/DesktopNotification.cpp',
     include_directories: src_include,
-    dependencies: gio_dep,
+    dependencies: libsystemd_dep,
 )
 lunadash_desktop_notification_dep = declare_dependency(link_with: lunadash_desktop_notification,
     include_directories: src_include)
@@ -88,7 +88,7 @@ lunadash_desktop_notification_dep = declare_dependency(link_with: lunadash_deskt
 lunadash_session_actions = static_library('lunadash-session-actions',
     'session/SessionActions.cpp',
     include_directories: src_include,
-    dependencies: gio_dep,
+    dependencies: libsystemd_dep,
 )
 lunadash_session_actions_dep = declare_dependency(link_with: lunadash_session_actions,
     include_directories: src_include)
@@ -143,12 +143,12 @@ lunadash_animation_dep = declare_dependency(link_with: lunadash_animation,
 # ----- Display ----------------------------------------------------------------
 
 # What both sessions' display servers share: the scene's layers, night light and the main
-# loop with GLib's.
+# loop with the session bus.
 lunadash_display_common = static_library('lunadash-display-common',
     'display/DesktopScene.cpp',
     'display/MainLoop.cpp',
     include_directories: src_include,
-    dependencies: [krakenwx_common_dep, lunadash_log_dep, gio_dep],
+    dependencies: [krakenwx_common_dep, lunadash_log_dep, lunadash_dbus_dep],
 )
 lunadash_display_common_dep = declare_dependency(link_with: lunadash_display_common,
     include_directories: src_include, dependencies: krakenwx_common_dep)
