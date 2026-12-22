@@ -81,15 +81,14 @@ void WaylandCompositor::onScreenCaptureFinished(const std::string &path,
                                                 const std::string &error) {
   if (!path.empty()) {
     capture_.last = path;
-    const std::string helper = findClipboardHelper();
-    if (helper.empty()) {
-      logWarning("Screenshot saved, but clipboard helper is unavailable.");
+    // The screenshot also goes on the clipboard.
+    if (findExecutable("wl-copy").empty()) {
+      logWarning("Screenshot saved, but wl-copy is not installed.");
     } else {
-      spawn({"publish-file", "image/png", path}, helper,
-            [](const ProcessResult &result) {
+      spawn({"-c", "exec wl-copy --type image/png < \"$1\" >/dev/null 2>&1", "sh", path},
+            "/bin/sh", [](const ProcessResult &result) {
               if (!result.success)
-                logWarning("Screenshot saved, but publishing it to the "
-                           "clipboard failed.");
+                logWarning("Screenshot saved, but copying it failed.");
             });
     }
   }

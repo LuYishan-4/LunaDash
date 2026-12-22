@@ -70,12 +70,4 @@ std::string findSlintLu() {
   return {};
 }
 
-std::string findClipboardHelper() {
-  if (auto helper = findExecutable("lunadash-clipboard-history"); !helper.empty())
-    return helper;
-  const std::string source =
-      std::string(LUDASH_SCRIPT_SOURCE_DIR) + "/lunadash-clipboard-history";
-  return fileIsExecutable(source) ? source : std::string{};
-}
-
 } // namespace LunaDash

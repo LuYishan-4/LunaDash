@@ -85,7 +85,7 @@ def write_session(shell, command=""):
     print(f"Desktop shell: {shell}{' (' + ' '.join(arguments) + ')' if arguments else ''}")
 
 
-def mark_complete(state, apps):
+def mark_complete(state):
     """Record the finished first-install guide so it does not open again."""
     marker = state / "lunadash/setup/complete.json"
     content = json.dumps({"version": get_ludash_version(), "apps": apps}, indent=2).encode() + b"\n"
@@ -95,7 +95,6 @@ def mark_complete(state, apps):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--complete", action="store_true")
-    parser.add_argument("--apps", default="none")
     parser.add_argument("--shell", choices=SHELLS,
                         help="desktop shell for LunaDash sessions (written to config.toml)")
     parser.add_argument("--shell-command", default="",
@@ -109,7 +108,7 @@ def main():
     if args.shell:
         write_session(args.shell, args.shell_command)
     if args.complete:
-        mark_complete(state, args.apps)
+        mark_complete(state)
 
 
 if __name__ == "__main__":

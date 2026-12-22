@@ -18,12 +18,12 @@ trap 'rm -rf "$metadata"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# The pinned subprojects (KrakenWX, LunaDash-Shell, SlintLu) with their overlays, so the
-# package builds without network access. The wraps are added by name: the checkouts under
+# KrakenWX as its main is now, so the package builds without network access. The shell and
+# SlintLu are packaged on their own. The wraps are added by name: the checkouts under
 # subprojects/ may hold local work and are not packaged.
 mkdir -p "$metadata/subprojects"
 cp -- "$project_dir"/subprojects/*.wrap "$metadata/subprojects/"
-bash "$project_dir/scripts/fetch-subprojects.sh" --into "$metadata/subprojects"
+bash "$project_dir/scripts/fetch-subprojects.sh" --into "$metadata/subprojects" krakenwx
 # The guided installer records the exact fetched commit before invoking this
 # packager. Never borrow a parent directory's Git revision or trust arbitrary
 # version-file contents.
@@ -36,11 +36,11 @@ elif [ -f "$project_dir/.lunadash-revision" ]; then
   revision=$(cat "$project_dir/.lunadash-revision")
   if [ "${#revision}" -ne 40 ] && [ "${#revision}" -ne 46 ] ||
      ! printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}(-dirty)?$'; then
-    echo 'Invalid pinned source revision.' >&2
+    echo 'Invalid source revision.' >&2
     exit 1
   fi
 else
-  echo 'Source must be a Git checkout or contain a pinned .lunadash-revision.' >&2
+  echo 'Source must be a Git checkout or contain a .lunadash-revision.' >&2
   exit 1
 fi
 printf '%s\n' "$revision" > "$metadata/.lunadash-revision"

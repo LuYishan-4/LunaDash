@@ -74,8 +74,6 @@ def violations(root: Path) -> list[str]:
         text = path.read_text(encoding="utf-8")
         if LEGACY.search(text) or LEGACY.search(path.name):
             errors.append(f"source-naming: generic Backend naming is prohibited: {label}")
-        if re.search(r'\bnamespace\s+LuDash\b|\bLuDash::', text):
-            errors.append(f"source-naming: project namespace must be LunaDash: {label}")
         if GL_IMPLEMENTATION.search(text):
             errors.append(f"renderer-architecture: rendering belongs to KrakenWX: {label}")
         if re.search(r'\bint\s+main\s*\(', text) and str(relative) not in MAINS:

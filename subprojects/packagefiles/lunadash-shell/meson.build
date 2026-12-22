@@ -12,3 +12,9 @@ meson.add_install_script(
     shell_source_dir,
     get_option('prefix') / get_option('datadir') / 'lunadash/shell',
 )
+
+# Lets GTK applications and Kitty follow the shell's colours; the shell runs it.
+install_data('bin/lunadash-app-theme',
+    install_dir: get_option('bindir'),
+    install_mode: 'rwxr-xr-x',
+)

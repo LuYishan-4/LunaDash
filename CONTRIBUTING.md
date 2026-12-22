@@ -15,7 +15,7 @@ Use `[Source]`, `[Script]` and `[Other]`, in that order, for every change type t
 
 - `[Source] Fix compositor hang when parsing audio device names`
 - `[Script] Report missing packages in install-dependencies.sh`
-- `[Other] Pin LunaDash-Shell to the frosted overlay revision`
+- `[Other] Note the frosted overlay in the README`
 - `[Source][Other] Add video wallpapers and document the setting`
 
 The summary must describe the final change for someone who has not read the discussion. Titles such as `Dev`, `Update`, `Fix bugs` or `[Source] Fix` are not accepted. If later commits change what the PR does or which types it touches, update the title.
@@ -38,4 +38,4 @@ Start the description with the problem and the observable result. Include:
 - **Defaults and customization:** how the change improves the first-login experience or an optional setting, shortcut, or module. Omit this when unrelated.
 - **Scope:** the affected features and source areas. Mention documentation or website changes only when they are actually part of the PR.
 - **Validation:** the commands actually run, their results, and the platforms or hardware covered. For visible UI changes, include before/after screenshots from a real session and check smaller windows.
-- **Limitations and release impact:** behavior still unverified, required dependencies, configuration changes, updated pins in `subprojects/*.wrap`, and whether users must log in again or restart.
+- **Limitations and release impact:** behavior still unverified, required dependencies, configuration changes, and whether users must log in again or restart.

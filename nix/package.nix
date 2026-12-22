@@ -55,7 +55,7 @@ stdenv.mkDerivation {
     "-Dshell=bundled"
     "-Dslintlu=false"
   ];
-  # The pinned subprojects go where Meson looks for them; it never downloads here.
+  # The subprojects (flake inputs) go where Meson looks for them; it never downloads here.
   postPatch = ''
     printf '%s\n' '${revision}' > .lunadash-revision
     cp -r ${krakenwxSource} subprojects/krakenwx
@@ -81,7 +81,6 @@ stdenv.mkDerivation {
     wrapProgram "$out/bin/lunadash-update" --set LUNADASH_PACKAGE_MANAGER nix --prefix PATH : "${lib.makeBinPath [ bash coreutils gnused ]}"
     wrapProgram "$out/bin/lunadash-session" --prefix PATH : "$out/bin:${runtimePath}"
     wrapProgram "$out/bin/lunadash-polkit-agent" --prefix PATH : "${runtimePath}"
-    wrapProgram "$out/bin/lunadash-clipboard-history" --prefix PATH : "${lib.makeBinPath [ python3 wl-clipboard coreutils ]}"
   '';
 
   passthru = {

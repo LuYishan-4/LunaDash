@@ -290,7 +290,7 @@ bool validDesktopPreference(std::string_view key, const Json &value) {
   if (key == Preference::hdrSdrBrightness.name)
     return integerWithin(value, 80, 500);
   if (key == "wallpaperColors" || key == "eyeCare" ||
-      key == "syncApplicationThemes" || key == "dockEnabled" ||
+      key == "dockEnabled" ||
       key == "dockAutoHide" || key == Preference::mouseMotion.acceleration ||
       key == Preference::mouseMotion.naturalScroll ||
       key == Preference::touchpadMotion.acceleration ||
@@ -471,7 +471,6 @@ Json defaultDesktopPreferenceValues() {
       {"wallpaperDirectory", (picturesDirectory() / "Wallpapers").string()},
       {Preference::eyeCare.name, Preference::eyeCare.fallback},
       {Preference::eyeCareTemperature.name, Preference::eyeCareTemperature.fallback},
-      {"syncApplicationThemes", false},
       {"dockEnabled", false},
       {"dockAutoHide", true},
       {"colorPins", {"#9ccbfb", "#c4b5fd", "#7dcccf", "#e7b899", "#41576b"}},

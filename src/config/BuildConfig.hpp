@@ -6,10 +6,6 @@
 #define LUDASH_SHELL_SOURCE_DIR ""
 #endif
 
-#ifndef LUDASH_SCRIPT_SOURCE_DIR
-#define LUDASH_SCRIPT_SOURCE_DIR ""
-#endif
-
 #ifndef LUDASH_ASSET_SOURCE_DIR
 #define LUDASH_ASSET_SOURCE_DIR ""
 #endif

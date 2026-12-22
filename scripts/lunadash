@@ -11,7 +11,7 @@ usage() {
 Usage: lunadash <command> [options]
 
   update [--ref REF]   fetch the newest source of the installed branch (or REF),
-                       upgrade the system and rebuild/reinstall LunaDash
+                       and rebuild/reinstall LunaDash (the system is not upgraded)
   install [options]    run the guided installation again (see install.sh --help)
   status               show the cached source, its branch and commit
   help                 show this help

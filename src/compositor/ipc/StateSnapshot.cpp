@@ -16,7 +16,6 @@
 #include "config/BuildConfig.hpp"
 #include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/AppearancePresets.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
@@ -277,7 +276,6 @@ Json WaylandCompositor::describeAppearance() const {
   return Json::object(
       {{"appearance", preferences},
        {"palette", palette},
-       {"applicationTheme", synchronizeApplicationTheme(preferences, palette)},
        {"appearancePresets", appearancePresets()}});
 }
 

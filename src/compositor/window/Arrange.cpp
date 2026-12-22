@@ -9,7 +9,6 @@
 #include "compositor/window/animation/AnimationProfile.hpp"
 #include "compositor/display/HexColor.hpp"
 #include "config/appearance/AppearancePalette.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
 #include "core/json/JsonAccess.hpp"
@@ -56,8 +55,6 @@ bool WaylandCompositor::selectWindowTemplate() {
   if (windowTemplate_)
     return false;
   windowTemplate_ = &defaultWindowTemplate();
-  // GTK applications draw their own titlebars: tiles only need to close.
-  synchronizeWindowButtons();
   windowLayout_ = createWindowLayout(*windowTemplate_);
   return true;
 }

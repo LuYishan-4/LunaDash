@@ -213,7 +213,6 @@ if session == 'wayland'
         ludash_wallpaper_dep,
         ludash_tiling_dep,
         ludash_window_rules_dep,
-        ludash_theme_sync_dep,
         ludash_json_dep,
         ludash_text_dep,
         ludash_file_io_dep,
@@ -266,7 +265,6 @@ if session == 'wayland'
         'window/animation/AnimationProfile.cpp',
         cpp_args: [
             '-DLUDASH_SHELL_SOURCE_DIR="@0@"'.format(shell_source_dir),
-            '-DLUDASH_SCRIPT_SOURCE_DIR="@0@"'.format(source_root / 'scripts'),
         ],
         override_options: ['warning_level=3'],
         include_directories: src_include,

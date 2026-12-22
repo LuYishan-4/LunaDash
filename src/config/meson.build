@@ -48,15 +48,6 @@ ludash_configuration_dep = declare_dependency(link_with: ludash_configuration,
         ludash_appearance_palette_dep,
     ])
 
-ludash_theme_sync = static_library('ludash-theme-sync',
-    'appearance/ThemeSync.cpp',
-    include_directories: src_include,
-    dependencies: [ludash_executable_lookup_dep, nlohmann_json_dep, gio_dep],
-)
-ludash_theme_sync_dep = declare_dependency(link_with: ludash_theme_sync,
-    include_directories: src_include,
-    dependencies: [ludash_executable_lookup_dep, nlohmann_json_dep])
-
 ludash_session_config = static_library('ludash-session-config',
     'session/SessionConfig.cpp',
     include_directories: src_include,

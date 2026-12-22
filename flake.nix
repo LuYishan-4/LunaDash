@@ -1,25 +1,24 @@
 {
   description = "LunaDash 1.0.2a Wayland desktop";
 
-  inputs.nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+  inputs = {
+    nixpkgs.url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+    # The other LunaDash repositories at their main branch; `nix flake update` brings them
+    # to the newest commit.
+    krakenwx = { url = "github:LunaDashWM/KrakenWX"; flake = false; };
+    lunadash-shell = { url = "github:LunaDashWM/LunaDash-Shell"; flake = false; };
+    slintlu = { url = "github:LunaDashWM/SlintLu"; flake = false; };
+  };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, krakenwx, lunadash-shell, slintlu }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
-      # A Git subproject at the url and revision pinned in subprojects/<name>.wrap.
-      fetchWrap = name:
-        let
-          lines = nixpkgs.lib.splitString "\n" (builtins.readFile (./subprojects + "/${name}.wrap"));
-          value = key: nixpkgs.lib.removePrefix "${key} = "
-            (nixpkgs.lib.findFirst (nixpkgs.lib.hasPrefix "${key} = ")
-              (throw "subprojects/${name}.wrap has no ${key}") lines);
-        in builtins.fetchGit { url = value "url"; rev = value "revision"; };
-      shellSource = fetchWrap "lunadash-shell";
-      # SlintLu runs the shell; the package installs this revision as libexec/lunadash/slintlu.
-      slintluSource = fetchWrap "slintlu";
+      shellSource = lunadash-shell;
+      # SlintLu runs the shell; the package installs it as libexec/lunadash/slintlu.
+      slintluSource = slintlu;
       # KrakenWX, the display-server library, built into the compositor.
-      krakenwxSource = fetchWrap "krakenwx";
+      krakenwxSource = krakenwx;
       packageFor = pkgs: pkgs.callPackage ./nix/package.nix {
         revision = self.rev or self.dirtyRev or "unknown";
         inherit shellSource slintluSource krakenwxSource;

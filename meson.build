@@ -15,7 +15,7 @@ project(
 # ==============================================================================
 # LunaDash
 #
-#   meson setup build                     configure (pinned subprojects download here)
+#   meson setup build                     configure (subprojects download here)
 #   meson compile -C build                build everything
 #   meson compile -C build lunadash-compositor
 #   meson install -C build                install (DESTDIR=... for a staged install)
@@ -128,7 +128,7 @@ executable(
 )
 
 # Helpers the compositor starts from its own directory.
-foreach helper : ['lunadash-update', 'lunadash-clipboard-history']
+foreach helper : ['lunadash-update']
     configure_file(input: 'scripts' / helper, output: helper, copy: true)
 endforeach
 

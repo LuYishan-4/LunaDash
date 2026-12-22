@@ -29,15 +29,6 @@ release_version=${tag#v}
 release_version=${release_version//-/_}
 [[ $release_version =~ ^[A-Za-z0-9._+]+$ ]] || { echo "Tag $tag is not a usable pkgver" >&2; exit 1; }
 
-# Prints "<count> <short hash>" for a revision of a component repository.
-component_revision() {
-    local url=$1 revision=$2 dir
-    dir=$work/$(basename "$url" .git)
-    [[ -d $dir ]] || git clone --quiet "$url" "$dir"
-    printf '%s %s\n' "$(git -C "$dir" rev-list --count "$revision")" \
-        "$(git -C "$dir" rev-parse --short=7 "$revision")"
-}
-
 srcinfo_value() { sed -n "s/^\t$2 = //p" "$1/.SRCINFO" 2>/dev/null | head -n 1; }
 
 # update_package <name> <commit> <pkgver>

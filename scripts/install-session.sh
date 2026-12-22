@@ -12,11 +12,12 @@ non_interactive=false
 build_dir=${LUDASH_BUILD_DIR:-"$project_dir/build-install"}
 progress_file=${LUDASH_INSTALL_PROGRESS_FILE:-}
 guide_mode=auto
-setup_apps=''
 setup_requested=false
 # Desktop shell for LunaDash sessions (config.toml): lunadash, custom or none.
 shell_choice=''
 shell_command=''
+# The full desktop; --compositor-only leaves out the shell and SlintLu.
+with_shell=true
 # Keep first-install choices separate from the established update/build path.
 source "$project_dir/scripts/setup-guide.sh"
 
@@ -30,8 +31,8 @@ report_progress() {
 
 usage() {
     cat <<'EOF'
-Usage: ./scripts/install-session.sh [--guided|--skip-guide] [--apps GROUPS]
-       [--shell lunadash|custom|none]
+Usage: ./scripts/install-session.sh [--guided|--skip-guide]
+       [--compositor-only] [--shell lunadash|custom|none]
        [--shell-command CMD] [--enable-greetd] [--autologin USER]
        [--skip-deps] [--non-interactive] [--dry-run]
 
@@ -46,11 +47,12 @@ Supported installation paths:
   Other Linux distributions     existing toolchain + standard Meson install
 
 Options:
+  --compositor-only
+                  Install the compositor alone, without the LunaDash shell and
+                  SlintLu (a shell packaged on its own is still found).
   --guided       Show the first-install guide again (requires a terminal).
                   Opens automatically for a new interactive installation.
   --skip-guide   Keep the direct core installation path without questions.
-  --apps GROUPS  Optional Arch packages; comma-separated basics, desktop, media,
-                  office, fonts, input, or none (scripts/setup-guide.sh).
   --shell MODE    Desktop shell for LunaDash sessions, like Hyprland's exec-once:
                   lunadash (the LunaDash shell, default), custom (your own bar or
                   shell, see --shell-command) or none. Written to
@@ -81,6 +83,7 @@ EOF
 while (($#)); do
     case "$1" in
         --enable-greetd) enable_greetd=true ;;
+        --compositor-only) with_shell=false ;;
         --autologin)
             (($# >= 2)) && [[ -n $2 ]] || { usage >&2; exit 2; }
             autologin=$2
@@ -89,12 +92,6 @@ while (($#)); do
         --skip-deps) skip_deps=true ;;
         --guided) guide_mode=always ;;
         --skip-guide) guide_mode=never ;;
-        --apps)
-            (($# >= 2)) && [[ -n $2 ]] || { usage >&2; exit 2; }
-            setup_apps=$2
-            setup_requested=true
-            shift
-            ;;
         --shell)
             (($# >= 2)) && [[ $2 == lunadash || $2 == custom || $2 == none ]] || { usage >&2; exit 2; }
             shell_choice=$2
@@ -169,7 +166,16 @@ elif command -v emerge >/dev/null 2>&1; then package_manager='emerge'
 fi
 
 setup_choose
-setup_validate
+# The LunaDash shell is installed for the full desktop with it chosen. An update on Arch
+# rebuilds it only when its package is installed.
+install_shell=false
+if $with_shell && [[ ${shell_choice:-lunadash} == lunadash ]]; then
+    install_shell=true
+    if [[ $package_manager == pacman && ${LUDASH_UPDATE_MODE:-0} == 1 ]] &&
+       ! pacman -Qq lunadash-shell >/dev/null 2>&1; then
+        install_shell=false
+    fi
+fi
 
 if [[ -n $autologin ]]; then
     if ! $enable_greetd; then
@@ -260,7 +266,6 @@ if ! $skip_deps; then
     run "${deps[@]}"
 fi
 
-setup_install_apps
 
 if [[ $package_manager == pacman ]]; then
     command -v makepkg >/dev/null 2>&1 || { echo 'makepkg is required on Arch Linux.' >&2; exit 1; }
@@ -284,19 +289,30 @@ if [[ $package_manager == pacman ]]; then
             run makepkg --syncdeps --force --install
         fi
     )
+    if $install_shell; then
+        report_progress 70 shell "Building and installing the LunaDash shell and SlintLu."
+        shell_args=(bash "$project_dir/scripts/install-shell-arch.sh")
+        $dry_run && shell_args+=(--dry-run)
+        { $non_interactive || [[ ${LUDASH_PREFER_PKEXEC:-0} == 1 ]]; } && shell_args+=(--noconfirm)
+        run env LUNADASH_ELEVATE="${elevate[*]}" "${shell_args[@]}"
+    fi
 else
     for tool in meson ninja; do
         command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required. Run bash scripts/install-dependencies.sh first." >&2; exit 1; }
     done
-    # The LunaDash shell comes with SlintLu, built from the pinned source; a custom shell or
-    # none needs neither.
+    # The LunaDash shell comes with SlintLu, built from its source; a custom shell or
+    # none needs neither, and the compositor alone still finds a shell packaged on its own.
     shell_mode=bundled slintlu=true
-    [[ ${shell_choice:-lunadash} == lunadash ]] || { shell_mode=none; slintlu=false; }
+    if ! $with_shell; then
+        shell_mode=system slintlu=false
+    elif ! $install_shell; then
+        shell_mode=none slintlu=false
+    fi
     if $slintlu; then
         command -v cargo >/dev/null 2>&1 || { echo 'cargo is required to build SlintLu. Run bash scripts/install-dependencies.sh first.' >&2; exit 1; }
     fi
     report_progress 44 configure "Configuring the LunaDash release build."
-    # Meson downloads the pinned subprojects itself; fetch them first through the mirrors.
+    # Meson would download the subprojects itself; fetch them first through the mirrors.
     run bash "$project_dir/scripts/fetch-subprojects.sh"
     setup=(meson setup "$build_dir" "$project_dir")
     [[ -d $build_dir/meson-private ]] && setup+=(--reconfigure)

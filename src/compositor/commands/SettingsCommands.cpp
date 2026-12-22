@@ -5,9 +5,7 @@
 #include "compositor/wayland/Register.hpp"
 #include "compositor/wayland/WaylandCompositor.hpp"
 #include "compositor/window/WindowTemplate.hpp"
-#include "config/appearance/AppearancePalette.hpp"
 #include "config/appearance/AppearancePresets.hpp"
-#include "config/appearance/ThemeSync.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
 #include "config/desktop/PreferenceKeys.hpp"
@@ -17,15 +15,6 @@
 #include <string_view>
 
 namespace LunaDash {
-namespace {
-
-
-void synchronizeThemeWithPreferences() {
-  const auto preferences = desktopPreferences();
-  synchronizeApplicationTheme(preferences, appearancePalette(preferences));
-}
-
-} // namespace
 
 void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
   using C = WaylandCompositor;
@@ -98,10 +87,6 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     std::string error;
     if (!updateDesktopPreferences(changes, &error))
       return commandError(error);
-    // Publish color-scheme immediately so portal-aware Chromium/Electron/Qt
-    // clients and gsettings-aware GTK applications follow the desktop switch
-    // without waiting for the next shell status poll.
-    synchronizeThemeWithPreferences();
     c.applyInputConfiguration();
     if (jsonBool(changes, "wallpaperColors")) {
       const auto path = wallpaperImagePath();
@@ -114,23 +99,20 @@ void CompositorCommands::registerSettingsCommands(CommandRegistry &registry) {
     c.arrange();
     return {};
   });
-  const auto preset = [](bool (*apply)(std::string_view, std::string *),
-                         bool synchronizeTheme) {
-    return [apply, synchronizeTheme](C &c, const R &r) -> CommandResult {
+  const auto preset = [](bool (*apply)(std::string_view, std::string *)) {
+    return [apply](C &c, const R &r) -> CommandResult {
       std::string error;
       if (!apply(r.value, &error))
         return commandError(error);
-      if (synchronizeTheme)
-        synchronizeThemeWithPreferences();
       if (c.d)
         c.d->updateNightLight();
       c.arrange();
       return {};
     };
   };
-  registry.add("appearance-preset-save", preset(saveAppearancePreset, false));
-  registry.add("appearance-preset-apply", preset(applyAppearancePreset, true));
-  registry.add("appearance-preset-delete", preset(deleteAppearancePreset, false));
+  registry.add("appearance-preset-save", preset(saveAppearancePreset));
+  registry.add("appearance-preset-apply", preset(applyAppearancePreset));
+  registry.add("appearance-preset-delete", preset(deleteAppearancePreset));
   registry.add("eye-care", [](C &c, const R &r) -> CommandResult {
     if (r.value != "toggle" && r.value != "true" && r.value != "false")
       return commandError("Eye care expects toggle, true or false.");

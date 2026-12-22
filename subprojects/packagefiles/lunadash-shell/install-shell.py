@@ -11,7 +11,7 @@ from pathlib import Path
 
 SUFFIXES = {".slint", ".po", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
 NAMES = {"theme.json", "LICENSE"}
-SKIPPED_DIRECTORIES = {".git", ".github", "scripts", "tests"}
+SKIPPED_DIRECTORIES = {".git", ".github", "bin", "extras", "packaging", "scripts", "tests"}
 
 
 def main() -> int:

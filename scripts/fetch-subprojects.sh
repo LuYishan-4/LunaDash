@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Fetches LunaDash's pinned Git subprojects (subprojects/*.wrap) through fetch-pinned.sh:
-# GitHub first, then the mirrors in LUNADASH_GIT_MIRRORS. Each lands where Meson expects
-# it, with its overlay from subprojects/packagefiles/ applied, so `meson setup` needs no
-# network for it afterwards. Existing checkouts are left alone.
+# Fetches LunaDash's Git subprojects (subprojects/*.wrap) at their branch as it is now,
+# through fetch-git.sh: GitHub first, then the mirrors in LUNADASH_GIT_MIRRORS. Each lands
+# where Meson expects it, with its overlay from subprojects/packagefiles/ applied, so
+# `meson setup` needs no network for it afterwards. A checkout fetched here before is
+# brought up to date; any other one (a link to your own clone, say) is left alone.
 #
 # Usage: fetch-subprojects.sh [--into DIR] [NAME...]
 #   NAME     a wrap name; default: krakenwx lunadash-shell slintlu
@@ -34,10 +35,11 @@ for name do
     directory=$(wrap_value "$wrap" directory)
     overlay=$(wrap_value "$wrap" patch_directory)
     destination=$destination_root/${directory:-$name}
-    if [[ -e $destination ]]; then
+    if [[ -L $destination ]] || { [[ -e $destination ]] && [[ ! -e $destination/.git/lunadash-fetched ]]; }; then
         printf 'Keeping the existing %s\n' "$destination"
         continue
     fi
-    bash "$project_dir/scripts/fetch-pinned.sh" "$name" "$url" "$destination" "$revision"
+    bash "$project_dir/scripts/fetch-git.sh" "$name" "$url" "$destination" "$revision"
+    touch -- "$destination/.git/lunadash-fetched"
     [[ -z $overlay ]] || cp -a -- "$subprojects/packagefiles/$overlay/." "$destination/"
 done
