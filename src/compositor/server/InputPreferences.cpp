@@ -62,15 +62,14 @@ pointerPreferences(const kwx::wayland::InputDevice &device,
 }
 
 bool applyKeyboardPreferences(kwx::wayland::Seat &seat,
-                              const nlohmann::json &preferences,
+                              const nlohmann::json &preferences, bool first,
                               std::string *error) {
   kwx::wayland::Keyboard &keyboard = seat.keyboard();
   const std::string layout = keyboardLayoutPreference(
       preferenceValue(preferences, Preference::keyboardLayout));
   // Num Lock starts on, then stays as the user left it.
-  const bool numLock =
-      !keyboard.keymap() ||
-      (keyboard.modifiers().locked & numLockMask(keyboard.keymap())) != 0;
+  const bool numLock = first || (keyboard.modifiers().locked &
+                                 numLockMask(keyboard.keymap())) != 0;
   if (!keyboard.setKeymap({"evdev", "pc105", layout, "", ""})) {
     if (error)
       *error = "Could not compile the XKB keymap.";

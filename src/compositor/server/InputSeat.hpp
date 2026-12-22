@@ -153,6 +153,8 @@ private:
   double mouseScroll_ = 1.0;
   double touchpadScroll_ = 1.0;
   std::uint32_t leds_ = 0;
+  // The keyboard preferences were applied once: Num Lock was switched on.
+  bool keyboardConfigured_ = false;
   // Keys and buttons the compositor kept.
   std::set<std::uint32_t> keptKeys_;
   std::set<std::uint32_t> keptButtons_;

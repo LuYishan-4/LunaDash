@@ -14,9 +14,10 @@ namespace LunaDash {
 kwx::wayland::DeviceConfig
 pointerPreferences(const kwx::wayland::InputDevice &device,
                    const nlohmann::json &preferences);
-// The keyboard layout and repeat; Num Lock stays as it was.
+// The keyboard layout and repeat. Num Lock comes on the first time, then
+// stays as it was.
 bool applyKeyboardPreferences(kwx::wayland::Seat &seat,
-                              const nlohmann::json &preferences,
+                              const nlohmann::json &preferences, bool first,
                               std::string *error = nullptr);
 // Sends Ctrl and the key of an editing action (copy, paste, cut, selectAll)
 // to the focused client.

@@ -185,8 +185,10 @@ void InputSeat::updateCapabilities() {
 
 void InputSeat::applyPreferences(const nlohmann::json &preferences) {
   std::string error;
-  if (!applyKeyboardPreferences(*seat_, preferences, &error))
+  if (!applyKeyboardPreferences(*seat_, preferences, !keyboardConfigured_,
+                                &error))
     logWarning("LunaDash keyboard: %s", error.c_str());
+  keyboardConfigured_ = true;
   leds_ = seat_->keyboard().leds();
   devices_.setLeds(leds_);
   devices_.applyPreferences(preferences);
