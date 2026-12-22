@@ -100,8 +100,8 @@ The source is kept in ~/.cache/lunadash/source and `lunadash` is linked into
 Run from a LunaDash checkout, install.sh installs that checkout instead.
 
 --dry-run   print the plan without downloads, package installs or config writes.
---update    only upgrade the system and rebuild/reinstall LunaDash, without the
-            installer's questions (pacman still confirms the system upgrade).
+--update    only rebuild and reinstall LunaDash, without the installer's
+            questions. The system itself is never upgraded.
 --language  installer language; by default it follows LANG (Chinese or English).
             It never sets LANG, the system locale, keyboard layout or timezone.
 --ref       branch, tag or commit to install (default: dev, or the cached one).
@@ -279,7 +279,7 @@ preflight() {
         say 'sudo is missing. Root authentication will install sudo, without changing sudoers.' \
             '尚未安裝 sudo，將透過 root 驗證安裝 sudo；不會修改 sudoers 授權。'
         command -v su >/dev/null || die 'Install sudo and grant your user permission first.' '請先安裝 sudo 並授權目前使用者。'
-        su -s /bin/bash -c 'pacman -Syu --needed sudo' <&3
+        su -s /bin/bash -c 'pacman -S --needed sudo' <&3
     fi
     sudo -v <&3 || die 'Your account needs sudo permission. No sudoers rules were changed.' \
         '目前帳號需要 sudo 權限；安裝程式未修改任何 sudoers 規則。'
@@ -292,10 +292,10 @@ preflight() {
 }
 install_base_packages() {
     stage=base-packages
-    say 'Step 1/5 · Basic packages and a full system upgrade (pacman asks before it changes anything)' \
-        '步驟 1/5 · 基本軟體與完整系統更新（pacman 變更前會先詢問）'
+    say 'Step 1/5 · Basic packages; only missing ones are installed, the system is not upgraded (pacman asks first)' \
+        '步驟 1/5 · 基本軟體；只安裝缺少的，不會更新整個系統（pacman 變更前會先詢問）'
     printf '%s\n' "${base_packages[*]}"
-    as_root pacman -Syu --needed "${base_packages[@]}"
+    as_root pacman -S --needed "${base_packages[@]}"
 }
 ensure_yay() {
     command -v yay >/dev/null 2>&1 && return
@@ -657,9 +657,6 @@ main() {
 
     preflight
     if $update_mode; then
-        stage=system-upgrade
-        say 'Upgrading the system before rebuilding LunaDash against it.' '先更新系統，再依更新後的系統重建 LunaDash。'
-        as_root pacman -Syu
         build_desktop
         write_shell_choice
         finish_message

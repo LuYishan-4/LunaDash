@@ -85,8 +85,8 @@ case "$manager" in
         if ! pacman -T pulse-native-provider >/dev/null; then
             pulse_server=(pipewire-pulse)
         fi
-        # Partial upgrades break packages tied to one version, such as PipeWire's.
-        run "${elevate[@]}" pacman -Syu "${pacman_options[@]}" \
+        # Installs only what is missing; upgrading the system stays your call.
+        run "${elevate[@]}" pacman -S "${pacman_options[@]}" \
             base-devel meson ninja git python pkgconf rust gdk-pixbuf2 fontconfig \
             libglvnd mesa vulkan-headers vulkan-icd-loader wayland wayland-protocols libinput libxkbcommon curl \
             systemd glib2 ffmpeg \
@@ -108,7 +108,7 @@ case "$manager" in
             libxcb-damage0-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev \
             libxcb-shape0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev \
             xwayland \
-            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard wtype brightnessctl ddcutil \
+            shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard wtype brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
         ;;
@@ -119,7 +119,7 @@ case "$manager" in
             libxkbcommon-devel systemd-devel glib2-devel curl fontconfig-devel pam-devel \
             glslc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel mesa-libgbm-devel \
             libdrm-devel pixman-devel libxcb-devel libxkbcommon-x11-devel xorg-x11-server-Xwayland \
-            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils dbus-daemon
         ;;
@@ -141,7 +141,7 @@ case "$manager" in
             gdk-pixbuf-devel \
             shaderc shaderc-devel libdisplay-info-devel libxcvt-devel seatd-devel libgbm-devel \
             libdrm-devel libpixman-1-0-devel libxcb-devel libxkbcommon-x11-devel xwayland \
-            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
         ;;
@@ -152,7 +152,7 @@ case "$manager" in
             glib-dev linux-pam-dev gdk-pixbuf-dev \
             shaderc shaderc-dev libdisplay-info-dev libxcvt-dev libseat-dev libdrm-dev pixman-dev \
             libxcb-dev xwayland \
-            shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
         ;;
@@ -163,7 +163,7 @@ case "$manager" in
             eudev-libudev-devel glib-devel curl fontconfig-devel \
             shaderc libshaderc-devel libdisplay-info-devel libxcvt-devel libseat-devel libdrm-devel \
             pixman-devel libxcb-devel xorg-server-xwayland \
-            gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty fish grim slurp wl-clipboard brightnessctl ddcutil \
+            gdk-pixbuf-devel shared-mime-info xdg-utils nautilus kitty grim slurp wl-clipboard brightnessctl ddcutil \
             xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr pipewire \
             pulseaudio-utils
         ;;
@@ -175,7 +175,7 @@ case "$manager" in
             x11-libs/gdk-pixbuf \
             media-libs/shaderc media-libs/libdisplay-info x11-libs/libxcvt sys-auth/seatd x11-libs/libdrm \
             x11-libs/pixman x11-libs/libxcb x11-base/xwayland \
-            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils app-shells/fish x11-terms/kitty gnome-base/nautilus
+            sys-apps/xdg-desktop-portal sys-apps/xdg-desktop-portal-gtk gui-libs/xdg-desktop-portal-wlr media-video/pipewire gui-apps/grim gui-apps/slurp gui-apps/wl-clipboard app-misc/brightnessctl app-misc/ddcutil x11-misc/shared-mime-info x11-misc/xdg-utils x11-terms/kitty gnome-base/nautilus
         ;;
     generic)
         missing=()
@@ -195,7 +195,7 @@ development headers, GLib, curl, KrakenWX's dependencies (shaderc with glslc,
 libdisplay-info, libxcvt, libseat, gbm, libdrm, pixman, xcb with its composite,
 damage, dri3, present, randr, shape, sync, xfixes, xinput and xkb extensions,
 xkbcommon-x11, Xwayland),
-shared-mime-info, Nautilus, Kitty and Fish; then rerun the installer.
+shared-mime-info, Nautilus and Kitty; then rerun the installer.
 EOF
             exit 1
         fi

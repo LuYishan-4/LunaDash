@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Seed portable first-install settings without replacing personal files."""
+"""Save the installer's choices: the desktop shell and the finished first-install guide."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -12,7 +11,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-ASSETS = Path(__file__).resolve().parents[1] / "data/setup"
 
 def get_ludash_version():
     """Read the project version from meson.build."""
@@ -25,21 +23,13 @@ def get_ludash_version():
     except Exception:
         pass
     return "unknown"
-AUTHOR_GROUPS = {
-    "kitty": ("kitty/kitty.conf", "kitty/lunadash.conf", "kitty/__custom__.conf"),
-    "fish": ("fish/config.fish", "fish/__custom__.fish"),
-    "starship": ("starship.toml",),
-    "fastfetch": ("fastfetch/config.jsonc",),
-}
 
 
 def plain_path(path):
     """Reject symlink parents, including dangling links, before writing."""
     for parent in reversed((path, *path.parents)):
         if parent.is_symlink():
-            raise ValueError(
-                f"Setup path is a symbolic link; preserve it and merge templates manually: {parent}"
-            )
+            raise ValueError(f"Setup path is a symbolic link: {parent}")
         if parent != path and parent.exists() and not parent.is_dir():
             raise ValueError(f"Setup parent is not a directory: {parent}")
 
@@ -51,8 +41,8 @@ def xdg_path(name, fallback):
     return path
 
 
-def create_missing(path, content, created):
-    # A personal file/directory/link always wins over a setup template.
+def create_missing(path, content):
+    # An existing file, directory or link is never replaced.
     if path.exists() or path.is_symlink():
         print(f"Preserved: {path}")
         return
@@ -65,7 +55,6 @@ def create_missing(path, content, created):
         return
     with os.fdopen(descriptor, "wb") as output:
         output.write(content)
-    created.append({"path": str(path), "sha256": hashlib.sha256(content).hexdigest()})
     print(f"Created: {path}")
 
 
@@ -96,57 +85,15 @@ def write_session(shell, command=""):
     print(f"Desktop shell: {shell}{' (' + ' '.join(arguments) + ')' if arguments else ''}")
 
 
-def seed(config, state, author=False, complete=False, apps="none"):
-    planned = []
-    examples = config / "LuDash/setup-examples"
-    if author:
-        for group, names in AUTHOR_GROUPS.items():
-            # Avoid partially mixing a starter template into an existing app setup.
-            destinations = [config / name for name in names]
-            occupied = any(path.exists() or path.is_symlink() for path in destinations)
-            if occupied:
-                print(
-                    f"Preserved existing {group} settings; starter files are in {examples}"
-                )
-            for name, destination in zip(names, destinations):
-                content = (ASSETS / "author" / name).read_bytes()
-                planned.append((examples / name, content))
-                if not occupied:
-                    planned.append((destination, content))
+def mark_complete(state, apps):
+    """Record the finished first-install guide so it does not open again."""
     marker = state / "lunadash/setup/complete.json"
-    # Validate every new destination before creating anything.
-    for path, _ in planned:
-        if not path.exists() and not path.is_symlink():
-            plain_path(path)
-    if complete and not marker.exists() and not marker.is_symlink():
-        plain_path(marker)
-    created = []
-    for path, content in planned:
-        create_missing(path, content, created)
-    if complete:
-        content = (
-            json.dumps(
-                {
-                    "version": get_ludash_version(),
-                    "apps": apps,
-                    "authorConfig": author,
-                    "createdFiles": created,
-                },
-                indent=2,
-            ).encode()
-            + b"\n"
-        )
-        create_missing(marker, content, [])
-    if author:
-        print(f"Editable starter examples: {examples}")
-        print(
-            "Existing settings were retained. Back them up before manually merging an example."
-        )
+    content = json.dumps({"version": get_ludash_version(), "apps": apps}, indent=2).encode() + b"\n"
+    create_missing(marker, content)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--author-config", action="store_true")
     parser.add_argument("--complete", action="store_true")
     parser.add_argument("--apps", default="none")
     parser.add_argument("--shell", choices=SHELLS,
@@ -158,17 +105,11 @@ def main():
         parser.error("--shell-command needs --shell custom")
     if os.geteuid() == 0:
         parser.error("Run setup as your normal user.")
-    config = xdg_path("XDG_CONFIG_HOME", str(Path.home() / ".config"))
     state = xdg_path("XDG_STATE_HOME", str(Path.home() / ".local/state"))
     if args.shell:
         write_session(args.shell, args.shell_command)
-    seed(
-        config,
-        state,
-        args.author_config,
-        args.complete,
-        args.apps,
-    )
+    if args.complete:
+        mark_complete(state, args.apps)
 
 
 if __name__ == "__main__":

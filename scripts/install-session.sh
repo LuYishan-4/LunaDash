@@ -13,7 +13,6 @@ build_dir=${LUDASH_BUILD_DIR:-"$project_dir/build-install"}
 progress_file=${LUDASH_INSTALL_PROGRESS_FILE:-}
 guide_mode=auto
 setup_apps=''
-setup_author=false
 setup_requested=false
 # Desktop shell for LunaDash sessions (config.toml): lunadash, custom or none.
 shell_choice=''
@@ -32,7 +31,7 @@ report_progress() {
 usage() {
     cat <<'EOF'
 Usage: ./scripts/install-session.sh [--guided|--skip-guide] [--apps GROUPS]
-       [--author-config] [--shell lunadash|custom|none]
+       [--shell lunadash|custom|none]
        [--shell-command CMD] [--enable-greetd] [--autologin USER]
        [--skip-deps] [--non-interactive] [--dry-run]
 
@@ -51,10 +50,7 @@ Options:
                   Opens automatically for a new interactive installation.
   --skip-guide   Keep the direct core installation path without questions.
   --apps GROUPS  Optional Arch packages; comma-separated basics, desktop, media,
-                  office, development, fonts, input, or none. See data/setup/README.md.
-  --author-config
-                  Seed editable, portable Kitty/Fish/Starship/Fastfetch templates
-                  inspired by the author's settings. Existing files are preserved.
+                  office, fonts, input, or none (scripts/setup-guide.sh).
   --shell MODE    Desktop shell for LunaDash sessions, like Hyprland's exec-once:
                   lunadash (the LunaDash shell, default), custom (your own bar or
                   shell, see --shell-command) or none. Written to
@@ -99,7 +95,6 @@ while (($#)); do
             setup_requested=true
             shift
             ;;
-        --author-config) setup_author=true; setup_requested=true ;;
         --shell)
             (($# >= 2)) && [[ $2 == lunadash || $2 == custom || $2 == none ]] || { usage >&2; exit 2; }
             shell_choice=$2

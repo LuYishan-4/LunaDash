@@ -26,7 +26,6 @@ makedepends=('meson' 'ninja' 'pkgconf' 'python' 'glib2-devel' 'wayland-protocols
 optdepends=('kitty: Optional default terminal'
             'fcitx5: Input method, started with the session when installed'
             'polkit-gnome: Password dialogs for a shell without its own'
-            'fish: Optional interactive shell'
             'noto-fonts-cjk: CJK interface fonts'
             'mpvpaper: Video wallpapers (AUR)'
             'vulkan-icd-loader: Vulkan loader for Vulkan rendering'

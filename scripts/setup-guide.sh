@@ -22,7 +22,6 @@ setup_packages() {
         desktop) printf '%s\n' chromium gvfs-smb ;;
         media) printf '%s\n' mpv imv ffmpegthumbnailer ;;
         office) printf '%s\n' libreoffice-fresh libreoffice-fresh-zh-tw ;;
-        development) printf '%s\n' git fish starship fastfetch eza fzf zoxide tmux btop ;;
         fonts) printf '%s\n' noto-fonts-cjk ttf-jetbrains-mono ttf-jetbrains-mono-nerd ;;
         input) printf '%s\n' fcitx5 fcitx5-gtk fcitx5-chewing fcitx5-rime ;;
         *) return 1 ;;
@@ -49,7 +48,6 @@ setup_choose() {
 LunaDash 1.0.2a first-install guide
 1. Install the LunaDash Wayland compositor, its Slint shell (SlintLu) and core dependencies.
 2. Choose optional everyday apps and tools from configured Arch repositories.
-3. Choose editable desktop and terminal templates. Personal settings stay intact.
 
 The reference layout uses a floating top panel, a centered launcher and a right
 dashboard. LunaDash remains the compositor; the reference Niri/Noctalia session
@@ -57,13 +55,12 @@ and its machine-specific system configuration are not installed.
 EOF
     if [[ $package_manager == pacman ]]; then
         if [[ -z $setup_apps ]]; then
-            for group in basics desktop media office development fonts input; do
+            for group in basics desktop media office fonts input; do
                 case "$group" in
                     basics) summary='Basic utilities: archives, file transfer, clipboard helpers and keyring';;
                     desktop) summary='Everyday apps: Chromium and Nautilus network file support';;
                     media) summary='Media tools: MPV, image viewer and video thumbnails';;
                     office) summary='Office suite: LibreOffice with Traditional Chinese language support';;
-                    development) summary='Terminal tools: Fish, Starship, Fastfetch, fuzzy search, tmux and btop';;
                     fonts) summary='Fonts: CJK fonts and JetBrains Mono';;
                     input) summary='Input method: Fcitx5 with its Chinese engines';;
                 esac
@@ -76,7 +73,7 @@ EOF
             done
         fi
     else
-        echo 'Optional app bundles currently target Arch. Core installation and editable profiles work on the other supported installer paths.'
+        echo 'Optional app bundles currently target Arch. The core installation works on the other supported installer paths.'
     fi
     if [[ -z $shell_choice ]]; then
         cat <<'EOF'
@@ -102,11 +99,8 @@ EOF
             IFS= read -r shell_command || { echo 'Setup cancelled before installation.' >&2; exit 1; }
         done
     fi
-    if ! $setup_author && setup_ask 'Add portable author-inspired terminal templates when missing?' yes; then
-        setup_author=true
-    fi
-    printf '\nInstallation: LunaDash core\nDesktop shell: %s\nOptional groups: %s\nTerminal templates: %s\n' \
-        "${shell_choice}${shell_command:+ ($shell_command)}" "${setup_apps:-none}" "$setup_author"
+    printf '\nInstallation: LunaDash core\nDesktop shell: %s\nOptional groups: %s\n' \
+        "${shell_choice}${shell_command:+ ($shell_command)}" "${setup_apps:-none}"
     setup_ask 'Continue with these choices?' yes || { echo 'Setup cancelled before installation.'; exit 0; }
 }
 
@@ -126,7 +120,7 @@ setup_validate() {
     IFS=, read -r -a groups <<< "$setup_apps"
     for group in "${groups[@]}"; do
         case "$group" in
-            basics|desktop|media|office|development|fonts|input) ;;
+            basics|desktop|media|office|fonts|input) ;;
             *) printf 'Unknown app group: %s\n' "$group" >&2; exit 2 ;;
         esac
         mapfile -t packages < <(setup_packages "$group")
@@ -142,7 +136,5 @@ setup_install_apps() {
 
 setup_write_profile() {
     $setup_requested || return 0
-    local -a args=(python3 "$project_dir/scripts/setup-profile.py" --complete --apps "${setup_apps:-none}")
-    $setup_author && args+=(--author-config)
-    run "${args[@]}"
+    run python3 "$project_dir/scripts/setup-profile.py" --complete --apps "${setup_apps:-none}"
 }
