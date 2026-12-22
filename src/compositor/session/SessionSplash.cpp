@@ -2,12 +2,12 @@
 
 #include "compositor/window/WindowTuning.hpp"
 #include "compositor/window/animation/SceneAnimation.hpp"
+#include "core/image/ImageFile.hpp"
 #include <krakenwx/core/LoopTask.hpp>
 #include <krakenwx/gfx/Buffer.hpp>
 #include <krakenwx/scene/Node.hpp>
 
 #include <drm_fourcc.h>
-#include <gdk-pixbuf/gdk-pixbuf.h>
 
 #include <algorithm>
 #include <array>
@@ -31,30 +31,19 @@ constexpr std::array<float, 3> kRunner{0.612f, 0.796f, 0.984f};
 
 // On the task's thread.
 std::vector<std::uint32_t> decodeMark(const std::filesystem::path &path) {
-  GdkPixbuf *image = gdk_pixbuf_new_from_file_at_size(path.c_str(), kMarkPixels,
-                                                      kMarkPixels, nullptr);
-  if (!image)
+  const auto image = readImage(path, kMarkPixels);
+  if (!image || image->width != kMarkPixels || image->height != kMarkPixels)
     return {};
-  std::vector<std::uint32_t> pixels;
-  if (gdk_pixbuf_get_width(image) == kMarkPixels &&
-      gdk_pixbuf_get_height(image) == kMarkPixels &&
-      gdk_pixbuf_get_n_channels(image) == 4) {
-    pixels.resize(std::size_t{kMarkPixels} * kMarkPixels);
-    const int stride = gdk_pixbuf_get_rowstride(image);
-    const guchar *rows = gdk_pixbuf_read_pixels(image);
-    for (int y = 0; y < kMarkPixels; ++y)
-      for (int x = 0; x < kMarkPixels; ++x) {
-        const guchar *rgba = rows + y * stride + x * 4;
-        const std::uint32_t alpha = rgba[3];
-        const auto premultiply = [alpha](std::uint32_t value) {
-          return (value * alpha + 127) / 255;
-        };
-        pixels[std::size_t(y) * kMarkPixels + x] =
-            alpha << 24 | premultiply(rgba[0]) << 16 |
-            premultiply(rgba[1]) << 8 | premultiply(rgba[2]);
-      }
+  std::vector<std::uint32_t> pixels(std::size_t{kMarkPixels} * kMarkPixels);
+  for (std::size_t i = 0; i < pixels.size(); ++i) {
+    const std::uint8_t *rgba = &image->rgba[i * 4];
+    const std::uint32_t alpha = rgba[3];
+    const auto premultiply = [alpha](std::uint32_t value) {
+      return (value * alpha + 127) / 255;
+    };
+    pixels[i] = alpha << 24 | premultiply(rgba[0]) << 16 |
+                premultiply(rgba[1]) << 8 | premultiply(rgba[2]);
   }
-  g_object_unref(image);
   return pixels;
 }
 

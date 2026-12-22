@@ -1,8 +1,8 @@
 #include "compositor/window/WindowIcon.hpp"
 
-#include <cstdint>
+#include "core/image/ImageFile.hpp"
 
-#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <cstdint>
 
 namespace LunaDash {
 
@@ -26,9 +26,9 @@ bool writeWindowIcon(const std::vector<kwx::xproto::Icon> &icons,
   }
   if (!best)
     return false;
-  // ARGB to the RGBA rows a pixbuf takes.
+  // ARGB to RGBA rows.
   const auto count = static_cast<std::size_t>(area(*best));
-  std::vector<guint8> rgba(count * 4);
+  std::vector<std::uint8_t> rgba(count * 4);
   for (std::size_t i = 0; i < count; ++i) {
     const std::uint32_t argb = best->pixels[i];
     rgba[i * 4] = (argb >> 16) & 0xff;
@@ -36,15 +36,7 @@ bool writeWindowIcon(const std::vector<kwx::xproto::Icon> &icons,
     rgba[i * 4 + 2] = argb & 0xff;
     rgba[i * 4 + 3] = (argb >> 24) & 0xff;
   }
-  auto *pixbuf = gdk_pixbuf_new_from_data(
-      rgba.data(), GDK_COLORSPACE_RGB, TRUE, 8, best->width, best->height,
-      best->width * 4, nullptr, nullptr);
-  if (!pixbuf)
-    return false;
-  const bool saved =
-      gdk_pixbuf_save(pixbuf, path.c_str(), "png", nullptr, nullptr);
-  g_object_unref(pixbuf);
-  return saved;
+  return writePng(path, best->width, best->height, rgba.data());
 }
 
 } // namespace LunaDash

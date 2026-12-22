@@ -1,5 +1,3 @@
-#include <gdk-pixbuf/gdk-pixbuf.h>
-
 #include "compositor/client/ClientWindow.hpp"
 #include "compositor/client/ClientWindowControl.hpp"
 #include "compositor/wayland/Register.hpp"
@@ -8,6 +6,7 @@
 #include "compositor/window/WindowTemplate.hpp"
 #include "compositor/window/animation/WindowAnimation.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
+#include "core/image/ImageFile.hpp"
 #include <algorithm>
 #include <drm_fourcc.h>
 #include <krakenwx/gfx/Buffer.hpp>
@@ -250,18 +249,7 @@ void WaylandCompositor::captureWorkspaceThumbnail(int serial,
         std::move(pixels));
     write->result = std::async(std::launch::async, [image, path, width,
                                                     height] {
-      auto *pixbuf = gdk_pixbuf_new_from_data(
-          image->data(), GDK_COLORSPACE_RGB, TRUE, 8, width, height, width * 4,
-          nullptr, nullptr);
-      if (!pixbuf)
-        return false;
-      GError *error = nullptr;
-      const bool saved = gdk_pixbuf_save(pixbuf, path.c_str(),
-                                         "png", &error, nullptr);
-      g_object_unref(pixbuf);
-      if (error)
-        g_error_free(error);
-      return saved;
+      return writePng(path, width, height, image->data());
     });
   } catch (...) {
     d->scheduleCallback(16, [this, serial, remaining = write->remaining] {

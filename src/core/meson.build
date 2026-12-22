@@ -26,11 +26,27 @@ lunadash_json_dep = declare_dependency(link_with: lunadash_json, include_directo
 
 lunadash_text = static_library('lunadash-text',
     'text/Pattern.cpp',
+    'text/Sha256.cpp',
     'text/Text.cpp',
     'text/Url.cpp',
     include_directories: src_include,
 )
 lunadash_text_dep = declare_dependency(link_with: lunadash_text, include_directories: src_include)
+
+# Image files: decoded for wallpaper colours and the splash, PNG written for icons.
+lunadash_image_deps = [
+    dependency('libpng'),
+    dependency('libturbojpeg', version: '>=3.0'),
+    dependency('libwebp'),
+    cpp.find_library('gif', has_headers: 'gif_lib.h'),
+]
+lunadash_image = static_library('lunadash-image',
+    'image/ImageFile.cpp',
+    include_directories: src_include,
+    dependencies: [lunadash_image_deps, lunadash_file_io_dep],
+)
+lunadash_image_dep = declare_dependency(link_with: lunadash_image, include_directories: src_include,
+    dependencies: lunadash_image_deps)
 
 lunadash_executable_lookup = static_library('lunadash-executable-lookup',
     'process/ExecutableLookup.cpp',

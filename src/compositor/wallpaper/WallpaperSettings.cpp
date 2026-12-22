@@ -1,11 +1,10 @@
 #include "compositor/wallpaper/WallpaperSettings.hpp"
 
-#include <gdk-pixbuf/gdk-pixbuf.h>
-#include <gio/gio.h>
-
 #include "compositor/wallpaper/WallpaperPalette.hpp"
 #include "config/desktop/DesktopPreferenceStore.hpp"
 #include "config/desktop/DesktopPreferences.hpp"
+#include "core/filesystem/XdgDirectories.hpp"
+#include "core/text/Url.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -16,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,12 +34,9 @@ using PathList = std::vector<std::filesystem::path>;
 // The wallpaper LunaDash installs, else the source tree's for a build-tree run.
 std::filesystem::path bundledWallpaperPath() {
   std::vector<std::filesystem::path> candidates;
-  candidates.push_back(std::filesystem::path(g_get_user_data_dir()) /
-                       "lunadash/wallpapers/bocchi.jpg");
-  for (const auto *const *directory = g_get_system_data_dirs(); *directory;
-       ++directory)
-    candidates.push_back(std::filesystem::path(*directory) /
-                         "lunadash/wallpapers/bocchi.jpg");
+  candidates.push_back(userDataDirectory() / "lunadash/wallpapers/bocchi.jpg");
+  for (const auto &directory : systemDataDirectories())
+    candidates.push_back(directory / "lunadash/wallpapers/bocchi.jpg");
   candidates.push_back(std::filesystem::path(LUNADASH_WALLPAPER_SOURCE_DIR) /
                        "bocchi.jpg");
   std::error_code error;
@@ -95,21 +92,6 @@ std::filesystem::path activeWallpaperPath(const Json &settings) {
   return configured.empty() ? bundledWallpaperPath() : configured;
 }
 
-std::string fileUrl(const std::filesystem::path &path) {
-  if (path.empty())
-    return {};
-  GError *error = nullptr;
-  gchar *uri = g_filename_to_uri(path.c_str(), nullptr, &error);
-  if (!uri) {
-    if (error)
-      g_error_free(error);
-    return {};
-  }
-  std::string result(uri);
-  g_free(uri);
-  return result;
-}
-
 bool supportedImage(const std::filesystem::path &path) {
   static const std::vector<std::string> extensions{
       ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"};
@@ -122,11 +104,9 @@ bool supportedImage(const std::filesystem::path &path) {
          extensions.end();
 }
 
-// The size an image's header gives, read directly: gdk-pixbuf decodes through
-// glycin's sandboxed loaders, hundreds of milliseconds a call on the
-// compositor's thread. Formats it cannot read here go to gdk-pixbuf.
+// The size an image's header gives, without decoding it.
 std::optional<std::pair<std::uint64_t, std::uint64_t>>
-headerImageSize(const std::filesystem::path &path) {
+imageSize(const std::filesystem::path &path) {
   std::ifstream input(path, std::ios::binary);
   std::array<unsigned char, 32> head{};
   input.read(reinterpret_cast<char *>(head.data()), head.size());
@@ -209,40 +189,22 @@ headerImageSize(const std::filesystem::path &path) {
   }
 }
 
-std::optional<std::pair<std::uint64_t, std::uint64_t>>
-imageSize(const std::filesystem::path &path) {
-  if (auto size = headerImageSize(path))
-    return size;
-  int width = 0;
-  int height = 0;
-  if (!gdk_pixbuf_get_file_info(path.c_str(), &width, &height))
-    return std::nullopt;
-  return std::pair{static_cast<std::uint64_t>(std::max(width, 0)),
-                   static_cast<std::uint64_t>(std::max(height, 0))};
-}
-
 bool readableImage(const std::filesystem::path &path) {
   const auto size = imageSize(path);
   return size && size->first > 0 && size->second > 0;
 }
 
+// An ISO media (MP4, QuickTime) or Matroska (WebM) file by its first bytes.
 bool isVideoContent(const std::filesystem::path &path) {
-  std::array<char, 8192> header{};
+  std::array<char, 8> head{};
   std::ifstream input(path, std::ios::binary);
-  input.read(header.data(), header.size());
-  const auto length = static_cast<gsize>(input.gcount());
-  gboolean uncertain = FALSE;
-  gchar *contentType =
-      g_content_type_guess(path.c_str(), reinterpret_cast<const guchar *>(
-                                                 header.data()),
-                           length, &uncertain);
-  if (!contentType)
+  input.read(head.data(), head.size());
+  if (input.gcount() < static_cast<std::streamsize>(head.size()))
     return false;
-  gchar *mimeType = g_content_type_get_mime_type(contentType);
-  const bool video = mimeType && std::string_view(mimeType).starts_with("video/");
-  g_free(mimeType);
-  g_free(contentType);
-  return video;
+  const std::string_view box(head.data() + 4, 4);
+  return box == "ftyp" || box == "moov" || box == "mdat" || box == "wide" ||
+         box == "free" || box == "skip" ||
+         std::string_view(head.data(), 4) == "\x1a\x45\xdf\xa3";
 }
 
 bool supportedWallpaper(const std::filesystem::path &path) {
@@ -284,9 +246,9 @@ Json wallpaperEntry(const std::filesystem::path &path,
   const auto playback = video ? wallpaperPlaybackPath(path) : path;
   std::error_code error;
   return {{"path", path.string()},
-          {"url", fileUrl(playback)},
+          {"url", localFileUri(playback.string())},
           {"preview", std::filesystem::is_regular_file(poster, error)
-                          ? fileUrl(poster)
+                          ? localFileUri(poster.string())
                           : std::string{}},
           {"name", path.stem().string()},
           {"category", bundled ? "Bundled" : path.parent_path().filename().string()},
@@ -468,15 +430,14 @@ Json wallpaperSnapshot() {
              : directory.lexically_normal().string();
   result["directoryExists"] =
       !error && std::filesystem::is_directory(directory, error);
-  result["directoryUrl"] = fileUrl(directory);
+  result["directoryUrl"] = localFileUri(directory.string());
   return result;
 }
 
 bool refreshWallpaperLibrary(std::string *error) {
-  gchar *uuid = g_uuid_string_random();
-  const bool saved = saveWallpaperSettings({{"libraryRefresh", uuid}}, error);
-  g_free(uuid);
-  return saved;
+  std::random_device random;
+  const auto token = std::to_string(random()) + std::to_string(random());
+  return saveWallpaperSettings({{"libraryRefresh", token}}, error);
 }
 
 bool setWallpaperFavorite(const std::filesystem::path &path, bool favorite,
@@ -518,8 +479,9 @@ bool selectRandomWallpaper(std::string *error) {
       *error = "Add another image or video to the wallpaper library first.";
     return false;
   }
-  const auto index = static_cast<std::size_t>(g_random_int_range(
-      0, static_cast<gint>(candidates.size())));
+  std::random_device random;
+  const auto index = std::uniform_int_distribution<std::size_t>(
+      0, candidates.size() - 1)(random);
   return setWallpaperImage(candidates[index].value("path", std::string{}),
                            error);
 }

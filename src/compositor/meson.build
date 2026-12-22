@@ -9,11 +9,14 @@ lunadash_wallpaper = static_library('lunadash-wallpaper',
     'wallpaper/WallpaperSettings.cpp',
     cpp_args: '-DLUNADASH_WALLPAPER_SOURCE_DIR="@0@"'.format(source_root / 'data/wallpapers'),
     include_directories: src_include,
-    dependencies: [lunadash_configuration_dep, lunadash_process_runner_dep, gio_dep, gdk_pixbuf_dep],
+    dependencies: [
+        lunadash_configuration_dep, lunadash_process_runner_dep, lunadash_image_dep,
+        lunadash_file_io_dep, lunadash_text_dep,
+    ],
 )
 lunadash_wallpaper_dep = declare_dependency(link_with: lunadash_wallpaper,
     include_directories: src_include,
-    dependencies: [lunadash_configuration_dep, lunadash_process_runner_dep, gio_dep, gdk_pixbuf_dep])
+    dependencies: [lunadash_configuration_dep, lunadash_process_runner_dep])
 
 lunadash_input_settings = static_library('lunadash-input-settings',
     'input/InputSettings.cpp',
@@ -218,7 +221,7 @@ if session == 'wayland'
         lunadash_file_io_dep,
         lunadash_process_runner_dep,
         lunadash_log_dep,
-        gdk_pixbuf_dep,
+        lunadash_image_dep,
         libdrm_dep,
         # Places dialogs, tool palettes and menus: subprojects/nkwx-zone.wrap.
         dependency('nkwx-zone', fallback: 'nkwx-zone'),

@@ -67,7 +67,7 @@ void WaylandCompositor::Impl::showSplash() {
   const char *assets = std::getenv("LUNADASH_ASSET_DIR");
   splash = std::make_unique<SessionSplash>(
       layers().splash, eventLoop(),
-      assets && *assets ? std::filesystem::path(assets) / "luna-mark.svg"
+      assets && *assets ? std::filesystem::path(assets) / "luna-mark.png"
                         : std::filesystem::path{});
   scheduleCallback(SessionTuning::splashTimeoutMs, [this] { finishSplash(); });
   scheduleFrames();
