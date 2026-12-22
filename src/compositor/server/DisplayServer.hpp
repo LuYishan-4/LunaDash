@@ -33,9 +33,9 @@
 
 namespace LunaDash {
 
-// LunaDash's display server on KrakenWX: the event loop (with GLib's), the
-// Wayland display, where outputs come from, the renderer, and the scene in
-// LunaDash's layers, shown on every output.
+// LunaDash's display server on KrakenWX: the event loop, the Wayland display,
+// where outputs come from, the renderer, and the scene in LunaDash's layers,
+// shown on every output.
 class DisplayServer {
 public:
   struct Options {

@@ -2,12 +2,13 @@
 , rustPlatform
 , nlohmann_json, tomlplusplus
 , wayland, wayland-protocols, wayland-scanner
-, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, glib, libinput, pixman, libdrm, libxcb, systemd, dbus, pam
-, coreutils, bash, gnused, curl, gdk-pixbuf, xwayland, xdg-utils, wl-clipboard, grim, slurp
+, libxkbcommon, libGL, libglvnd, vulkan-headers, vulkan-loader, libinput, pixman, libdrm, libxcb, systemd, dbus, pam
+, coreutils, bash, gnused, curl, xwayland, xdg-utils, wl-clipboard, grim, slurp
 , brightnessctl, ddcutil, wireplumber, pulseaudio, fontconfig, freetype
 , xdg-desktop-portal-wlr, revision ? "unknown", shellSource, slintluSource, krakenwxSource
 , nkwxZoneSource
 , shaderc, libdisplay-info, libxcvt, seatd, libgbm
+, libpng, libjpeg_turbo, libwebp, giflib
 }:
 let
   # SlintLu, the shell runtime, at the revision in subprojects/slintlu.wrap. EGL and Vulkan
@@ -45,8 +46,9 @@ stdenv.mkDerivation {
   nativeBuildInputs = [ meson ninja pkg-config python3 makeWrapper wayland-scanner shaderc ];
   buildInputs = [
     fontconfig freetype
-    vulkan-headers vulkan-loader wayland wayland-protocols libxkbcommon libGL glib libinput
-    pixman libdrm libxcb systemd nlohmann_json tomlplusplus libglvnd gdk-pixbuf
+    vulkan-headers vulkan-loader wayland wayland-protocols libxkbcommon libGL libinput
+    pixman libdrm libxcb systemd nlohmann_json tomlplusplus libglvnd
+    libpng libjpeg_turbo libwebp giflib
     # KrakenWX
     shaderc libdisplay-info libxcvt seatd libgbm
   ];
