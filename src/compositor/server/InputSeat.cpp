@@ -81,6 +81,7 @@ InputSeat::InputSeat(DisplayServer &server)
   if (constraints_)
     keep(constraints_->newConstraint.connect(
         [this](wl::PointerConstraint &) { updateConstraint(); }));
+  keep(seat_->keyboardFocusChanged.connect([this] { updateConstraint(); }));
   if (idleInhibitors_)
     keep(idleInhibitors_->newInhibitor.connect(
         [this](wl::IdleInhibitor &inhibitor) {
@@ -350,8 +351,13 @@ bool InputSeat::inRegion(const wl::PointerConstraint &constraint, double localX,
 
 void InputSeat::updateConstraint() {
   Surface *focus = seat_->pointerFocus();
+  // Only the client with the keyboard keeps the pointer: a game left with
+  // Alt+Tab, or under a shell panel, lets it go.
+  const Surface *typing = seat_->keyboardFocus();
   wl::PointerConstraint *next =
-      focus ? constraints_->constraint(*seat_, *focus) : nullptr;
+      focus && typing && typing->client() == focus->client()
+          ? constraints_->constraint(*seat_, *focus)
+          : nullptr;
   if (next &&
       (next->defunct() || !inRegion(*next, x() - originX_, y() - originY_)))
     next = nullptr;
