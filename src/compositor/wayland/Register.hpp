@@ -167,6 +167,12 @@ public:
   int glassGeneration = 0;
   void configureGlass(bool enabled, int radius);
   float steadyWindowOpacity = 0.90f;
+  // While a screenshot region is picked: the screen as it was when the
+  // capture began, over all but the overlay layer (where the selector is).
+  std::unique_ptr<kwx::scene::Tree> captureFreeze;
+  std::vector<std::unique_ptr<kwx::scene::Snapshot>> captureFrozen;
+  void freezeScreen();
+  void thawScreen();
 
   // Layer surfaces (Layers.cpp): animations, keyboard focus, the shell.
   void watchLayerSurfaces();

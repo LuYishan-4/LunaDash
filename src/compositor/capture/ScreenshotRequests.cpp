@@ -61,6 +61,23 @@ std::string WaylandCompositor::nextCapturePath() const {
   return directory + "/LunaDash-" + captureTimestamp() + ".png";
 }
 
+void WaylandCompositor::Impl::freezeScreen() {
+  auto &all = layers();
+  captureFreeze = std::make_unique<kwx::scene::Tree>(all.overlay);
+  captureFreeze->setInput(false);
+  captureFreeze->lowerToBottom();
+  for (auto *layer : {&all.background, &all.bottom, &all.normal,
+                      &all.animation, &all.overview, &all.top, &all.fullscreen})
+    if (layer->enabled())
+      captureFrozen.push_back(
+          std::make_unique<kwx::scene::Snapshot>(*layer, *captureFreeze));
+}
+
+void WaylandCompositor::Impl::thawScreen() {
+  captureFrozen.clear();
+  captureFreeze.reset();
+}
+
 void WaylandCompositor::captureScreen() {
   if (screenCapture_->busy())
     return;
@@ -70,13 +87,20 @@ void WaylandCompositor::captureScreen() {
     capture_.error = "Could not create the screenshot directory.";
     return;
   }
+  // The picture taken is the one frozen; whatever moves meanwhile shows again
+  // the moment it is taken (onScreenCaptureFinished).
+  d->freezeScreen();
   std::string error;
-  if (!screenCapture_->selectRegion(clientEnvironment_, path, &error))
+  if (!screenCapture_->selectRegion(clientEnvironment_, path, &error)) {
+    d->thawScreen();
     capture_.error = error;
+  }
 }
 
 void WaylandCompositor::onScreenCaptureFinished(const std::string &path,
                                                 const std::string &error) {
+  if (d)
+    d->thawScreen();
   if (!path.empty()) {
     capture_.last = path;
     // The screenshot also goes on the clipboard.
