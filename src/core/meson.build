@@ -36,7 +36,7 @@ lunadash_text_dep = declare_dependency(link_with: lunadash_text, include_directo
 # Image files: decoded for wallpaper colours and the splash, PNG written for icons.
 lunadash_image_deps = [
     dependency('libpng'),
-    dependency('libturbojpeg', version: '>=3.0'),
+    dependency('libturbojpeg', version: '>=2.1'),
     dependency('libwebp'),
     cpp.find_library('gif', has_headers: 'gif_lib.h'),
 ]

@@ -64,14 +64,75 @@ std::optional<Image> readPng(const std::string &data) {
   return image;
 }
 
+// The TurboJPEG API of libjpeg-turbo 3 (its header defines TJ_NUMINIT), or that
+// of 2.1, which Ubuntu 24.04 ships.
+class JpegDecoder {
+public:
+  explicit JpegDecoder(const std::string &data)
+      : bytes_(reinterpret_cast<const unsigned char *>(data.data())),
+        size_(data.size()) {}
+
+  bool readHeader() {
+    if (!handle_)
+      return false;
+#ifdef TJ_NUMINIT
+    if (tj3DecompressHeader(handle_.get(), bytes_, size_) != 0)
+      return false;
+    width = tj3Get(handle_.get(), TJPARAM_JPEGWIDTH);
+    height = tj3Get(handle_.get(), TJPARAM_JPEGHEIGHT);
+    colorspace = tj3Get(handle_.get(), TJPARAM_COLORSPACE);
+    return true;
+#else
+    int subsampling = 0;
+    return tjDecompressHeader3(handle_.get(), bytes_, size_, &width, &height,
+                               &subsampling, &colorspace) == 0;
+#endif
+  }
+
+  // `image` has the scaled size and room for its pixels.
+  bool decode(Image &image, [[maybe_unused]] tjscalingfactor scale,
+              int pixelFormat) {
+#ifdef TJ_NUMINIT
+    return tj3SetScalingFactor(handle_.get(), scale) == 0 &&
+           tj3Decompress8(handle_.get(), bytes_, size_, image.rgba.data(), 0,
+                          pixelFormat) == 0;
+#else
+    // Derives the scale from the size asked for.
+    return tjDecompress2(handle_.get(), bytes_, size_, image.rgba.data(),
+                         image.width, 0, image.height, pixelFormat, 0) == 0;
+#endif
+  }
+
+  int width = 0;
+  int height = 0;
+  int colorspace = 0;
+
+private:
+  struct Destroy {
+    void operator()(void *handle) const {
+#ifdef TJ_NUMINIT
+      tj3Destroy(handle);
+#else
+      tjDestroy(handle);
+#endif
+    }
+  };
+
+#ifdef TJ_NUMINIT
+  std::unique_ptr<void, Destroy> handle_{tj3Init(TJINIT_DECOMPRESS)};
+#else
+  std::unique_ptr<void, Destroy> handle_{tjInitDecompress()};
+#endif
+  const unsigned char *bytes_;
+  std::size_t size_;
+};
+
 std::optional<Image> readJpeg(const std::string &data, int maxSide) {
-  const std::unique_ptr<void, decltype(&tj3Destroy)> handle(
-      tj3Init(TJINIT_DECOMPRESS), &tj3Destroy);
-  const auto *bytes = reinterpret_cast<const unsigned char *>(data.data());
-  if (!handle || tj3DecompressHeader(handle.get(), bytes, data.size()) != 0)
+  JpegDecoder decoder(data);
+  if (!decoder.readHeader())
     return std::nullopt;
-  const int width = tj3Get(handle.get(), TJPARAM_JPEGWIDTH);
-  const int height = tj3Get(handle.get(), TJPARAM_JPEGHEIGHT);
+  const int width = decoder.width;
+  const int height = decoder.height;
   if (!fits(width, height))
     return std::nullopt;
   // The smallest scale that still covers maxSide decodes the fewest pixels.
@@ -81,14 +142,11 @@ std::optional<Image> readJpeg(const std::string &data, int maxSide) {
       scale = {1, denominator};
       break;
     }
-  if (tj3SetScalingFactor(handle.get(), scale) != 0)
-    return std::nullopt;
-  const bool cmyk = tj3Get(handle.get(), TJPARAM_COLORSPACE) == TJCS_CMYK ||
-                    tj3Get(handle.get(), TJPARAM_COLORSPACE) == TJCS_YCCK;
+  const bool cmyk =
+      decoder.colorspace == TJCS_CMYK || decoder.colorspace == TJCS_YCCK;
   Image image{TJSCALED(width, scale), TJSCALED(height, scale), {}};
   image.rgba.resize(std::size_t(image.width) * image.height * 4);
-  if (tj3Decompress8(handle.get(), bytes, data.size(), image.rgba.data(), 0,
-                     cmyk ? TJPF_CMYK : TJPF_RGBA) != 0)
+  if (!decoder.decode(image, scale, cmyk ? TJPF_CMYK : TJPF_RGBA))
     return std::nullopt;
   // Adobe's CMYK is stored inverted.
   if (cmyk)
