@@ -61,7 +61,7 @@ lunadash_session_services = static_library('lunadash-session-services',
     dependencies: [lunadash_process_runner_dep, lunadash_log_dep, sd_bus_dep],
 )
 lunadash_session_services_dep = declare_dependency(link_with: lunadash_session_services,
-    include_directories: src_include, dependencies: lunadash_process_runner_dep)
+    include_directories: src_include, dependencies: [lunadash_process_runner_dep, sd_bus_dep])
 
 lunadash_launch_policy = static_library('lunadash-launch-policy',
     'session/LaunchPolicy.cpp',

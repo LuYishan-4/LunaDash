@@ -65,7 +65,7 @@ std::optional<Image> readPng(const std::string &data) {
 }
 
 // The TurboJPEG API of libjpeg-turbo 3 (its header defines TJ_NUMINIT), or that
-// of 2.1, which Ubuntu 24.04 ships.
+// of 2.1, which Ubuntu 26.04 ships.
 class JpegDecoder {
 public:
   explicit JpegDecoder(const std::string &data)

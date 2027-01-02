@@ -2,16 +2,12 @@
 
 #include <krakenwx/core/EventLoop.hpp>
 #include <krakenwx/core/UniqueFd.hpp>
+#include <systemd/sd-bus.h>
 
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
-
-typedef struct sd_bus sd_bus;
-typedef struct sd_bus_error sd_bus_error;
-typedef struct sd_bus_message sd_bus_message;
-typedef struct sd_bus_slot sd_bus_slot;
 
 namespace LunaDash {
 

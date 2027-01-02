@@ -37,7 +37,8 @@ jobs:
     name: Ubuntu build
     needs: changes
     if: needs.changes.outputs.native == 'true'
-    runs-on: ubuntu-24.04
+    # KrakenWX needs newer Wayland, libinput and libdisplay-info than 24.04 has.
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
@@ -51,10 +52,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
-          key: ubuntu-native-v1-${{ github.ref_name }}-${{ github.sha }}
+          key: ubuntu-native-v2-${{ github.ref_name }}-${{ github.sha }}
           restore-keys: |
-            ubuntu-native-v1-${{ github.ref_name }}-
-            ubuntu-native-v1-
+            ubuntu-native-v2-${{ github.ref_name }}-
+            ubuntu-native-v2-
       # SlintLu (the shell runtime) is rebuilt only when its main branch moved.
       - name: SlintLu revision
         id: slintlu
@@ -64,7 +65,7 @@ jobs:
           path: |
             ~/.cargo/registry
             build-main/subprojects/slintlu/slintlu.p
-          key: ubuntu-slintlu-v3-${{ steps.slintlu.outputs.commit }}
+          key: ubuntu-slintlu-v4-${{ steps.slintlu.outputs.commit }}
       - name: Configure and build
         id: build
         # Meson compiles through ccache whenever it is installed.
